@@ -18,6 +18,30 @@ class ConfigChecksTest {
         return ConfigChecks.isWholeInRange(v, 1, Integer.MAX_VALUE);
     }
 
+    /** W5a, rule O3: overloadBudgetMs, a whole number of milliseconds from 0 (off) to 1000; default 30. */
+    private static boolean overloadBudget(Object v) {
+        return ConfigChecks.isWholeInRange(v, ServerConfig.MIN_OVERLOAD_BUDGET_MS, ServerConfig.MAX_OVERLOAD_BUDGET_MS);
+    }
+
+    @Test
+    void overloadBudgetAcceptsZeroTheDefaultAndTheMaximum() {
+        assertTrue(overloadBudget(0));
+        assertTrue(overloadBudget(ServerConfig.DEFAULT_OVERLOAD_BUDGET_MS));
+        assertTrue(overloadBudget(30.0));
+        assertTrue(overloadBudget(1000));
+        assertTrue(overloadBudget(1000L));
+    }
+
+    @Test
+    void overloadBudgetRejectsNegativeFractionalAndTooLarge() {
+        assertFalse(overloadBudget(-1));
+        assertFalse(overloadBudget(1001));
+        assertFalse(overloadBudget(30.5));
+        assertFalse(overloadBudget(Double.NaN));
+        assertFalse(overloadBudget("30"));
+        assertFalse(overloadBudget(null));
+    }
+
     @Test
     void radiusAcceptsWholeNumbersAndBothEndpoints() {
         assertTrue(radius(1));

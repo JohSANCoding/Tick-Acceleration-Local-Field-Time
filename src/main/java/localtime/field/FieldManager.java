@@ -11,7 +11,9 @@ import java.util.UUID;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
 import localtime.step.LevelStepper;
+import localtime.step.OverloadGuard;
 import localtime.step.PlayerStepper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -69,6 +71,10 @@ public final class FieldManager {
     private final List<ChangeListener> changeListeners = new ArrayList<>();
     /** Per level, the server tick count at which its index was last built (see {@link #effectiveTick}). */
     private final Reference2IntOpenHashMap<ServerLevel> snapshotTicks = new Reference2IntOpenHashMap<>();
+    /** W5a: per level, how often overload protection switched its fields off. */
+    private final Reference2IntOpenHashMap<ServerLevel> overloadTrips = new Reference2IntOpenHashMap<>();
+    /** W5a test hook: the overload budget in milliseconds to use instead of the config value; negative = none. */
+    private static volatile int budgetOverrideMs = -1;
 
     private FieldManager(MinecraftServer server) {
         this.server = server;
@@ -274,6 +280,56 @@ public final class FieldManager {
         return null;
     }
 
+    // ---- W5a: overload protection ----
+
+    /**
+     * Rules O3 to O5: feeds the level's overload window with its previous tick's extra-round time and, if that trips
+     * it, switches off every field in the level through {@link #deactivate(UUID)} (the path of a player's own "off":
+     * registry, change listeners, client sync), tells each owner in chat and logs one warning. Called at the level's
+     * tick start, before its index is built, so the tick that tripped has finished all its rounds and nothing is
+     * outstanding: this tick's index is simply empty. The budget is read here on every call, so a config reload takes
+     * effect at the next tick. Called only while the level has a stepper and its dimension still has a field: once
+     * every field there is off there is nothing to switch off, and this tick's snapshot drops the stepper and its
+     * window.
+     */
+    private void checkOverload(ServerLevel level) {
+        int override = budgetOverrideMs;
+        int budgetMs = override >= 0 ? override : ServerConfig.overloadBudgetMs();
+        long average = LevelStepper.checkOverload(level, budgetMs * 1_000_000L);
+        if (average < 0) {
+            return;
+        }
+        ResourceKey<Level> dimension = level.dimension();
+        List<FieldRegistry.ActiveField<ResourceKey<Level>>> fields = registry.activeIn(dimension);
+        String averageMs = OverloadGuard.millisOneDecimal(average);
+        String budget = Integer.toString(budgetMs);
+        overloadTrips.addTo(level, 1);
+        LocalTime.LOGGER.warn("Local Time: overload in {}: the fields' extra steps took {} ms per tick on average over the"
+                        + " last {} ticks (limit {} ms); switching off {} field(s)",
+                dimension.location(), averageMs, OverloadGuard.WINDOW, budget, fields.size());
+        for (FieldRegistry.ActiveField<ResourceKey<Level>> field : fields) {
+            deactivate(field.owner());
+            ServerPlayer owner = server.getPlayerList().getPlayer(field.owner());
+            if (owner != null) {
+                owner.sendSystemMessage(Component.translatableWithFallback(OverloadGuard.MESSAGE_KEY,
+                        OverloadGuard.MESSAGE_FALLBACK, averageMs, budget));
+            }
+        }
+    }
+
+    /** Rule O4: how often overload protection has switched off the fields of {@code level} on this server. */
+    public int overloadTrips(ServerLevel level) {
+        return overloadTrips.getInt(level);
+    }
+
+    /**
+     * Test hook: uses {@code budgetMs} instead of {@link ServerConfig#overloadBudgetMs()} (0 = off); a negative value
+     * restores the config value.
+     */
+    public static void setOverloadBudgetForTests(int budgetMs) {
+        budgetOverrideMs = budgetMs;
+    }
+
     private void clear() {
         registry.clear();
         indices.clear();
@@ -307,6 +363,9 @@ public final class FieldManager {
             FieldManager m = get(level.getServer());
             FieldIndex index = FieldIndex.EMPTY;
             if (m != null) {
+                if (LevelStepper.isActive(level) && m.registry.hasAnyIn(level.dimension())) {
+                    m.checkOverload(level); // W5a, rule O4: before this tick's index is built
+                }
                 m.snapshot(level);
                 index = m.index(level);
             }
