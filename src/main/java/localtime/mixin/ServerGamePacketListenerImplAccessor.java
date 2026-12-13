@@ -20,4 +20,12 @@ public interface ServerGamePacketListenerImplAccessor {
 
     @Accessor("firstGoodZ")
     double localtime$firstGoodZ();
+
+    /**
+     * Unit W7a, review fix 1: the teleport counter, incremented by every {@code teleport(...)} (vanilla source of
+     * 1.21.1: {@code ++this.awaitingTeleport}); {@link localtime.compat.irons.IronsBridge} compares it around a driven
+     * step to see whether the step teleported the player.
+     */
+    @Accessor("awaitingTeleport")
+    int localtime$awaitingTeleport();
 }

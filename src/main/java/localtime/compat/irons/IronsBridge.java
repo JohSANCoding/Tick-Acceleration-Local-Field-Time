@@ -8,9 +8,11 @@ import java.util.WeakHashMap;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
 import localtime.field.FieldManager;
+import localtime.mixin.ServerGamePacketListenerImplAccessor;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.level.Level;
 import net.neoforged.fml.ModList;
 import net.neoforged.neoforge.common.NeoForge;
@@ -37,9 +39,26 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
  * an unmarked one by Iron's own pass, whatever order the two mods' level-tick listeners run in.
  *
  * <p><b>Driven step</b> (rule I4). At the start of each living step of a player marked for the current tick
- * ({@code PlayerTickEvent.Pre}, fired at the head of every {@code Player.tick()}), the player's magic step counter
- * {@code c} is incremented and the manager's {@code tick(level)} is run with H1 returning only that player and H2 and
- * H3 returning {@code c}: mana regenerates every 10th magic step and recast windows advance every 2nd, at every rate.
+ * ({@code PlayerTickEvent.Pre}, fired at the head of every {@code Player.tick()}), the player's two magic clocks are
+ * incremented and the manager's {@code tick(level)} is run with H1 returning only that player, H2 returning its pulse
+ * clock and H3 its recast clock: mana regenerates every 10th magic step and recast windows advance every 2nd, at every
+ * rate.
+ *
+ * <p><b>Clocks</b> (review round 1, fix 2). When a player is marked for server tick T and was not marked for T - 1 (its
+ * first mark, or after a gap), its pulse clock is set to T - 1 and its recast clock to the level's game time at that
+ * ordinary pass minus 1; when it was marked for T - 1 both are left as they are. So a player taking one step per tick
+ * reads exactly the server tick count and the game time Iron's own pass would read, and nothing changes for it except
+ * where in the tick its magic runs (a field switched on or off elsewhere in the level does not shift its mana pulse or
+ * recast phase). A player in a fast field runs ahead by its extra steps, one in a slow field falls behind; after a gap
+ * the clocks start again from the server's.
+ *
+ * <p><b>Teleports</b> (review round 1, fix 1). A driven step runs inside the position wrapper of the living step
+ * ({@code resetPosition()}, the step, {@code absMoveTo(firstGood)}). A teleport made by a spell inside it
+ * ({@code ServerGamePacketListenerImpl.teleport} moves the player and increments {@code awaitingTeleport} but does not
+ * update {@code firstGood}) would be put back by the wrapper. So when the connection's {@code awaitingTeleport} changed
+ * during the call and the player is still in the same level, {@code resetPosition()} makes the destination the
+ * wrapper's good position, as it is when Iron's own pass (outside any wrapper) teleports. Ordinary movement in the
+ * step is still put back.
  *
  * <p>Server thread only; no synchronisation. Nothing here runs when Iron's Spells is absent: the hooks do not apply
  * and the listener is not registered (GameTests force both through the test-only methods).
@@ -47,10 +66,11 @@ import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 public final class IronsBridge {
     public static final String MOD_ID = "irons_spellbooks";
 
-    /** Rule I6: per player, the tick it was last marked for and its magic step counter. */
+    /** Rule I6: per player, the tick it was last marked for and its two magic clocks. */
     private static final class State {
         int markTick = Integer.MIN_VALUE;
-        int steps;
+        int pulseClock;
+        long recastClock;
     }
 
     private static final Map<ServerPlayer, State> STATES = new WeakHashMap<>();
@@ -61,7 +81,8 @@ public final class IronsBridge {
     private static MagicTicker ticker;
     /** The player of the driven step in progress, or null. */
     private static ServerPlayer stepping;
-    private static int steppingCount;
+    /** The state of {@link #stepping}, or null. */
+    private static State steppingState;
     private static WeakReference<MinecraftServer> announcedFor = new WeakReference<>(null);
 
     /** Test hook: overrides {@link ServerConfig#IRONS_SPELLS_FOLLOW_FIELD} when not null. */
@@ -116,7 +137,13 @@ public final class IronsBridge {
         for (int i = 0; i < original.size(); i++) {
             Object entry = original.get(i);
             if (entry instanceof ServerPlayer player) {
-                STATES.computeIfAbsent(player, p -> new State()).markTick = tick;
+                State state = STATES.computeIfAbsent(player, p -> new State());
+                if (state.markTick != tick - 1 && state.markTick != tick) {
+                    // first mark or a gap: the clocks restart from the server's (one step brings them to T and G)
+                    state.pulseClock = tick - 1;
+                    state.recastClock = serverLevel.getGameTime() - 1;
+                }
+                state.markTick = tick;
                 if (rest == null) {
                     rest = new ArrayList<>(original.subList(0, i));
                 }
@@ -131,16 +158,18 @@ public final class IronsBridge {
         return rest;
     }
 
-    /** H2: the server tick count Iron's mana pulse reads; during a driven step, the player's magic step counter. */
+    /** H2: the server tick count Iron's mana pulse reads; during a driven step, the player's pulse clock. */
     public static int pulseClock(int original) {
         h2Calls++;
-        return stepping != null ? steppingCount : original;
+        State s = steppingState;
+        return s != null ? s.pulseClock : original;
     }
 
-    /** H3: the game time recast windows read; during a driven step, the player's magic step counter. */
+    /** H3: the game time recast windows read; during a driven step, the player's recast clock. */
     public static long recastClock(long original) {
         h3Calls++;
-        return stepping != null ? steppingCount : original;
+        State s = steppingState;
+        return s != null ? s.recastClock : original;
     }
 
     private static void onPlayerTickPre(PlayerTickEvent.Pre event) {
@@ -153,15 +182,28 @@ public final class IronsBridge {
         if (state == null || state.markTick != player.server.getTickCount() || stepping != null || ticker == null) {
             return;
         }
-        state.steps++;
+        state.pulseClock++;
+        state.recastClock++;
         drivenSteps++;
         announce(player.server);
+        Level before = player.level();
+        ServerGamePacketListenerImpl connection = player.connection;
+        int awaiting = connection != null
+                ? ((ServerGamePacketListenerImplAccessor) connection).localtime$awaitingTeleport()
+                : 0;
         stepping = player;
-        steppingCount = state.steps;
+        steppingState = state;
         try {
-            ticker.localtime$tick(player.level());
+            ticker.localtime$tick(before);
         } finally {
             stepping = null;
+            steppingState = null;
+        }
+        // Fix 1: a teleport inside the step becomes the wrapper's good position (see the class comment).
+        connection = player.connection;
+        if (connection != null && player.level() == before
+                && ((ServerGamePacketListenerImplAccessor) connection).localtime$awaitingTeleport() != awaiting) {
+            connection.resetPosition();
         }
     }
 

@@ -11,11 +11,13 @@ import localtime.compat.irons.MagicTicker;
 import localtime.field.FieldManager;
 import localtime.gametest.PlayerStepGameTests.Layout;
 import localtime.gametest.PlayerStepGameTests.Rig;
+import localtime.step.PlayerStepper;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
@@ -63,6 +65,13 @@ public final class IronsBridgeGameTests {
         int ordinaryPasses;
         boolean lastPassHadField;
         boolean allSameList = true;
+        /** Server tick count and game time read by the last ordinary pass (what Iron's own pass reads). */
+        int lastPassTick;
+        long lastPassGameTime;
+        /** True from the level's LevelTickEvent.Post until its next Pre: the level tick of this tick is over. */
+        boolean levelTickDone;
+        /** Runs for each call made by a driven step of a counted player, after the counting; may be null. */
+        Consumer<ServerPlayer> onDriven;
 
         Fake(ServerLevel level) {
             this.level = level;
@@ -83,6 +92,8 @@ public final class IronsBridgeGameTests {
             List<?> pass = IronsBridge.playersForPass(level, original, this);
             if (stepping == null) {
                 ordinaryPasses++;
+                lastPassTick = level.getServer().getTickCount();
+                lastPassGameTime = level.getGameTime();
                 lastPassHadField = !FieldManager.indexFor(level).isEmpty();
                 if (pass != original) {
                     allSameList = false;
@@ -104,6 +115,9 @@ public final class IronsBridgeGameTests {
                     if (Boolean.TRUE.equals(inside.get(p))) {
                         c.insideOwnStep++;
                     }
+                    if (stepping == p && onDriven != null) {
+                        onDriven.accept(p);
+                    }
                 }
             }
         }
@@ -119,7 +133,17 @@ public final class IronsBridgeGameTests {
         IronsBridge.resetForTests();
         IronsBridge.setPresentForTests(true);
         IronsBridge.setFollowFieldForTests(followField);
-        Consumer<LevelTickEvent.Pre> ironsListener = e -> fake.localtime$tick(e.getLevel());
+        Consumer<LevelTickEvent.Pre> ironsListener = e -> {
+            if (e.getLevel() == fake.level) {
+                fake.levelTickDone = false;
+            }
+            fake.localtime$tick(e.getLevel());
+        };
+        Consumer<LevelTickEvent.Post> levelDone = e -> {
+            if (e.getLevel() == fake.level) {
+                fake.levelTickDone = true;
+            }
+        };
         Consumer<PlayerTickEvent.Pre> enter = e -> {
             if (e.getEntity() instanceof ServerPlayer p && fake.counts.containsKey(p)) {
                 fake.inside.put(p, true);
@@ -133,9 +157,12 @@ public final class IronsBridgeGameTests {
         NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, LevelTickEvent.Pre.class, ironsListener);
         NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, PlayerTickEvent.Pre.class, enter);
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, PlayerTickEvent.Post.class, leave);
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, LevelTickEvent.Post.class, levelDone);
         rig.fx.onCleanup(() -> {
             fake.active = false;
+            fake.onDriven = null;
             NeoForge.EVENT_BUS.unregister(ironsListener);
+            NeoForge.EVENT_BUS.unregister(levelDone);
             NeoForge.EVENT_BUS.unregister(enter);
             NeoForge.EVENT_BUS.unregister(leave);
             IronsBridge.setFollowFieldForTests(null);
@@ -159,6 +186,14 @@ public final class IronsBridgeGameTests {
         final List<List<Integer>> steps = new ArrayList<>();
         final List<List<Integer>> calls = new ArrayList<>();
         final List<Boolean> hadField = new ArrayList<>();
+        /** Per player and tick: mana pulses, and recast advance in steps of 2 (counted as 1). */
+        final List<List<Integer>> pulses = new ArrayList<>();
+        final List<List<Integer>> recasts = new ArrayList<>();
+        /** Per tick: the server tick count and game time Iron's own pass would read (at the ordinary pass). */
+        final List<Integer> passTick = new ArrayList<>();
+        final List<Long> passGameTime = new ArrayList<>();
+        final int[] lastPulses;
+        final int[] lastRecast;
         final java.util.function.IntConsumer onTick;
         int taken;
 
@@ -169,11 +204,17 @@ public final class IronsBridgeGameTests {
             this.onTick = onTick;
             lastSteps = new int[players.length];
             lastCalls = new int[players.length];
+            lastPulses = new int[players.length];
+            lastRecast = new int[players.length];
             for (int i = 0; i < players.length; i++) {
                 lastSteps[i] = PlayerProbe.steps(players[i]);
                 lastCalls[i] = fake.of(players[i]).calls;
+                lastPulses[i] = fake.of(players[i]).pulses;
+                lastRecast[i] = fake.of(players[i]).recast;
                 steps.add(new ArrayList<>());
                 calls.add(new ArrayList<>());
+                pulses.add(new ArrayList<>());
+                recasts.add(new ArrayList<>());
             }
             ConnectionDriver.afterEachServerTick(this::take);
         }
@@ -186,8 +227,15 @@ public final class IronsBridgeGameTests {
                 calls.get(i).add(c - lastCalls[i]);
                 lastSteps[i] = s;
                 lastCalls[i] = c;
+                Counts k = fake.of(players[i]);
+                pulses.get(i).add(k.pulses - lastPulses[i]);
+                recasts.get(i).add((k.recast - lastRecast[i]) / 2);
+                lastPulses[i] = k.pulses;
+                lastRecast[i] = k.recast;
             }
             hadField.add(fake.lastPassHadField);
+            passTick.add(fake.lastPassTick);
+            passGameTime.add(fake.lastPassGameTime);
             taken++;
             if (onTick != null) {
                 onTick.accept(taken);
@@ -407,6 +455,182 @@ public final class IronsBridgeGameTests {
                             "control calls per tick");
                     helper.assertValueEqual(sum(rec[0].calls.get(0)), 20 + 80,
                             "subject calls: 1 per tick for 20 ticks without a field, 4 per tick for 20 with one");
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // 6. Review fix 1: a teleport made inside a driven step is not put back by the step's position wrapper
+
+    /** 4x field: the fake teleports the subject 5 blocks east in the first driven step of a tick (a round step). */
+    @GameTest(template = "empty", batch = "localtime_irons_bridge_tp_first", timeoutTicks = 400)
+    public static void teleportInFirstDrivenStepStays(GameTestHelper helper) {
+        teleportStays(helper, true);
+    }
+
+    /** 4x field: the same in the last driven step of a tick (the connection path). */
+    @GameTest(template = "empty", batch = "localtime_irons_bridge_tp_last", timeoutTicks = 400)
+    public static void teleportInLastDrivenStepStays(GameTestHelper helper) {
+        teleportStays(helper, false);
+    }
+
+    /**
+     * In the third tick of a 4x field the fake calls {@code teleportTo(x + 5, y, z)} once, in the tick's first or last
+     * driven step. There is a floor at the destination, and the mock client never acknowledges the teleport. The
+     * server-side position must be the destination at the end of that step's wrapper (for the first step: at the start
+     * of the next living step; for the last: after the connection tick), at the end of that server tick and at the end
+     * of the next one.
+     */
+    private static void teleportStays(GameTestHelper helper, boolean first) {
+        Rig rig = new Rig(helper);
+        ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
+        rig.floor(rig.subjectFeet().east(5));
+        Fake[] fake = new Fake[1];
+        int[] target = {-1};
+        int[] tick = {-1};
+        int[] k = {0};
+        int[] at = {0, 0}; // step index of the teleport, planned steps that tick
+        boolean[] inLevelTick = new boolean[1];
+        Vec3[] origin = new Vec3[1];
+        Vec3[] dest = new Vec3[1];
+        Vec3[] afterWrapper = new Vec3[1];
+        Vec3[] endOfTick = new Vec3[1];
+        Vec3[] nextTick = new Vec3[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject))
+                .thenIdle(2)
+                .thenExecute(rig.fx.step(() -> {
+                    fake[0] = install(rig, null, subject);
+                    rig.activate(subject, FAST);
+                    target[0] = rig.fx.server.getTickCount() + 3;
+                    fake[0].onDriven = p -> {
+                        int t = p.server.getTickCount();
+                        if (t != tick[0]) {
+                            tick[0] = t;
+                            k[0] = 0;
+                        }
+                        k[0]++;
+                        int planned = PlayerStepper.stepsThisTick(p);
+                        if (t == target[0] && origin[0] == null && k[0] == (first ? 1 : planned)) {
+                            origin[0] = p.position();
+                            dest[0] = origin[0].add(5, 0, 0);
+                            at[0] = k[0];
+                            at[1] = planned;
+                            inLevelTick[0] = !fake[0].levelTickDone;
+                            p.teleportTo(dest[0].x, dest[0].y, dest[0].z);
+                        }
+                    };
+                    Consumer<PlayerTickEvent.Pre> nextStep = e -> {
+                        if (e.getEntity() == subject && origin[0] != null && afterWrapper[0] == null
+                                && subject.server.getTickCount() == target[0]) {
+                            afterWrapper[0] = subject.position();
+                        }
+                    };
+                    NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, PlayerTickEvent.Pre.class, nextStep);
+                    rig.fx.onCleanup(() -> NeoForge.EVENT_BUS.unregister(nextStep));
+                    ConnectionDriver.afterEachServerTick(() -> {
+                        int t = rig.fx.server.getTickCount();
+                        if (t == target[0]) {
+                            endOfTick[0] = subject.position();
+                            if (!first) {
+                                afterWrapper[0] = endOfTick[0]; // the connection tick is the last step's wrapper
+                            }
+                        } else if (t == target[0] + 1) {
+                            nextTick[0] = subject.position();
+                            return true;
+                        }
+                        return false;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(nextTick[0] != null, "waiting for server ticks"))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    String which = first ? "first" : "last";
+                    helper.assertTrue(origin[0] != null, "the fake teleported in the " + which + " driven step");
+                    helper.assertValueEqual(at[1], 4, "planned steps in the teleport tick");
+                    helper.assertValueEqual(at[0], first ? 1 : 4, "step index of the teleport");
+                    helper.assertValueEqual(inLevelTick[0], first,
+                            "the teleport step ran " + (first ? "during" : "after") + " the level tick");
+                    helper.assertValueEqual(afterWrapper[0], dest[0], "position at the end of the step's wrapper"
+                            + " (origin " + origin[0] + ")");
+                    helper.assertValueEqual(endOfTick[0], dest[0], "position at the end of the server tick");
+                    helper.assertValueEqual(nextTick[0], dest[0], "position at the end of the next server tick");
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // 7. Review fix 2: a 1x player's mana pulse and recast phase do not shift when a field appears or disappears
+
+    /**
+     * A 1x control 48 blocks from the subject's 4x field. The field is in the level's index for ticks A to A + 4, where
+     * A % 10 == 8 (so the window holds a tick whose count is a multiple of 10), and again for B to B + 4, where
+     * B % 10 == 1 (no multiple of 10). Over every recorded tick (before, during, between and after the windows) the
+     * control gets exactly one call, a pulse exactly when the tick count Iron's own pass reads is a multiple of 10, and
+     * a recast advance exactly when the game time it reads is even.
+     */
+    @GameTest(template = "empty", batch = "localtime_irons_bridge_phase", timeoutTicks = 400)
+    public static void oneTimesPlayerKeepsPulseAndRecastPhase(GameTestHelper helper) {
+        Rig rig = new Rig(helper);
+        ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
+        ServerPlayer control = rig.player("lt-control", false, rig.controlFeet(), Layout.FLOOR);
+        Fake[] fake = new Fake[1];
+        Record[] rec = new Record[1];
+        int[] w = new int[3]; // A, B, first recorded tick
+        helper.startSequence()
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenIdle(2)
+                .thenExecute(rig.fx.step(() -> {
+                    fake[0] = install(rig, null, subject, control);
+                    int s = rig.fx.server.getTickCount();
+                    int a = s + 3;
+                    while (a % 10 != 8) {
+                        a++;
+                    }
+                    int b = a + 8;
+                    while (b % 10 != 1) {
+                        b++;
+                    }
+                    w[0] = a;
+                    w[1] = b;
+                    w[2] = s + 1;
+                    int ticks = b + 8 - s;
+                    rec[0] = new Record(fake[0], ticks, n -> {
+                        int t = rig.fx.server.getTickCount();
+                        if (t == w[0] - 1 || t == w[1] - 1) {
+                            rig.activate(subject, FAST); // in the index from the next tick on
+                        } else if (t == w[0] + 4 || t == w[1] + 4) {
+                            rig.fx.manager.deactivate(subject);
+                        }
+                    }, control);
+                }))
+                .thenWaitUntil(() -> assertDone(helper, rec[0]))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    Record r = rec[0];
+                    List<Boolean> expectedHad = new ArrayList<>();
+                    List<Integer> expectedPulse = new ArrayList<>();
+                    List<Integer> expectedRecast = new ArrayList<>();
+                    List<Integer> expectedTick = new ArrayList<>();
+                    for (int i = 0; i < r.taken; i++) {
+                        int t = w[2] + i;
+                        expectedTick.add(t);
+                        expectedHad.add((t >= w[0] && t <= w[0] + 4) || (t >= w[1] && t <= w[1] + 4));
+                        expectedPulse.add(r.passTick.get(i) % 10 == 0 ? 1 : 0);
+                        expectedRecast.add(r.passGameTime.get(i) % 2 == 0 ? 1 : 0);
+                    }
+                    helper.assertValueEqual(r.passTick, expectedTick, "server tick of each recorded tick");
+                    helper.assertValueEqual(r.hadField, expectedHad, "ticks in which the level had a field");
+                    helper.assertValueEqual(r.calls.get(0), PlayerStepGameTests.repeat(1, r.taken),
+                            "control calls per tick");
+                    helper.assertValueEqual(r.pulses.get(0), expectedPulse,
+                            "control pulses per tick (exactly on ticks whose count is a multiple of 10; window A "
+                                    + w[0] + ", B " + w[1] + ")");
+                    helper.assertValueEqual(r.recasts.get(0), expectedRecast,
+                            "control recast advances per tick (exactly on ticks with even game time)");
+                    helper.assertTrue(fake[0].of(control).driven > 0, "the control was driven during the windows");
                 }))
                 .thenExecute(rig.fx::cleanup)
                 .thenSucceed();
