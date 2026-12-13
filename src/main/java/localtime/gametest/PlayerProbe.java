@@ -96,6 +96,11 @@ final class PlayerProbe {
         return ERROR.take();
     }
 
+    /** The first error not yet taken, or {@code null}; leaves it in place. */
+    static Throwable peekError() {
+        return ERROR.peek();
+    }
+
     private static void register() {
         if (registered) {
             return;

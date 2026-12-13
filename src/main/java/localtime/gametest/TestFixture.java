@@ -85,6 +85,30 @@ final class TestFixture {
         if (manager == null) {
             helper.fail("no FieldManager for the running server");
         }
+        // Errors left by an earlier test are not this test's.
+        TickProbe.takeError();
+        PlayerProbe.takeError();
+        ConnectionDriver.takeError();
+        helper.onEachTick(this::failOnProbeError);
+    }
+
+    /**
+     * Fails the test with the cause as soon as a probe task has thrown. Probe tasks run inside the server tick, and the
+     * test's per-tick tasks run before its sequences, so this sees the error before any wait could take it and retry.
+     * A sampler that died therefore fails the test in the same tick, not at the timeout, and never lets a test pass
+     * on the numbers of another sampler.
+     */
+    private void failOnProbeError() {
+        Throwable e = TickProbe.peekError();
+        if (e == null) {
+            e = PlayerProbe.peekError();
+        }
+        if (e == null) {
+            e = ConnectionDriver.peekError();
+        }
+        if (e != null) {
+            throw new GameTestAssertException("probe task failed: " + e);
+        }
     }
 
     @SuppressWarnings("removal") // the only mock ServerPlayer factory in 1.21.1's GameTestHelper

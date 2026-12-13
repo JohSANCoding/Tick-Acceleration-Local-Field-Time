@@ -14,6 +14,11 @@ public final class FirstError {
         }
     }
 
+    /** The untaken first error, or {@code null}; leaves it in place. */
+    public Throwable peek() {
+        return error;
+    }
+
     /** The first error since the last call, or {@code null}. */
     public Throwable take() {
         Throwable e = error;

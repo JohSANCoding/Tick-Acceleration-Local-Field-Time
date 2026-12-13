@@ -172,6 +172,11 @@ final class TickProbe {
         return ERROR.take();
     }
 
+    /** The first error thrown by a task and not yet taken, or {@code null}; leaves it in place. */
+    static Throwable peekError() {
+        return ERROR.peek();
+    }
+
     /** Fails with the first error a task threw since the last call, if there was one. */
     static void assertNoError() {
         Throwable e = takeError();
