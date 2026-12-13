@@ -13,10 +13,10 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 
 /**
- * The players' decisions of {@link PlayerStepper}: one per player per server tick, previewed at the snapshot from the
- * field at the feet of the player's root vehicle and committed at first use (by the player's own paths, or by its
- * group's plan in {@link EntityStepper} for a riding player), with the eligibility and ride rules they are checked
- * against. The decision itself is kept in the player's {@link PlayerStepState}. Server thread only.
+ * The players' decisions: one per player per server tick, previewed at the snapshot from the field at the feet of the
+ * player's root vehicle and committed at first use (by the player's own paths, or by its group's plan in
+ * {@link EntityStepper} for a riding player), with the eligibility and ride rules they are checked against. A player
+ * that fails the recheck at first use is ordinary for the tick and keeps its phase. Server thread only.
  */
 public final class PlayerDecisions {
     /** Levels whose last snapshot had a field; used only to drop phases once when a level's last field goes. */
@@ -68,9 +68,8 @@ public final class PlayerDecisions {
     }
 
     /**
-     * The rate in quarters of the field covering {@code player}'s group at the feet of its root vehicle (the player's
-     * own feet when unmounted; Local-Time.md, page 2: "Use the root vehicle's position and rate for a mounted group"),
-     * or 0 if the player is ordinary.
+     * The rate in quarters of the field at the feet of {@code player}'s root vehicle (its own feet when unmounted), or
+     * 0 if the player is ordinary.
      */
     private static int rateAt(ServerPlayer player, FieldIndex index) {
         if (!eligibleGroup(player)) {
@@ -82,26 +81,24 @@ public final class PlayerDecisions {
     }
 
     /**
-     * Alive (not removed, not dead or dying), not a spectator, and in a player group (unit W3c, rule R1: carrying
-     * nothing and the only player of its group, mounted or not): the players that are stepped.
+     * The players that are stepped: alive, not a spectator, carrying nothing and the only player of their group. A dead
+     * player keeps vanilla's timing.
      */
     private static boolean eligibleGroup(ServerPlayer player) {
         return isLiving(player) && !player.isSpectator() && EntityRideGroups.soloPlayer(player);
     }
 
     /**
-     * Unit W3c: the player of the group whose root vehicle is {@code root} if that group is a player group whose
-     * player is eligible ({@link #eligibleGroup}) and rides (is not the root itself); otherwise {@code null}. The
-     * snapshot of {@link EntityStepper} makes a plan led by that player.
+     * The eligible player riding the group whose root vehicle is {@code root}, if that group is a player group;
+     * otherwise {@code null}. {@link EntityStepper}'s snapshot makes a plan led by that player.
      */
     public static ServerPlayer soloRiderOf(Entity root) {
         return EntityRideGroups.soloPlayerOf(root) instanceof ServerPlayer p && p != root && eligibleGroup(p) ? p : null;
     }
 
     /**
-     * Unit W3c, rule R7: whether {@code player}'s riding state is still the one its decision was committed with: the
-     * same vehicle (none when unmounted), the same root vehicle, still a player group. A player who dismounted, was
-     * thrown off, boarded something, was boarded or was joined by another player in its group has changed.
+     * Whether {@code player}'s riding state is still the one its decision was committed with: the same vehicle (none
+     * when unmounted), the same root vehicle, still a player group.
      */
     static boolean ridingUnchanged(ServerPlayer player, PlayerStepState s) {
         Entity vehicle = player.getVehicle();
@@ -114,10 +111,7 @@ public final class PlayerDecisions {
         return player.getRootVehicle() == s.seatRoot() && EntityRideGroups.soloPlayer(player);
     }
 
-    /**
-     * Not removed and not dead or dying ({@code isAlive()} and not {@code isDeadOrDying()}). A step loop stops after a
-     * step that left the player otherwise: no further step of that tick runs.
-     */
+    /** Not removed and not dead or dying. A step that leaves the player otherwise ends its steps for the tick. */
     static boolean isLiving(ServerPlayer player) {
         return player.isAlive() && !player.isDeadOrDying();
     }
@@ -140,9 +134,8 @@ public final class PlayerDecisions {
     }
 
     /**
-     * Unit W3c, rule R2: the first use of a riding {@code player}'s decision by its group's plan, at the group's first
-     * visit in round one's entity loop (before the root's vanilla tick). Commits the preview if the player is still
-     * eligible and rides (recording its seat, rule R7), otherwise makes the tick ordinary; returns the final steps.
+     * The first use of a riding {@code player}'s decision by its group's plan, before the root's vanilla tick: commits
+     * the preview (recording the seat) if the player is still eligible and rides, otherwise makes the tick ordinary.
      */
     public static int useGroupDecision(ServerPlayer player) {
         PlayerStepState s = ((StepPlayer) player).localtime$stepState();
@@ -158,18 +151,14 @@ public final class PlayerDecisions {
         return s.stepsAt(tick);
     }
 
-    /**
-     * Unit W3c, rule R7: whether {@code player}, whose group's plan has {@code root} as its root, still rides that
-     * group as committed: it has a state, is alive and not dying, is in {@code level}, its riding state is unchanged
-     * ({@link #ridingUnchanged}) and its root vehicle is {@code root}.
-     */
+    /** Whether {@code player} still rides the group with root {@code root} in {@code level} as committed, alive. */
     public static boolean ridesAsCommitted(ServerPlayer player, Entity root, ServerLevel level) {
         PlayerStepState s = ((StepPlayer) player).localtime$stepState();
         return s != null && isLiving(player) && player.level() == level && player.getRootVehicle() == root
                 && ridingUnchanged(player, s);
     }
 
-    /** Unit W3c, rule R7: stops {@code player}'s remaining items of the current tick (rounds and connection path). */
+    /** Stops {@code player}'s remaining items of the current tick (rounds and connection path). */
     public static void stopItems(ServerPlayer player) {
         PlayerStepState s = ((StepPlayer) player).localtime$stepState();
         if (s != null) {

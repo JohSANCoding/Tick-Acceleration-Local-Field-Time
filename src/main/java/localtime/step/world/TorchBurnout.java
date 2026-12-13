@@ -12,13 +12,12 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.RedstoneTorchBlock;
 
 /**
- * Unit W4c, rule S11: redstone torch burnout on a field's local time. Each field owner has its own "toggled too often"
- * list, kept apart from vanilla's level-wide list, with toggle times in that field's local steps. One per level, owned
- * by the level's {@link ScheduledTickStepper}, so it exists exactly while the level's field index is non-empty. Server
- * thread only.
+ * Redstone torch burnout on a field's local time: each field owner has its own "toggled too often" list, apart from
+ * vanilla's level-wide list, with toggle times in that field's local steps. Owned by the level's
+ * {@link ScheduledTickStepper}. Server thread only.
  */
 public final class TorchBurnout {
-    /** S11: each field owner's redstone-torch toggles, in that field's local steps. Never saved. */
+    /** Each field owner's redstone-torch toggles, in that field's local steps. Never saved. */
     private final HashMap<UUID, List<RedstoneTorchBlock.Toggle>> torchToggles = new HashMap<>();
 
     TorchBurnout() {
@@ -27,15 +26,14 @@ public final class TorchBurnout {
     /** Called from {@link ScheduledTickStepper}'s begin, with the level's block-entity stepper (the field clocks). */
     void begin(BlockEntityStepper clocks) {
         if (!torchToggles.isEmpty()) {
-            // S11: a field's local time restarts when its clock is dropped, so its torch list goes with it.
+            // A field's local time restarts when its clock is dropped, so its torch list goes with it.
             torchToggles.keySet().removeIf(owner -> !clocks.fieldClocks().has(owner));
         }
     }
 
     /**
-     * S11: the "toggled too often" list for a redstone torch at {@code pos}: one list per field owner, kept apart from
-     * vanilla's level-wide list, with toggle times in that field's local steps; {@code null} (vanilla's list) outside
-     * every field or without a stepper.
+     * The "toggled too often" list for a redstone torch at {@code pos}: its field owner's list, or {@code null}
+     * (use vanilla's) outside every field or without a stepper.
      */
     public static List<RedstoneTorchBlock.Toggle> torchToggles(Level level, BlockPos pos) {
         ScheduledTickStepper s = level instanceof ServerLevel sl ? ScheduledTickStepper.forLevel(sl) : null;
@@ -44,7 +42,7 @@ public final class TorchBurnout {
     }
 
     /**
-     * S11: the time a redstone torch at {@code pos} reads: inside a field, the field's local step being taken (steps
+     * The time a redstone torch at {@code pos} reads: inside a field, the field's local step being taken (steps
      * before this tick plus the current round); otherwise {@code vanilla}.
      */
     public static long torchTime(Level level, BlockPos pos, long vanilla) {

@@ -4,18 +4,10 @@ import java.util.function.ToIntFunction;
 import localtime.rate.StepClock;
 
 /**
- * The rate of the local player's clock on the game client, {@code clientRate} (unit W3b): the rate in quarters of the
- * field covering the local player, by the server's own rule and eligibility ({@code localtime.step.player.PlayerStepper}),
- * otherwise 4. One client tick is one local step of the local player; everything on the client that must not follow
- * that clock (other entities, their interpolation, world time) is measured against it.
- *
- * <p>The value is written once at the start of every client tick (by {@code localtime.client.LocalPlayerClock}) and
- * read by everything in that tick and by the frame timer. It lives here, in a plain class with no Minecraft types and
- * outside the {@code localtime.client} package, because a common mixin ({@code localtime.mixin.entity.LivingEntityLerpMixin},
- * applied on a dedicated server too) reads it: on a server it simply stays 4 and is never read on a server-side
- * entity.
- *
- * <p>Also holds the pure arithmetic of rules C1 and C3. Client main thread only.
+ * The rate in quarters of the local player's clock on the client (4 outside a field), set at the start of each client
+ * tick by {@code LocalPlayerClock}, with the arithmetic of the client's tick length and interpolation lengths. Plain
+ * and outside {@code localtime.client} because a common mixin ({@code LivingEntityLerpMixin}) reads it; on a dedicated
+ * server it stays 4. Client main thread only.
  */
 public final class ClientRate {
     /** Normal speed: one step per tick. */
@@ -50,20 +42,20 @@ public final class ClientRate {
 
     /**
      * The client's rate from the local player's state: the covering field's rate {@code fieldRate} (0 for none) if the
-     * player is {@code eligible} (alive, not a spectator, riding nothing, carrying nothing, level running normally),
-     * otherwise 4.
+     * player is {@code eligible} (alive, not a spectator, alone in its ride group and carrying nothing, level running
+     * normally), otherwise 4.
      */
     public static int decide(boolean eligible, int fieldRate) {
         return eligible && fieldRate > 0 ? fieldRate : NORMAL;
     }
 
-    /** Rule C1: the client's tick length, vanilla's {@code vanillaMillis} times {@code 4 / clientRate}. */
+    /** The client's tick length, vanilla's {@code vanillaMillis} times {@code 4 / clientRate}. */
     public static float tickMillis(float vanillaMillis, int clientRate) {
         return clientRate == NORMAL ? vanillaMillis : vanillaMillis * NORMAL / clientRate;
     }
 
     /**
-     * Rule C3: an interpolation length of {@code steps} calls given by vanilla for 20 calls a second, scaled to the same
+     * An interpolation length of {@code steps} calls given by vanilla for 20 calls a second, scaled to the same
      * real time for an entity whose tick is called {@code 5 * callRate} times a second: {@code steps * callRate / 4},
      * rounded, at least 1. A non-positive length (no interpolation) is left as it is.
      */
@@ -76,12 +68,9 @@ public final class ClientRate {
     }
 
     /**
-     * Rule C3, per entity: the rate (quarters) at which an entity's tick is actually called on the client, with
-     * {@code 5 * callRate} calls a second. A governed root at {@code entityRate} below the client's rate earns
-     * {@code entityRate / clientRate} calls per client tick on average, so {@code 5 * entityRate} a second; a living
-     * root above the client's rate is called at most once per client tick, so {@code 5 * clientRate} a second. Hence
-     * {@code min(entityRate, clientRate)}. An entity that is never governed (pass {@code clientRate} as its rate) is
-     * called once per client tick.
+     * The rate (quarters) at which an entity's tick is actually called on the client: a slower entity is called
+     * {@code entityRate / clientRate} times per client tick, a faster one at most once, hence the minimum. Pass
+     * {@code clientRate} for an entity that is never governed.
      */
     public static int lerpCallRate(int entityRate, int clientRate) {
         return Math.min(entityRate, clientRate);
@@ -100,8 +89,8 @@ public final class ClientRate {
     }
 
     /**
-     * Rule C3 for one entity of a client level: vanilla's {@code steps} scaled by the entity's call rate (the
-     * registered rule, or the client's rate if none).
+     * For one entity of a client level: vanilla's {@code steps} scaled by the entity's call rate (the registered rule,
+     * or the client's rate if none).
      */
     public static int lerpStepsFor(Object entity, int steps) {
         ToIntFunction<Object> rule = callRateRule;

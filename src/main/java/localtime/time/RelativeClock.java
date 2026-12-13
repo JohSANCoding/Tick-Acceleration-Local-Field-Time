@@ -3,21 +3,10 @@ package localtime.time;
 import localtime.rate.StepClock;
 
 /**
- * The quarter-step accumulator of {@link StepClock} measured against another clock instead of the normal one (unit
- * W3b, rules C2 and C4): one tick of a clock that runs at {@code base} quarters per tick (the local player's client,
- * whose tick is one local step of the local player) advances a target of {@code rate} quarters by
- *
- * <pre>
- * units = phase + rate
- * steps = units div base
- * phase = units mod base
- * </pre>
- *
- * <p>So over many ticks the target takes {@code rate / base} steps per tick on average. With {@code base == 4} this is
- * exactly {@link StepClock}. The phase is 0 to {@code base - 1}; when the base changes the phase is converted to the new
- * base ({@link #convertPhase}), so the fraction of a step already accumulated is kept.
- *
- * <p>No Minecraft or NeoForge types, so this is testable on a plain JVM. Not thread-safe.
+ * The {@link StepClock} accumulator measured against a clock of {@code base} quarters per tick (the client, whose tick
+ * is one local step of the local player): {@code steps = (phase + rate) div base}, {@code phase = (phase + rate) mod
+ * base}. With base 4 it is exactly {@link StepClock}. A change of base converts the phase, keeping the fraction of a
+ * step already accumulated. Pure; not thread-safe.
  */
 public final class RelativeClock {
     private int phase;
@@ -44,7 +33,6 @@ public final class RelativeClock {
         return phase;
     }
 
-    /** The base of the current phase. */
     public int base() {
         return base;
     }
@@ -57,9 +45,8 @@ public final class RelativeClock {
 
     /**
      * A phase measured against {@code oldBase} carried over to {@code newBase}, keeping the fraction of a step already
-     * accumulated: {@code floor(phase * newBase / oldBase)} (unit W3b, review point 3). Rounded down, so the result is
-     * 0 to {@code newBase - 1} and never ahead of the old fraction; when {@code newBase} is a multiple of
-     * {@code oldBase} (the client got faster between preset rates) it is exact.
+     * accumulated: {@code floor(phase * newBase / oldBase)}, so never ahead of the old fraction, and exact when
+     * {@code newBase} is a multiple of {@code oldBase}.
      *
      * @throws IllegalArgumentException if a base is not positive or {@code phase} is not 0 to {@code oldBase - 1}
      */

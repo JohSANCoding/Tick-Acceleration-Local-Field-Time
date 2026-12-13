@@ -5,46 +5,10 @@ import java.util.Arrays;
 import java.util.Objects;
 
 /**
- * Runs the extra simulation steps of one level's outer tick in interleaved rounds (Local-Time.md, page 3, "Use one
- * clock per target"):
- *
- * <pre>
- * for round in 2 .. maximumSteps:
- *     for phaseGroup in mappedVanillaOrder:
- *         for target in stableOrder(phaseGroup):
- *             if steps[target] &gt;= round and stillEligible(target):
- *                 runOneSimulationStep(target)
- * </pre>
- *
- * <p><b>Round one is not run here.</b> Round one is vanilla's own call, at the target's vanilla position in its
- * vanilla loop. While that loop runs, the Minecraft-side bridge {@linkplain Group#add adds} each target that earned
- * two or more steps, in the order vanilla visited it. {@link #runExtraRounds()} then runs rounds 2 and up, after the
- * vanilla phases that step things.
- *
- * <p><b>Phase groups.</b> A group is one vanilla phase (for example "entities"). Groups run in the order they were
- * {@linkplain #addGroup added}, which must be the mapped vanilla order of the level tick. Within a round, a group's
- * targets run in the order they were added. Every target still due takes its step of round {@code k} before any target
- * takes its step of round {@code k + 1}, in every group. Unit W1b adds one group (entities); later units add further
- * groups in their vanilla positions without changing this loop.
- *
- * <p><b>Dropping.</b> {@link Stepper#stillEligible} is asked immediately before every extra step. The first time it
- * answers false, the target is dropped for the rest of the outer tick and is never asked again.
- *
- * <p><b>Slots, not steps.</b> Each kept target has one slot per round. {@link Stepper#step} may decline to run a step in
- * a round while keeping the target (for example an entity riding a vehicle, whose step comes from the vehicle), so the
- * counts here ({@link #runExtraRounds()}'s result) are slots run, not simulation steps.
- *
- * <p><b>New targets wait.</b> While rounds run, {@link Group#add} refuses every target, so anything created by a step
- * takes no extra steps in this outer tick.
- *
- * <p><b>Re-entrancy.</b> {@link #runExtraRounds()} called from inside a step is refused (returns {@link #REFUSED}) and
- * runs nothing; so is {@link #clear()}.
- *
- * <p><b>Current round.</b> While rounds run, {@link #currentRound()} is the round being run (2 or more), so a caller can
- * guard dispatches that happen inside a step (for example a vehicle ticking its passengers) by round.
- *
- * <p>No Minecraft or NeoForge types, so this is testable on a plain JVM. Not thread-safe; single (server) thread only.
- * Running rounds does not allocate: every loop is indexed, no iterator is created.
+ * Runs rounds 2 and up of one level's tick: in each round every phase group, in the order added (vanilla's), gives each
+ * of its targets still due one step, so every target takes its step of round k before any takes its step of round k+1.
+ * Round one is vanilla's own call; targets that earned two or more steps are added during it. Targets added while
+ * rounds run are refused, and a target found ineligible is dropped for the rest of the tick. Pure; server thread only.
  */
 public final class RoundScheduler {
     /** Returned by {@link #runExtraRounds()} when called while rounds are already running. */

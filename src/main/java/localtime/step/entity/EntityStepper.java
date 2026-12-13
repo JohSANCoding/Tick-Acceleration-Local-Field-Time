@@ -24,146 +24,13 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.entity.PartEntity;
-import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 
 /**
- * Steps the non-player entities of one {@link ServerLevel} on their local clocks (Local-Time.md, pages 2 and 3), and
- * the ride groups led by a player: the plans made at the snapshot, round one, the dispatch rule, the entity slots of
- * rounds 2 and up, holds and own time. It is owned by the level's {@link LevelStepper}, whose {@link RoundScheduler}
- * runs its phase group (the entities' group).
- *
- * <p><b>Invariants</b>, for every entity in every level tick:
- * <ol>
- * <li>(I1) It never takes more steps than the allowance fixed for it at the snapshot.</li>
- * <li>(I2) It never takes two steps in one round, in any role (root or rider).</li>
- * <li>(I3) An allowance belongs to the entity through its snapshot group and is never replaced by another group's.</li>
- * <li>(I4) A clock (a stored phase) advances only when its root is really about to be dispatched by vanilla.</li>
- * <li>(I5) An entity that is not disturbed during the tick takes exactly its allowance.</li>
- * </ol>
- * An entity without a plan behaves exactly as in vanilla in round one and never steps in rounds 2 and up. After a
- * mid-tick regrouping (mounting, dismounting, a player boarding) an entity may take fewer steps than its allowance (a
- * rider takes at most as many steps as its current vehicle is dispatched), never more.
- *
- * <p><b>A. Plan at the snapshot</b> ({@link LevelStepper#beginTick}). The level's entity tick list is walked once. For
- * every root (no vehicle) that a field covers at its feet ({@link FieldIndex#resolve}) and whose group contains no
- * player (for a group with exactly one player see G) one <em>plan</em> is made: its root, and a <em>preview</em>
- * computed with {@link StepClock} from the root's stored phase and the field's rate (the steps of this tick and the
- * phase that follows). The preview does not change the stored phase. The root and every passenger at any depth record
- * a reference to that plan (page 2: "A target keeps its assigned rate for that tick"). Nothing is recorded for any other
- * entity, so the per-tick state is sparse; an entity that joins the level after the snapshot has no plan and is
- * ordinary for that tick (page 3, item 2). Plan and member records are pooled and reused, so a steady-state tick
- * allocates nothing for them. A plan is unresolved or committed; nothing else. While the game is not running normally
- * at the snapshot ({@code TickRateManager.runsNormally()} is false: {@code /tick freeze}, between {@code /tick step}
- * ticks) no plan is made at all and the walk is skipped: every entity is then exactly vanilla for that tick (frozen
- * entities do not tick; players and groups carrying a player tick once), so nothing can commit a clock or take a slot.
- *
- * <p><b>B. Allowance and the player exception.</b> An entity's allowance is its own plan's preview steps, wherever it
- * now is, for the whole tick. No allowance is ever copied from one group onto a member of another. A group
- * <em>carries a player</em> if its current root vehicle is a player or has a player passenger at any depth. A planned
- * entity whose current group carries a player never steps in rounds 2 and up and never commits a clock, whether or
- * not it is still in its snapshot group. In round one it is <em>ordinary now</em> (at most one step) if its current
- * root vehicle is its own plan's root: the snapshot group a player has boarded is ordinary as a whole. A member that
- * has left its group and is now in a group carrying a player keeps its snapshot cap in round one: at most one step,
- * and none if its allowance is 0 (W1b accepts that such an entity takes fewer steps, including 0).
- *
- * <p><b>C. The dispatch rule.</b> Steps are allowed, refused and recorded only where vanilla really dispatches one: at
- * the head of {@code ServerLevel.tickNonPassenger} ({@link #mayTickNonPassenger}, the root dispatch, whose only vanilla
- * caller is the entity loop's per-entity body, after its despawn check and its vehicle check) and at the head of
- * {@code ServerLevel.tickPassenger} ({@link #mayStepPassenger}, the rider dispatch; vanilla's own early exits there are
- * left to vanilla). Nothing marks a step before calling vanilla's body, so callbacks inside that body (the despawn
- * event, tick events) that change who rides whom are seen as they are at the real dispatch. A refusal cancels the call,
- * which also withholds the entity's own riders. For entity {@code e} in round {@code r} (1 during vanilla's loop and
- * whenever the extra rounds are not running, {@code r} during extra round {@code r},
- * {@link RoundScheduler#currentRound()}), checked in this order against the live situation:
- * <ol>
- * <li>no plan: allowed in round one, refused in rounds 2 and up;</li>
- * <li>the game is not running normally now (it was frozen after the snapshot): ordinary, that is allowed only in round
- * one and only if it has not stepped in round one; no clock is committed;</li>
- * <li>its current group carries a player (B): no clock is committed; refused in rounds 2 and up; in round one, if its
- * current root vehicle is its own plan's root it is ordinary (allowed if it has not stepped in round one), otherwise
- * it is allowed only if its allowance is at least 1 and it has not stepped in round one;</li>
- * <li>otherwise, if {@code e} is its plan's root and the plan is unresolved, the plan is committed now (I4: this is the
- * moment vanilla really dispatches it; the stored phase becomes the previewed next phase); then {@code e} is allowed
- * only if its allowance is at least {@code r} and it has not stepped in round {@code r}.</li>
- * </ol>
- * The rule applies to every caller of {@code tickNonPassenger} or {@code tickPassenger} while this tick's plans exist:
- * from {@link LevelStepper#beginTick} until the end of {@link LevelStepper#runExtraRounds()} (or until the next
- * {@link LevelStepper#beginTick} if the level did not tick entities). Afterwards no entity has a plan and every call is
- * vanilla's. An allowed step is recorded as taken in round {@code r}, counted in rounds 2 and up
- * ({@link LevelStepper#extraDispatches}) and reported to the {@linkplain LevelStepper#setDispatchObserver test
- * observer}, if any. A plan whose root is never really dispatched (frozen, outside entity-ticking range, not in the
- * tick list, removed) stays unresolved: its phase stays as it was and every member keeps its allowance.
- *
- * <p><b>D. Round one.</b> {@code ServerLevelMixin} replaces the consumer that {@code ServerLevel.tick} passes to
- * {@code EntityTickList.forEach} with {@link #roundOne}, which, for each entity vanilla visits, either calls vanilla's
- * own per-entity body (the discard rule, the frozen check, {@code checkDespawn}, the ticking-range and vehicle checks
- * and {@code guardEntityTick(this::tickNonPassenger, entity)}, with vanilla's profiler scopes) at the entity's vanilla
- * position, or skips it ({@link #skipStep}: only the discard rule). It records no step itself.
- * <ul>
- * <li>A removed or part entity, an entity without a plan, any entity while the game is not running normally (frozen
- * after the snapshot) and an ordinary-now entity get vanilla's body (the dispatch rule limits it); nothing is committed
- * or queued for them here.</li>
- * <li>Allowance 0: a rider of a valid vehicle, or a root that is not its plan's root, is skipped. Its plan's root that
- * is eligible now ({@link #eligible}: in the tick list, in this level, not frozen, inside entity-ticking range by the
- * ticket lookup vanilla's loop uses, which never loads a chunk, and carrying no player) commits the plan if it is
- * unresolved and is skipped: its zero is consumed without running any callback. Its plan's root that is not eligible
- * now gets vanilla's body and commits nothing (vanilla then does what it does for a frozen or out-of-range entity; if
- * vanilla does dispatch it after all, the dispatch rule commits and refuses).</li>
- * <li>Allowance 1 or more: a root that already stepped in round one (as a rider, earlier) is skipped, so its despawn
- * check does not run twice; anything else gets vanilla's body.</li>
- * </ul>
- * Every entity in the last two cases whose allowance is 2 or more gets one slot in the scheduler's entity group at its
- * round-one visit, in vanilla's visiting order, root or rider.
- *
- * <p><b>E. Rounds 2 and up</b> run from {@link LevelStepper#runExtraRounds()}, which the mixin calls right after
- * {@code tickBlockEntities()}: after both vanilla phases that step things, still inside the branch of
- * {@code ServerLevel.tick} that ticks entities. The scheduler's recheck drops a slot for the rest of the tick only for
- * permanent reasons: the entity is removed or in another level, or its allowance is below the round. Otherwise, in
- * round {@code r}, the slot records nothing and either does nothing or calls vanilla's body: while the game is not
- * running normally, or while the entity's current group carries a player, it does nothing; a rider of a valid vehicle gets vanilla's body if it is in the tick list (its despawn check, as vanilla's
- * loop does for a passenger; if a callback makes it a root, vanilla's root dispatch reaches the dispatch rule); a root
- * that already stepped in round {@code r} does nothing; a root that is eligible now gets vanilla's body (if a callback
- * mounts it first, vanilla returns at the vehicle check and its new vehicle can still dispatch it); a root that is not
- * eligible now does nothing. In every case it keeps its slot. Because slots can decline, the scheduler's count of slots
- * run is not a count of simulation steps; {@link LevelStepper#extraDispatches} is.
- * Unit W3d: a covered player with N >= 2 steps also gets a slot in the entity group, at its level path during round
- * one ({@link LevelStepper#addPlayer}), so at its place in vanilla's visiting order. In round r that slot runs the
- * player's level-path item {@code L_r} (counter, mining clock, immunity timers) if its decision is due for it
- * ({@code PlayerItems.itemDue}); it is not a dispatch, records nothing here and has no plan.
- *
- * <p><b>G. Player groups (unit W3c).</b> A root whose group contains exactly one player, who carries nothing and is
- * eligible ({@code PlayerStepper}), and that a field covers at the root's feet, gets a plan <em>led by that player</em>
- * at the snapshot instead of no plan (rule R1; any other group with a player still gets none). Such a plan has no clock
- * of its own: its steps are the player's decision, committed when the plan is resolved, at the first round-one visit
- * of any member, before the root's vanilla tick, or at the first round-one dispatch if that comes first (rule R2). If
- * the player no longer rides the root then, the group is ordinary for the tick (one step). On a 0-step tick every
- * member is skipped (rule R3). In rounds 2 and up the root's slot dispatches the group as for any plan, except that
- * vanilla's {@code tickPassenger(vehicle, player)} is cancelled and the player's {@code L_r} and
- * {@code vehicle.positionRider(player)} run in its place (rule R5); the player has no entity slot of its own. A step
- * in rounds 2 and up needs the group intact ({@link #groupIntact}, rule R7): the root not removed, not dead or dying,
- * in this level, and the player riding it as committed; the first failure ends the extra steps of the whole former
- * group and the player's remaining items for the tick. The rules A to F above apply to these plans with these
- * exceptions; in B and C, "carries a player" means a group carrying a player that does not lead the entity's own plan.
- *
- * <p><b>F. Phases at the snapshot.</b> A phase belongs to the clock of a root group. A stored phase is kept only if, at
- * this snapshot, the entity is a root, has no player in its group (a player group's clock is its player's, G), is not
- * removed, is in this level and a field covers
- * its feet: the same rule for entities in the tick list (where it is exactly "has a plan as its root") and outside it
- * (a parked root that is still covered keeps its phase without accruing; one that is outside every field loses it).
- * On a tick without plans (the game not running normally) the rule is checked directly for every entity, so a frozen
- * root keeps its phase unchanged.
- * Phases are kept in memory only (never saved), carried across ticks and rate changes, and also released when the
- * entity leaves the level ({@link EntityLeaveLevelEvent}: removal, unload, dimension change) or when the level's index
- * becomes empty.
- *
- * <p><b>H. Own time (unit W4d, rule E2).</b> Every non-player living entity has an own-time offset ({@link OwnTime}).
- * The dispatch rule adds one to it right before allowing a step to an entity that has already stepped this tick (any
- * step after its first, root or rider), and {@link #hold} subtracts one, once per tick, when a planned entity with
- * allowance 0 has its round-one call skipped or refused (a slow field holds it). So its own time
- * ({@code getGameTime() + offset}) advances by exactly one per step. Nothing else changes the offset; an entity that is
- * never held and never takes a second step in a tick keeps it as it is.
- *
- * <p>Server thread only.
+ * Steps the entities of one level on their field's clock: makes each covered root group's plan at the snapshot, runs
+ * or skips vanilla's per-entity body in round one, applies the dispatch rule at {@code tickNonPassenger} and
+ * {@code tickPassenger}, and fills the entities' group of the level's {@link RoundScheduler}. A group carrying one
+ * player follows that player's decision; any other group with a player is ordinary. Owned by {@link LevelStepper};
+ * server thread only. See ARCHITECTURE.md, section 2.
  */
 public final class EntityStepper {
     /** The round of vanilla's entity loop, and of any dispatch outside the extra rounds. */
@@ -184,11 +51,11 @@ public final class EntityStepper {
         int nextPhase;
         byte state;
         /**
-         * Unit W3c: non-null for a plan led by the only player of a player group. Its steps are that player's decision,
-         * known only when the plan is resolved ({@link #resolvePlayerPlan}); the root stores no phase.
+         * Non-null for a plan led by the only player of its group: its steps are that player's decision, known when the
+         * plan is resolved ({@link #resolvePlayerPlan}); the root stores no phase.
          */
         ServerPlayer player;
-        /** Unit W3c, rule R7: the player left the group (or the group changed) after the snapshot or the commit. */
+        /** The player left the group (or the group changed) after the snapshot or the commit. */
         boolean broken;
     }
 
@@ -201,11 +68,11 @@ public final class EntityStepper {
         int lastRound;
         /** Whether it has its slot in the scheduler's entity group this tick. */
         boolean queued;
-        /** Unit W4d, rule E2: whether this tick's "held by a slow field" ({@code offset -= 1}) has been applied. */
+        /** Whether this tick's own-time hold ({@code offset -= 1}) has been applied. */
         boolean held;
         /**
-         * Unit W3d: non-null for a stepped player's slot in the entity group (its level-path item {@code L_r} of each
-         * round, at its place in the entity order). Such a record has no plan and is not in {@link #members}.
+         * Non-null for a fast player's slot in the entity group, which runs its level-path work at its place in the
+         * entity order. Such a record has no plan and is not in {@link #members}.
          */
         ServerPlayer player;
     }
@@ -214,7 +81,6 @@ public final class EntityStepper {
     private final StepLevel access;
     private final RoundScheduler scheduler;
     private final RoundScheduler.Group<Member> entities;
-    /** Unit W3d, rule P2: the players' phase group, the scheduler's first. */
     private final PlayerRounds players;
 
     /** Phase (1 to 3) of each root entity inside a field; absent means 0. Never saved. */
@@ -235,10 +101,7 @@ public final class EntityStepper {
     /** Steps allowed in rounds 2 and up, this tick (reset when the next tick begins). */
     private int extraDispatches;
 
-    /**
-     * Adds the entities' phase group to {@code scheduler}; called by {@link LevelStepper} at the group's place in
-     * vanilla's phase order.
-     */
+    /** Adds the entities' phase group to {@code scheduler}; {@link LevelStepper} calls it at the group's place. */
     public EntityStepper(ServerLevel level, RoundScheduler scheduler, PlayerRounds players) {
         this.level = level;
         this.access = (StepLevel) level;
@@ -272,18 +135,18 @@ public final class EntityStepper {
         return extraDispatches;
     }
 
-    /** Releases the stored phase of {@code entity}, which has left the level ({@link EntityLeaveLevelEvent}). */
+    /** Releases the stored phase of {@code entity}, which has left the level (removal, unload, dimension change). */
     public void forgetPhase(Entity entity) {
         phases.removeInt(entity);
     }
 
     /**
-     * Unit W3d, rule P7: the body of {@link LevelStepper#addPlayer} once the level has a stepper and no round runs:
-     * {@code player}'s slot in the players' group and, unless it rides, its slot in the entities' group, added now.
+     * The body of {@link LevelStepper#addPlayer}: {@code player}'s slot in the players' group and, unless it rides, its
+     * slot in the entities' group.
      */
     public void addPlayer(ServerPlayer player, int steps) {
         if (player.isPassenger()) {
-            // W3c, rule R5: a riding player's L_r runs at its place among its group's passengers, from its root's
+            // A riding player's level-path work runs at its place among its group's passengers, from its root's
             // dispatch (mayStepPassenger), not from a slot of its own.
             players.add(player, steps);
             return;
@@ -299,24 +162,23 @@ public final class EntityStepper {
     }
 
     /**
-     * Starts the entities' part of the level's tick with {@code index}: forgets the last tick's plans, walks the tick
-     * list for this tick's plans (rule A) and drops stale phases (rule F). Called from {@link LevelStepper}'s begin,
-     * after the scheduler was cleared.
+     * Starts the entities' part of the tick: forgets the last tick's plans, walks the tick list for this tick's plans
+     * and drops stale phases. Called from {@link LevelStepper}'s begin, after the scheduler was cleared.
      */
     public void begin(FieldIndex index) {
         this.index = index;
         resetTick();
         vanillaBody = null;
         extraDispatches = 0;
-        // Rule A: while the game is not running normally (/tick freeze) no plan is made, so every entity is exactly
-        // vanilla for this tick and nothing can commit a clock or take a slot.
+        // While the game is not running normally (/tick freeze) no plan is made, so every entity is exactly vanilla
+        // for this tick and nothing can commit a clock or take a slot.
         boolean planned = level.tickRateManager().runsNormally();
         if (planned) {
             try {
                 access.localtime$forEachInTickList(snapshotRoot);
             } catch (UnsupportedOperationException e) {
-                // The tick list is being iterated: this was called from inside an entity loop, which D19 rules out.
-                // Without a plan every entity is ordinary this tick.
+                // The tick list is being iterated: the snapshot was started from inside an entity loop, which the
+                // LevelTickEvent.Pre hook rules out. Without a plan every entity is ordinary this tick.
                 resetTick();
                 planned = false;
                 LocalTime.LOGGER.error(
@@ -353,14 +215,18 @@ public final class EntityStepper {
         memberCount = 0;
     }
 
-    /** The snapshot of one tick-list entity: makes a plan for its group if it is a covered root without a player. */
+    /**
+     * The snapshot of one tick-list entity: a covered root makes a plan for its whole group, with steps previewed from
+     * its stored phase. The preview changes nothing; the phase is committed only when vanilla really dispatches the
+     * root.
+     */
     private void snapshotRoot(Entity entity) {
         if (entity.isPassenger() || entity.isRemoved() || entity instanceof Player || entity instanceof PartEntity<?>) {
             return;
         }
         ServerPlayer leader = null;
         if (entity.isVehicle() && hasPlayerPassenger(entity)) {
-            // W3c, rule R1: a player group follows its player's decision; any other group with a player is ordinary.
+            // A group with exactly one player follows its decision; any other group with a player is ordinary.
             leader = PlayerDecisions.soloRiderOf(entity);
             if (leader == null) {
                 return;
@@ -382,8 +248,8 @@ public final class EntityStepper {
             plan.steps = StepClock.steps(phase, rate);
             plan.nextPhase = StepClock.nextPhase(phase, rate);
         } else {
-            // W3c, rule R2: the player's decision (PlayerStepper.beginTick makes it right after this walk, from the
-            // same field at this root's feet), committed when the plan is resolved. Until then one step.
+            // The player's decision (PlayerStepper.beginTick makes it right after this walk, from the same field at
+            // this root's feet) replaces this when the plan is resolved. Until then one step.
             plan.steps = 1;
             plan.nextPhase = 0;
         }
@@ -435,11 +301,9 @@ public final class EntityStepper {
     }
 
     /**
-     * Rule F: keeps a stored phase only if, at this snapshot, the entity is a root without a player in its group, not
-     * removed, in this level and covered by a field at its feet. For an entity in the tick list that is exactly "the
-     * snapshot made a plan with it as root"; for one outside the tick list it is checked here ({@link FieldIndex#resolve}
-     * loads nothing). When {@code planned} is false (no plan was made this tick: the game is not running normally, or
-     * the walk failed) the rule is checked here for every entity, so stored phases survive a freeze unchanged.
+     * Keeps a stored phase only for a covered root without a player in its group, not removed and in this level. A
+     * parked root outside the tick list keeps its phase without accruing; without plans (a freeze) every entity is
+     * checked directly, so phases survive a freeze unchanged.
      */
     private void dropStalePhases(boolean planned) {
         if (phases.isEmpty()) {
@@ -451,7 +315,7 @@ public final class EntityStepper {
             boolean keep;
             Member m = planned ? members.get(e) : null;
             if (m != null) {
-                keep = m.plan.root == e && m.plan.player == null; // W3c: a player group's clock is its player's
+                keep = m.plan.root == e && m.plan.player == null; // a player group's clock is its player's
             } else if (e.isRemoved() || e.level() != level || (planned && access.localtime$isInTickList(e))) {
                 keep = false; // a tick-list entity without its own plan is a passenger, uncovered or with a player
             } else {
@@ -477,7 +341,10 @@ public final class EntityStepper {
         return roundOne;
     }
 
-    /** Round one (rule D): runs or skips vanilla's own body for one entity vanilla visits. Records no step. */
+    /**
+     * Round one: runs vanilla's own per-entity body for one entity vanilla visits, or skips it (only the discard rule),
+     * and gives entities with two or more steps their slot. Records no step: the dispatch rule does that.
+     */
     private void roundOne(Entity entity) {
         Consumer<Entity> vanilla = vanillaBody;
         if (scheduler.isRunning() || entity.isRemoved() || entity instanceof PartEntity<?>) {
@@ -521,11 +388,9 @@ public final class EntityStepper {
     }
 
     /**
-     * Unit W3c: round one for a member of a plan led by a player. The first visit of any member resolves the plan
-     * (rule R2: the player's decision is committed here, before the root's vanilla tick). On a 0-step tick every member
-     * is skipped (rule R3: only the discard rule). Otherwise it is treated as a member of any plan: a slot for rounds 2
-     * and up if the steps are 2 or more (not for the player, whose level-path items run at its passenger place, rule
-     * R5) and vanilla's body.
+     * Round one for a member of a plan led by a player. The first visit of any member resolves the plan, before the
+     * root's vanilla tick; on a 0-step tick every member is skipped. The player gets no slot: its level-path work runs
+     * at its passenger place.
      */
     private void roundOnePlayerGroup(Entity entity, Member m, Consumer<Entity> vanilla) {
         Plan plan = m.plan;
@@ -546,10 +411,8 @@ public final class EntityStepper {
     }
 
     /**
-     * Unit W3c, rule R2: resolves a plan led by a player, once. If the player still rides the plan's root, the player's
-     * decision is committed now ({@link PlayerDecisions#useGroupDecision}) and becomes the plan's steps for every
-     * member; otherwise (it left the group after the snapshot) the group is ordinary this tick (one step) and the
-     * player's own decision is left to its own first use. No phase is stored for the root.
+     * Resolves a plan led by a player, once: if the player still rides the root, its decision is committed now and
+     * becomes the plan's steps; otherwise the group is ordinary this tick (one step) and the decision is left alone.
      */
     private void resolvePlayerPlan(Plan plan) {
         if (plan.state != UNRESOLVED) {
@@ -566,10 +429,8 @@ public final class EntityStepper {
     }
 
     /**
-     * Unit W3c, rule R7: whether the player group of {@code plan} is still as it was committed, for a step in rounds 2
-     * and up: the root is not removed, not dead or dying and in this level, and the player still rides it as committed
-     * ({@link PlayerDecisions#ridesAsCommitted}). The first failure is final for the tick and stops the player's
-     * remaining items.
+     * Whether {@code plan}'s player group is still as committed, for a step in rounds 2 and up. The first failure is
+     * final for the tick and also stops the player's remaining level-path work.
      */
     private boolean groupIntact(Plan plan) {
         if (plan.broken || plan.state == UNRESOLVED) {
@@ -596,11 +457,9 @@ public final class EntityStepper {
     }
 
     /**
-     * Round one for an entity that takes no step now: no despawn check and no tick. Vanilla's discard rule
-     * ({@code ServerLevel.shouldDiscardEntity}: animals while spawn-animals is off, NPCs while spawn-NPCs is off) is
-     * server policy rather than simulation, so it still applies. Peaceful-difficulty removal is not part of that rule:
-     * it happens in {@code Mob.checkDespawn}, which is part of the entity's own simulation, so on a tick without a step
-     * it is delayed until the entity's next step. That is accepted.
+     * Round one for an entity that takes no step now: no despawn check and no tick, but vanilla's discard rule (server
+     * policy, not simulation) still applies. Peaceful removal is in {@code checkDespawn}, so it waits for the next
+     * step.
      */
     private void skipStep(Entity entity) {
         if (access.localtime$shouldDiscard(entity)) {
@@ -609,8 +468,8 @@ public final class EntityStepper {
     }
 
     /**
-     * Unit W4d, rule E2: {@code m}'s entity takes no step this tick because a slow field holds it (its allowance is 0):
-     * its own-time offset goes down by one, once per tick, so its own time stands still. Players are not adjusted.
+     * A slow field holds {@code m}'s entity this tick: its own-time offset goes down by one, once per tick, so its own
+     * time stands still. Players are not adjusted.
      */
     private static void hold(Member m) {
         if (!m.held) {
@@ -636,8 +495,8 @@ public final class EntityStepper {
     }
 
     /**
-     * Rule B: whether {@code entity} is ordinary now, that is its current root vehicle is its own plan's root and
-     * carries a player at any depth.
+     * Whether {@code entity} is ordinary now: a player has boarded its own snapshot group, which then takes one step as
+     * a whole.
      */
     private static boolean ordinaryNow(Entity entity, Member m) {
         Entity root = entity.getRootVehicle();
@@ -649,14 +508,13 @@ public final class EntityStepper {
         return root instanceof Player || (root.isVehicle() && hasPlayerPassenger(root));
     }
 
-    /** Whether vanilla's loop would really tick the root group {@code root} now (requirement list of W1b, item 7). */
+    /** Whether vanilla's loop would really tick the root group {@code root} now, and it carries no player. */
     private boolean eligible(Entity root) {
         return eligibleIgnoringPlayers(root)
-                // W1b: a root carrying a player takes no planned step (W3c: unless its plan is led by that player).
                 && !(root.isVehicle() && hasPlayerPassenger(root));
     }
 
-    /** {@link #eligible} without the player check: for the root of a plan led by a player (unit W3c). */
+    /** {@link #eligible} without the player check: for the root of a plan led by a player. */
     private boolean eligibleIgnoringPlayers(Entity root) {
         return !root.isRemoved()
                 && root.level() == level
@@ -688,18 +546,16 @@ public final class EntityStepper {
     }
 
     /**
-     * Whether {@code entity} may take a step now as a root (rule C). Called by the mixin at the head of
-     * {@code ServerLevel.tickNonPassenger}; false cancels that call, which also withholds the entity's riders. When this
-     * returns true for an entity with a plan, the step is recorded as taken in the current round.
+     * Whether {@code entity} may take a step now as a root, from the head of {@code tickNonPassenger}; false cancels
+     * the call and so also withholds its riders. True records the step in the current round.
      */
     public boolean mayTickNonPassenger(Entity entity) {
         return mayDispatch(entity);
     }
 
     /**
-     * Whether {@code passenger} may take a step now as a passenger of {@code vehicle} (rule C). Called by the mixin at
-     * the head of {@code ServerLevel.tickPassenger}; false cancels that call, which also withholds the passenger's own
-     * riders. When this returns true for an entity with a plan, the step is recorded as taken in the current round.
+     * Whether {@code passenger} may take a step now as a rider of {@code vehicle}, from the head of
+     * {@code tickPassenger}; false cancels the call and so also withholds its own riders.
      */
     public boolean mayStepPassenger(Entity vehicle, Entity passenger) {
         if (passenger.isRemoved() || passenger.getVehicle() != vehicle
@@ -710,8 +566,8 @@ public final class EntityStepper {
         if (round != ROUND_ONE && passenger instanceof ServerPlayer player) {
             Member m = members.get(player);
             if (m != null && m.plan.player == player) {
-                // W3c, rule R5: never the player's rideTick again (ServerPlayer.tick runs once per server tick, as in
-                // vanilla); at its place among the passengers: its L_r, then vanilla's seating of it on its vehicle.
+                // Never the player's rideTick again (ServerPlayer.tick runs once per server tick, as in vanilla); at
+                // its place among the passengers: its level-path work, then vanilla's seating of it on its vehicle.
                 if (mayDispatch(player)) {
                     PlayerItems.stepRidingPlayer(player, vehicle, level, round);
                 }
@@ -722,13 +578,8 @@ public final class EntityStepper {
     }
 
     /**
-     * The dispatch rule (C), shared by the root and the passenger dispatch.
-     *
-     * <p>Scope: it applies to every call of {@code tickNonPassenger} or {@code tickPassenger} in this level, by vanilla
-     * or by any other caller, while this tick's plans exist, that is from {@link LevelStepper#beginTick} until the end
-     * of {@link LevelStepper#runExtraRounds()} (or, if the level did not tick entities, until the next
-     * {@link LevelStepper#beginTick}). Afterwards no entity has a plan and every call is vanilla's (allowed, as round
-     * one).
+     * The dispatch rule, shared by the root and the passenger dispatch: an entity steps at most once per round and
+     * never beyond its snapshot allowance. It applies to every caller while this tick's plans exist.
      */
     private boolean mayDispatch(Entity e) {
         int round = currentRound();
@@ -743,11 +594,11 @@ public final class EntityStepper {
         Plan plan = m.plan;
         int cap; // the highest round in which e may step now
         if (!level.tickRateManager().runsNormally()) {
-            cap = ROUND_ONE; // C1: frozen after the snapshot: ordinary, nothing committed
+            cap = ROUND_ONE; // frozen after the snapshot: ordinary, nothing committed
         } else if (plan.player != null) {
-            // W3c: a plan led by a player. Round one: resolved now at the latest (another caller may dispatch before
+            // A plan led by a player. Round one: resolved now at the latest (another caller may dispatch before
             // vanilla's loop visits a member), then at most one step, none on a 0-step tick. Rounds 2 and up: only
-            // while the group is intact (rule R7), and not for a member now in another group that carries a player.
+            // while the group is intact, and not for a member now in another group that carries a player.
             if (round == ROUND_ONE) {
                 resolvePlayerPlan(plan);
                 cap = Math.min(plan.steps, ROUND_ONE);
@@ -764,7 +615,7 @@ public final class EntityStepper {
         } else {
             Entity root = e.getRootVehicle();
             if (carriesPlayer(root)) {
-                // C2: its current group carries a player: nothing committed, never a step in rounds 2 and up.
+                // Its current group carries a player: nothing committed, never a step in rounds 2 and up.
                 if (round != ROUND_ONE) {
                     return false;
                 }
@@ -772,19 +623,19 @@ public final class EntityStepper {
                 cap = root == plan.root ? ROUND_ONE : Math.min(plan.steps, ROUND_ONE);
             } else {
                 if (plan.root == e && plan.state == UNRESOLVED) {
-                    commit(plan); // I4: vanilla is really dispatching the plan's own root now
+                    commit(plan); // the clock advances only when vanilla really dispatches the plan's root
                 }
                 cap = plan.steps;
             }
         }
         if (cap == 0 && round == ROUND_ONE) {
-            hold(m); // W4d, E2: a slow field holds it this tick (its allowance is 0)
+            hold(m); // a slow field holds it this tick (its allowance is 0)
         }
         if (cap < round || m.lastRound >= round) {
             return false;
         }
         if (m.lastRound != 0) {
-            OwnTime.shift(e, 1L); // W4d, E2: before each step after the first of this tick
+            OwnTime.shift(e, 1L); // own time +1 before each step after the first of this tick
         }
         m.lastRound = round;
         if (round != ROUND_ONE) {
@@ -802,13 +653,12 @@ public final class EntityStepper {
     }
 
     /**
-     * The recheck before every extra round of a slot (rule E): false drops the slot for the rest of the tick, so only
-     * permanent reasons answer false. Whether the entity can step in this round is decided by {@link #extraStep} and,
-     * finally, by the dispatch rule.
+     * The recheck before each extra round of a slot: false drops the slot for the rest of the tick, so only permanent
+     * reasons answer false. Whether it steps this round is left to {@link #extraStep} and the dispatch rule.
      */
     private boolean stillEligible(Member m) {
         if (m.player != null) {
-            // W3d: a stepped player's level-path item of this round, checked against its committed decision.
+            // A fast player's level-path work of this round, checked against its committed decision.
             return PlayerItems.itemDue(m.player, level, currentRound(), false);
         }
         Entity entity = m.entity;
@@ -818,10 +668,10 @@ public final class EntityStepper {
                 && entity.level() == level;
     }
 
-    /** One entity's slot in an extra round (rule E). Records nothing; may do nothing; the slot is kept either way. */
+    /** One entity's slot in an extra round. Records nothing; may do nothing; the slot is kept either way. */
     private void extraStep(Member m) {
         if (m.player != null) {
-            PlayerItems.runItem(m.player, level, currentRound(), false); // W3d: L_r at the player's place
+            PlayerItems.runItem(m.player, level, currentRound(), false); // level-path work at the player's place
             return;
         }
         Entity entity = m.entity;
@@ -850,10 +700,8 @@ public final class EntityStepper {
     }
 
     /**
-     * Unit W3c, rule R5: the slot of a member of a plan led by a player, in an extra round. Nothing while the game is
-     * frozen, the group is no longer intact (rule R7) or the member is now in another group carrying a player.
-     * Otherwise as for any planned member: a rider gets vanilla's body (its despawn check), a root that has not stepped
-     * in this round and that vanilla's loop would tick gets vanilla's body, whose dispatch rule claims the step.
+     * The extra-round slot of a member of a plan led by a player: as {@link #extraStep}, but nothing once the group is
+     * broken, and the root's player check is skipped.
      */
     private void extraStepInPlayerGroup(Member m) {
         Entity entity = m.entity;

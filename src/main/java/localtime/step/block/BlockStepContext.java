@@ -10,8 +10,6 @@ import net.minecraft.world.level.block.entity.BlockEntity;
  * values, everything else sees vanilla's. Server thread only.
  */
 public final class BlockStepContext {
-    // The step being taken right now, for the absolute-time adapters: the block entity being stepped and its local
-    // values. Set only for the duration of one planned step.
     static BlockEntity contextBlockEntity;
     static long contextTime;
     static int contextRound = 1;

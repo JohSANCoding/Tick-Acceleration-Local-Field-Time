@@ -4,13 +4,11 @@ import java.util.function.Consumer;
 import net.minecraft.world.entity.Entity;
 
 /**
- * Implemented by every {@code ServerLevel} through {@code localtime.mixin.level.ServerLevelMixin}. Gives the bridge
- * ({@link LevelStepper}) its per-level slot and read-only views of vanilla state that are not public.
- *
- * <p>Method names carry the {@code localtime$} prefix so they cannot collide with vanilla or other mods.
+ * Implemented by every {@code ServerLevel} through {@code ServerLevelMixin}: the level's {@link LevelStepper} slot and
+ * read-only views of vanilla state that is not public.
  */
 public interface StepLevel {
-    /** This level's stepper, or {@code null} while no field is active in the level (the vanilla path runs untouched). */
+    /** This level's stepper, or {@code null} while no field is active in the level (vanilla runs untouched). */
     LevelStepper localtime$stepper();
 
     void localtime$setStepper(LevelStepper stepper);

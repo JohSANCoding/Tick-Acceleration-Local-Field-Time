@@ -19,19 +19,10 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
 
 /**
- * The per-level coordinator of one {@link ServerLevel}'s stepping (Local-Time.md, pages 2 and 3): it owns the level's
- * one {@link RoundScheduler} and its phase groups in vanilla's order (players, scheduled ticks, random ticks, block
- * events, entities in {@link EntityStepper}, block entities), starts them at the snapshot, runs rounds 2 and up and
- * times them for overload protection. The round logic itself is in the pure {@link RoundScheduler}.
- *
- * <p><b>Lifetime.</b> A level has a stepper only while its field index is non-empty. {@link #beginTick} is called once
- * per level tick from {@link FieldManager}'s own {@code LevelTickEvent.Pre} callback, right after that tick's index is
- * built (DECISIONS.md, D19), before anything in the level's tick can move an entity. When the index is empty the
- * level's stepper is dropped together with every stored phase, and the hooks in {@code ServerLevelMixin} see
- * {@code null} and leave vanilla untouched (one null check per level tick, per root dispatch and per passenger
- * dispatch, nothing else).
- *
- * <p>Server thread only.
+ * The per-level coordinator of stepping: owns the level's one {@link RoundScheduler} and its phase groups in vanilla's
+ * order, starts them at the snapshot, runs rounds 2 and up and times them for overload protection. A level has one
+ * only while its field index is non-empty; otherwise the hooks see {@code null} and leave vanilla untouched.
+ * Server thread only.
  */
 public final class LevelStepper {
     /** Test hook: told of every step the dispatch rule allows. */
@@ -43,36 +34,28 @@ public final class LevelStepper {
 
     private final ServerLevel level;
     private final RoundScheduler scheduler = new RoundScheduler();
-    /** The entities' phase group: plans, the dispatch rule, ride groups and player groups. */
     private final EntityStepper entities;
-    /** Unit W4a: the block-entity phase group, added to the scheduler after the entity group. */
     private final BlockEntityStepper blockEntities;
-    /** Unit W4b: the random-tick phase group (vanilla: random ticks after scheduled ticks, before entities). */
     private final RandomTickStepper randomTicks;
-    /** Unit W4c: the scheduled-block and scheduled-fluid phase groups, the scheduler's first two. */
     private final ScheduledTickStepper scheduledTicks;
-    /** Unit W4c, rule S6: the block-event phase group, after random ticks and before entities. */
     private final BlockEventStepper blockEvents;
-    /** Unit W3d, rule P2: the players' phase group, the scheduler's first. */
     private final PlayerRounds players;
 
-    /** Unit W3d, fix C: whether a player's living step {@code P_(r-1)} is running from the players' group. */
+    /** Whether a player's living step of the previous round is running from the players' group. */
     private boolean livingStep;
 
-    /** Unit W5a, rule O1: the clock the extra rounds are timed with, in nanoseconds. Replaced only by tests. */
+    /** The clock the extra rounds are timed with, in nanoseconds. Replaced only by tests. */
     private static LongSupplier clock = System::nanoTime;
-    /** Unit W5a, rule O1: time spent in this level's extra rounds since {@link #checkOverload} last took it. */
+    /** Time spent in this level's extra rounds since {@link #checkOverload} last took it. */
     private long extraRoundNanos;
-    /** Unit W5a, rule O2: this level's overload window; lives and dies with the stepper (with the level's fields). */
+    /** This level's overload window; it lives and dies with the stepper. */
     private final OverloadGuard overload = new OverloadGuard();
 
     private LevelStepper(ServerLevel level) {
         this.level = level;
-        // Phase groups in vanilla's order (W4c, rule S9): scheduled blocks, scheduled fluids, random ticks, block
-        // events, entities, block entities (then the late block-entity tickers of rule S10). W3d, rule P2: the
-        // players' group comes first: a player's living step of the previous round, before anything else of the round
-        // (vanilla runs a player's living step after the level tick). The player's level-path item of the round runs
-        // from its slot in the entities' group, at its place in the entity order.
+        // Construction order is the phase-group order: players (the previous round's living step, since vanilla runs
+        // it after the level tick), scheduled blocks, scheduled fluids, random ticks, block events, entities (with each
+        // fast player's level-path work at its place in the entity order), block entities, late block entities.
         this.players = new PlayerRounds(level, scheduler, this);
         this.scheduledTicks = new ScheduledTickStepper(level, scheduler);
         this.randomTicks = new RandomTickStepper(level, scheduler);
@@ -81,39 +64,32 @@ public final class LevelStepper {
         this.blockEntities = new BlockEntityStepper(level, scheduler);
     }
 
-    /** This level's entity stepper (the scheduler's entities' group); the entity hooks of the mixin call it. */
     public EntityStepper entities() {
         return entities;
     }
 
-    /** Unit W4a: this level's block-entity stepper (the scheduler's second phase group). */
     public BlockEntityStepper blockEntities() {
         return blockEntities;
     }
 
-    /** Unit W4b: this level's random-tick stepper. */
     public RandomTickStepper randomTicks() {
         return randomTicks;
     }
 
-    /** Unit W4c: this level's scheduled-tick stepper. */
     public ScheduledTickStepper scheduledTicks() {
         return scheduledTicks;
     }
 
-    /** Unit W4c: block events run in extra rounds in {@code level}'s current (or last) tick; 0 without a stepper. */
+    /** Block events run in extra rounds in {@code level}'s current (or last) tick; 0 without a stepper. */
     public static int extraBlockEvents(ServerLevel level) {
         LevelStepper stepper = ((StepLevel) level).localtime$stepper();
         return stepper == null ? 0 : stepper.blockEvents.ran();
     }
 
     /**
-     * Unit W3d, rule P7: gives {@code player}, whose final decision this tick is {@code steps} (2 or more) steps, its
-     * slots for this tick's extra rounds in the level it is in: one in the players' group (its living steps, at the
-     * start of each round) and one in the entities' group, added now, so at the player's place in vanilla's entity
-     * order relative to the other stepped entities (its level-path items). Called once per tick from the player's level
-     * path, during the entity loop (before the rounds start). Does nothing if the level has no stepper or rounds are
-     * running: the player's remaining items then all run on the connection path.
+     * Gives {@code player}, whose decision this tick is {@code steps} (2 or more), its slots for the extra rounds: one
+     * in the players' group and one in the entities' group at its place in the entity order. Called from the player's
+     * level path during the entity loop; does nothing without a stepper or while rounds run.
      */
     public static void addPlayer(ServerPlayer player, int steps) {
         LevelStepper stepper = ((StepLevel) player.serverLevel()).localtime$stepper();
@@ -124,9 +100,9 @@ public final class LevelStepper {
     }
 
     /**
-     * Unit W3d, fix C: the round a tick scheduled now in {@code level} belongs to (rule S4): the running extra round,
-     * except while a player's living step {@code P_(r-1)} runs from the players' group, which belongs to step r - 1;
-     * {@link RoundScheduler#NOT_RUNNING} while no extra round runs or without a stepper.
+     * The round a tick scheduled now in {@code level} belongs to: the running extra round, or one less while a player's
+     * living step of the previous round runs; {@link RoundScheduler#NOT_RUNNING} outside extra rounds or without a
+     * stepper.
      */
     public static int schedulingRound(ServerLevel level) {
         LevelStepper stepper = ((StepLevel) level).localtime$stepper();
@@ -138,16 +114,15 @@ public final class LevelStepper {
     }
 
     /**
-     * The extra round {@code level} is running now (2 or more), from any step of it (entity, block entity, scheduled
-     * tick, ...); {@link RoundScheduler#NOT_RUNNING} while no extra round runs (round one) or without a stepper. Unlike
-     * {@link #schedulingRound} it is not shifted during a player's living step. Used by {@code EntityMixin}.
+     * The extra round {@code level} is running now (2 or more), not shifted during a living step;
+     * {@link RoundScheduler#NOT_RUNNING} in round one or without a stepper.
      */
     public static int runningRound(ServerLevel level) {
         LevelStepper stepper = ((StepLevel) level).localtime$stepper();
         return stepper == null ? RoundScheduler.NOT_RUNNING : stepper.scheduler.currentRound();
     }
 
-    /** Called by the players' group around a living step (fix C). */
+    /** Called by the players' group around a living step. */
     public void beginLivingStep() {
         livingStep = true;
     }
@@ -156,10 +131,7 @@ public final class LevelStepper {
         livingStep = false;
     }
 
-    /**
-     * The {@link TickDriver} that {@link FieldManager}'s level-tick callback calls; handed to
-     * {@link FieldManager#registerEvents} once from the mod constructor.
-     */
+    /** The {@link TickDriver} handed to {@link FieldManager#registerEvents} from the mod constructor. */
     public static TickDriver tickDriver() {
         return new StepTickDriver();
     }
@@ -170,15 +142,15 @@ public final class LevelStepper {
     }
 
     /**
-     * Starts {@code level}'s tick with {@code index}, the index {@link FieldManager} has just built for it. Must be
-     * called from {@code FieldManager}'s {@code LevelTickEvent.Pre} callback, after the snapshot (D19).
+     * Starts {@code level}'s tick with the index {@link FieldManager} has just built for it, from its
+     * {@code LevelTickEvent.Pre} callback. An empty index drops the level's stepper and all its state.
      */
     public static void beginTick(ServerLevel level, FieldIndex index) {
         StepLevel access = (StepLevel) level;
         LevelStepper stepper = access.localtime$stepper();
         if (index.isEmpty()) {
             if (stepper != null) {
-                stepper.scheduledTicks.dispose(); // W4c, S8: no hook stays attached to the level's queues
+                stepper.scheduledTicks.dispose(); // no hook may stay attached to the level's queues
                 access.localtime$setStepper(null); // drops every phase and all per-tick state of this level
             }
             return;
@@ -190,10 +162,7 @@ public final class LevelStepper {
         stepper.begin(index);
     }
 
-    /**
-     * The phase (0 to 3) currently stored for {@code entity} in {@code level}: 0 when it has none or no field is active
-     * there. For tests and diagnostics.
-     */
+    /** The phase (0 to 3) stored for {@code entity} in {@code level}; 0 if none. For tests and diagnostics. */
     public static int phaseOf(ServerLevel level, Entity entity) {
         LevelStepper stepper = ((StepLevel) level).localtime$stepper();
         return stepper == null ? 0 : stepper.entities.phaseOf(entity);
@@ -205,8 +174,8 @@ public final class LevelStepper {
     }
 
     /**
-     * Steps allowed in rounds 2 and up in {@code level}'s current (or, between ticks, last) tick: real simulation
-     * dispatches, unlike the scheduler's count of slots run. 0 without a stepper. For profiling and diagnostics.
+     * Entity steps allowed in rounds 2 and up in {@code level}'s current (or last) tick: real dispatches, unlike the
+     * scheduler's count of slots run. 0 without a stepper. For profiling and diagnostics.
      */
     public static int extraDispatches(ServerLevel level) {
         LevelStepper stepper = ((StepLevel) level).localtime$stepper();
@@ -227,7 +196,7 @@ public final class LevelStepper {
         entities.begin(index);
         blockEntities.begin(index);
         randomTicks.begin(index, blockEntities); // after the field clocks have advanced
-        scheduledTicks.begin(index, blockEntities); // W4c: also after the field clocks have advanced
+        scheduledTicks.begin(index, blockEntities); // also after the field clocks have advanced
         blockEvents.begin();
     }
 
@@ -236,8 +205,7 @@ public final class LevelStepper {
         if (scheduler.isRunning()) {
             return; // re-entrant call from inside a step: refused, the running rounds continue
         }
-        // W5a, rule O1: the wall-clock time of the whole call when extra rounds run (every group, and the rebase and
-        // end of tick below), exceptions included; nothing when no extra round runs.
+        // Times the whole call when extra rounds run (every group, the rebase, the end of tick), exceptions included.
         long start = 0L;
         boolean timed = false;
         try {
@@ -254,8 +222,8 @@ public final class LevelStepper {
             }
         } finally {
             try {
-                // W4c, S5: after the scheduler has returned from the last round, so after everything any group
-                // scheduled; gated on this tick's driver, never on the tick-rate manager read now (finding F3).
+                // After the last round, so after everything any group scheduled. The rebase is gated on this tick's
+                // driver, never on the tick-rate manager read now (a freeze arriving mid-tick must not change it).
                 scheduledTicks.rebase();
             } finally {
                 blockEntities.endTick();
@@ -268,10 +236,9 @@ public final class LevelStepper {
     }
 
     /**
-     * Unit W5a, rules O1, O2 and O4: called once per level tick from {@link FieldManager}'s tick start, before the
-     * level's index is built. Feeds the time {@code level}'s extra rounds took in its previous tick (0 if none ran) to the
-     * level's {@link OverloadGuard} and returns the window's average in nanoseconds if that trips it, otherwise -1. A
-     * level without a stepper (no field in its last tick) has no window: -1 at the cost of one null check.
+     * Feeds the time {@code level}'s extra rounds took in its previous tick to its {@link OverloadGuard}; returns the
+     * window's average in nanoseconds if that trips it, otherwise -1 (also without a stepper). Called once per level
+     * tick from {@link FieldManager}'s tick start, before the index is built.
      */
     public static long checkOverload(ServerLevel level, long budgetNanos) {
         LevelStepper stepper = ((StepLevel) level).localtime$stepper();
@@ -283,10 +250,7 @@ public final class LevelStepper {
         return stepper.overload.record(sample, budgetNanos);
     }
 
-    /**
-     * Test hook (W5a, rule O1): replaces the clock the extra rounds are timed with (nanoseconds); {@code null} restores
-     * {@link System#nanoTime}.
-     */
+    /** Test hook: replaces the timing clock (nanoseconds); {@code null} restores {@link System#nanoTime}. */
     public static void setClockForTests(LongSupplier source) {
         clock = source == null ? System::nanoTime : source;
     }

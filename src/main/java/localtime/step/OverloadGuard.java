@@ -3,21 +3,15 @@ package localtime.step;
 import java.util.Locale;
 
 /**
- * Unit W5a, rule O2: the overload window of one level. Pure (no Minecraft types).
- *
- * <p>It keeps the time spent in the level's extra rounds in each of the last {@link #WINDOW} server ticks (a tick
- * without extra rounds counts as 0). {@link #record} adds one tick and trips when the window is full and the
- * <b>average</b> over it exceeds the budget; a trip clears the window, so the next trip needs another full window. A
- * budget of 0 or less disables the guard: it never trips (samples are still kept).
- *
- * <p>The comparison is exact in integers: the average exceeds the budget exactly when the sum exceeds
- * {@code budget * WINDOW}.
+ * The overload window of one level: the time spent in its extra rounds in each of the last {@link #WINDOW} ticks. It
+ * trips when the window is full and the average exceeds the budget, then clears, so the next trip needs another full
+ * window. A budget of 0 or less disables it. Pure.
  */
 public final class OverloadGuard {
     /** Ticks in the window (2 seconds at 20 ticks per second). */
     public static final int WINDOW = 40;
 
-    /** Rule O5: the chat message sent to each owner whose field was switched off. Args: average ms, budget ms. */
+    /** The chat message sent to each owner whose field was switched off. Args: average ms, budget ms. */
     public static final String MESSAGE_KEY = "localtime.overload.switched_off";
     /** English text of {@link #MESSAGE_KEY}, also used as the fallback for a client without the mod's language file. */
     public static final String MESSAGE_FALLBACK = "Local Time: fields in this dimension were switched off. Their extra"
@@ -77,7 +71,6 @@ public final class OverloadGuard {
         return sum;
     }
 
-    /** How often this guard has tripped. */
     public int trips() {
         return trips;
     }

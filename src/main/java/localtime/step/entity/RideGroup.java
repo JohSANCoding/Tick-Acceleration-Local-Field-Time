@@ -1,16 +1,11 @@
 package localtime.step.entity;
 
 import java.util.List;
-import localtime.step.player.PlayerStepper;
 
 /**
- * Unit W3c, rule R1, as a pure function over any tree of riders: a group (a root vehicle with all its direct and
- * indirect passengers) is a <em>player group</em> when it contains exactly one player and that player carries no
- * passengers. An unmounted player who carries nothing is the one-member case. A group with two or more players is not
- * a player group (it stays ordinary for everyone in it).
- *
- * <p>No Minecraft types, so this is testable on a plain JVM; {@link EntityRideGroups} applies it to entities on both
- * sides (server: {@link PlayerStepper}, {@link EntityStepper}; client: {@code LocalPlayerClock}). Allocates nothing.
+ * Decides over any tree of riders whether a ride group (a root vehicle and all its passengers) is a <em>player
+ * group</em>: exactly one player, who carries no passengers. Such a group follows its player's clock; a group with two
+ * or more players stays ordinary. Pure; {@link EntityRideGroups} applies it to entities on both sides.
  */
 public final class RideGroup {
     /** Marks "more than one player" during a walk. */
@@ -27,7 +22,6 @@ public final class RideGroup {
         /** The direct passengers of {@code e} (never {@code null}). */
         List<? extends E> passengers(E e);
 
-        /** Whether {@code e} is a player. */
         boolean isPlayer(E e);
     }
 

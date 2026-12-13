@@ -7,10 +7,9 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 
 /**
- * The items of a stepped player's tick for {@link PlayerStepper}: its level-path items {@code L_k} and living steps
- * {@code P_k} run in the level's extra rounds (from the players' group and the entities' group, or at its place among
- * its group's passengers), and the connection path's living simulation, which runs what the rounds left. The
- * bookkeeping of which items have run is in {@link PlayerStepState}. Server thread only.
+ * Runs a stepped player's items: level-path work {@code L_k} and living steps {@code P_k} in the level's extra rounds
+ * (from the players' and entities' groups, or among its group's passengers), and on the connection path whatever the
+ * rounds left. Which items have run is kept in {@link PlayerStepState}. Server thread only.
  */
 public final class PlayerItems {
     /** Normally null; set only by tests. */
@@ -28,10 +27,9 @@ public final class PlayerItems {
     }
 
     /**
-     * The recheck before {@code player}'s item of round {@code round} in {@code level} (rule P6): {@code P_(round-1)}
-     * in the players' group ({@code living}), {@code L_round} in the entities' group, is due and the player is alive,
-     * not dying, not removed and still in {@code level}. A player that is due but fails the second part is stopped for
-     * the rest of the tick.
+     * The recheck before {@code player}'s item of round {@code round}: {@code P_(round-1)} ({@code living}) or
+     * {@code L_round} is due and the player is alive, in {@code level} and seated as committed. A due player that fails
+     * the second part is stopped for the rest of the tick.
      */
     public static boolean itemDue(ServerPlayer player, ServerLevel level, int round, boolean living) {
         PlayerStepState s = ((StepPlayer) player).localtime$stepState();
@@ -48,17 +46,15 @@ public final class PlayerItems {
     }
 
     /**
-     * Unit W3c, rule R5: a riding {@code player}'s turn at its place among the passengers of {@code vehicle} in round
-     * {@code round} of {@code level}, in place of vanilla's {@code tickPassenger}: its {@code L_round}, then vanilla's
-     * seating of it on its vehicle.
+     * A riding {@code player}'s turn among the passengers of {@code vehicle} in an extra round, in place of vanilla's
+     * {@code tickPassenger}: its {@code L_round}, then vanilla's seating of it on its vehicle.
      */
     public static void stepRidingPlayer(ServerPlayer player, Entity vehicle, ServerLevel level, int round) {
         if (itemDue(player, level, round, false)) {
             runItem(player, level, round, false);
         }
-        // As ServerPlayer.rideTick does around its own seating: the distance the seat moved in this step
-        // counts for the riding statistics (a cart or other vehicle the server moves). A mount the client
-        // moves does not move here, and its distance is credited in handleMoveVehicle.
+        // As ServerPlayer.rideTick does: the distance the seat moved counts for the riding statistics. A mount the
+        // client moves does not move here; its distance is credited in handleMoveVehicle.
         double x = player.getX();
         double y = player.getY();
         double z = player.getZ();
@@ -67,8 +63,8 @@ public final class PlayerItems {
     }
 
     /**
-     * {@code player}'s item of round {@code round} in {@code level} (rule P1): {@code P_(round-1)} from the players'
-     * group ({@code living}), or {@code L_round} from its slot in the entities' group.
+     * Runs {@code player}'s item of round {@code round}: {@code P_(round-1)} from the players' group ({@code living}),
+     * or {@code L_round} from its slot in the entities' group.
      */
     public static void runItem(ServerPlayer player, ServerLevel level, int round, boolean living) {
         PlayerStepState s = ((StepPlayer) player).localtime$stepState();
@@ -98,9 +94,8 @@ public final class PlayerItems {
     }
 
     /**
-     * The connection path's {@code Player.tick()} call in {@code doTick} for {@code self} with state {@code s}:
-     * {@code vanilla} runs that call. Makes the decision final, records the allowance, and runs this tick's remaining
-     * living steps (or none on a 0-step tick), leaving the tick counter at its snapshot value plus the steps taken.
+     * The connection path's {@code Player.tick()} call, which {@code vanilla} runs: makes the decision final, records
+     * the allowance, runs the remaining living steps and leaves the tick counter at its snapshot plus steps taken.
      */
     static void onLivingCall(ServerPlayer self, PlayerStepState s, Runnable vanilla) {
         if (PlayerStepper.droppable(self, s)) {
@@ -125,7 +120,7 @@ public final class PlayerItems {
             }
             return; // a 0-step tick: no living simulation; the rest of doTick still runs once
         }
-        // W3d: what the level's rounds left of this tick's items (normally only P_N, vanilla's own call).
+        // What the level's rounds left of this tick's items (normally only P_N, vanilla's own call).
         int taken = runConnection(self, s, steps, levelPath, counter, vanilla);
         if (counter) {
             self.tickCount = base + taken;
@@ -146,9 +141,8 @@ public final class PlayerItems {
     }
 
     /**
-     * {@code L_k} outside vanilla's level path (rule P5), in vanilla's order: the counter (S + k, if it is set at
-     * all), one mining-clock call ({@code ServerPlayerGameMode.tick()}), {@code spawnInvulnerableTime--} and
-     * {@code invulnerableTime--}, as {@code tickNonPassenger} and the head of {@code ServerPlayer.tick} do.
+     * {@code L_k} outside vanilla's level path, in vanilla's order: the counter (snapshot + k, if set at all), one
+     * mining-clock call, {@code spawnInvulnerableTime--} and {@code invulnerableTime--}.
      */
     private static void levelItem(ServerPlayer player, int base, int k, boolean counter) {
         PlayerStepper.LevelItemObserver o = levelItemObserver;
@@ -165,7 +159,7 @@ public final class PlayerItems {
         }
     }
 
-    /** A round's items: the living step is wrapped the way the connection tick wraps {@code doTick} (rule P4). */
+    /** A round's items: the living step is wrapped the way the connection tick wraps {@code doTick}. */
     private static final class RoundItems implements PlayerStepState.Items {
         ServerPlayer player;
         ServerLevel level;
@@ -266,11 +260,9 @@ public final class PlayerItems {
     }
 
     /**
-     * Whether vanilla's level path advanced {@code player}'s tick counter in the current server tick, which has a
-     * decision: the level path ran ({@code levelPath}), or the counter is one above its snapshot value (the level's
-     * entity loop incremented it but {@code ServerPlayer.tick} did not run, for example because another mod cancelled
-     * {@code EntityTickEvent.Pre}). If neither, the player was not ticked on the level path and the counter is left
-     * alone, as vanilla leaves it.
+     * Whether vanilla's level path advanced {@code player}'s tick counter this tick: the level path ran, or the counter
+     * is one above its snapshot (the entity loop incremented it but another mod cancelled {@code ServerPlayer.tick}).
+     * Otherwise the counter is left alone, as vanilla leaves it.
      */
     static boolean counterAdvanced(ServerPlayer player, PlayerStepState s, boolean levelPath) {
         return levelPath || player.tickCount == s.snapshotTickCount() + 1;

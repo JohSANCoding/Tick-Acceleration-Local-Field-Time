@@ -1,8 +1,8 @@
 package localtime.time;
 
 /**
- * Unit W4e, rule T1: a block entity (or an object owned by one) that keeps its own time, {@code level.getGameTime()}
- * plus a persistent offset ({@link BlockOwnTime}). Implemented by mixins on {@code TrialSpawnerBlockEntity} and
+ * A block entity (or an object owned by one) that keeps its own time, {@code level.getGameTime()} plus a persistent
+ * offset ({@link BlockOwnTime}). Implemented by mixins on {@code TrialSpawnerBlockEntity} and
  * {@code VaultBlockEntity} (the offset itself, saved with the block), and on {@code TrialSpawner} (which answers its
  * owning block entity's offset).
  */

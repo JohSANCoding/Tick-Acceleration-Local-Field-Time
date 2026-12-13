@@ -1,31 +1,10 @@
 package localtime.step.player;
 
 /**
- * The server-side progress of one block break, accumulated one sample per mining-clock step (unit W3d, rules M1 to
- * M5). {@code ServerPlayerGameMode} keeps one for its active break and one for its delayed break, through
- * {@code localtime.mixin.player.ServerPlayerGameModeMixin}.
- *
- * <p><b>Vanilla.</b> START records {@code destroyProgressStart = gameTicks}; each {@code tick()} increments
- * {@code gameTicks}; progress is {@code sample * (float) (gameTicks - start + 1)}, where {@code sample} is
- * {@code getDestroyProgress(...)} at that moment: the whole break is priced at the current speed. Here a tracked break
- * instead adds the sample of each step to its total, so a speed change in the middle of a break (leaving the ground,
- * an effect running out, a tool switch) is priced per step.
- *
- * <p><b>Exact at constant speed.</b> The total is kept as a closed part ({@code base}) plus a run of equal samples
- * ({@code runSample} times {@code runCount}). While every sample is equal, {@code base} is 0 and the value is
- * {@code runSample * (float) runCount}: bit for bit vanilla's product, so a break whose speed never changes passes
- * vanilla's thresholds (0.7 at STOP, 1.0 for a delayed break) at exactly the same step. When a sample differs from the
- * run, the run is closed into {@code base} and a new run starts.
- *
- * <p><b>Block and clock (review fixes B and D).</b> A tracked break remembers the block type it was tracked on; its
- * owner drops it ({@link #abandon}) as soon as another block type is at the position, and an abandoned break stays on
- * vanilla's formula until the next START. It also remembers the mining clock of its last counted sample, so a clock
- * call adds at most one sample to it ({@link #addStep}). Every clock call samples every tracked break at that call's
- * speed: the owner samples an active break itself on the calls on which vanilla visits only a pending delayed break
- * (review round 2), so nothing is credited later at another speed.
- *
- * <p>Not tracked (the initial state, and after {@link #reset}) means the break is on vanilla's formula; the owner then
- * uses vanilla's value unchanged. Pure: no Minecraft types. Server thread only.
+ * The server-side progress of one block break, adding one sample of the current speed per mining-clock call instead
+ * of vanilla's {@code sample * (gameTicks - start + 1)}, which prices the whole break at the speed of the moment. Kept
+ * as a closed part plus a run of equal samples, so at constant speed the value is bit for bit vanilla's product and
+ * passes its thresholds at the same step. An untracked or abandoned break uses vanilla's formula. Server thread only.
  */
 public final class MiningProgress {
     /** Vanilla's acceptance threshold of a finished break at STOP. */
@@ -34,12 +13,12 @@ public final class MiningProgress {
     public static final float COMPLETE_THRESHOLD = 1.0F;
 
     private boolean tracked;
-    /** Review fix B: the break was dropped (its block was replaced); it stays on vanilla's formula until it ends. */
+    /** The break was dropped (its block was replaced); it stays on vanilla's formula until it ends. */
     private boolean abandoned;
     private float base;
     private float runSample;
     private int runCount;
-    /** The block type the break was tracked on (an identity token; review fix B). */
+    /** The block type the break was tracked on (an identity token). */
     private Object block;
     /** The mining clock ({@code gameTicks}) at the last sample counted: one sample per clock call. */
     private int lastTick;
@@ -81,7 +60,7 @@ public final class MiningProgress {
 
     /**
      * As {@link #startFrom(float, int)}, on {@code block}, at mining clock {@code tick}; does nothing (and returns
-     * false) if the break was abandoned (fix B: never re-seeded with credit from its old start).
+     * false) if the break was abandoned, so it is never re-seeded with credit from its old start.
      */
     public boolean startFrom(float sample, int count, int tick, Object block) {
         if (abandoned) {
@@ -128,8 +107,8 @@ public final class MiningProgress {
     }
 
     /**
-     * Review fix B: drops the tracking of this break for good: from now on it is on vanilla's formula until a new START
-     * ({@link #reset}).
+     * Drops the tracking of this break because another block type is now at the position: it stays on vanilla's
+     * formula until a new START ({@link #reset}).
      */
     public void abandon() {
         tracked = false;
@@ -137,7 +116,6 @@ public final class MiningProgress {
         block = null;
     }
 
-    /** Whether the break was abandoned ({@link #abandon}). */
     public boolean isAbandoned() {
         return abandoned;
     }
@@ -152,7 +130,6 @@ public final class MiningProgress {
         return tracked;
     }
 
-    /** The accumulated progress. */
     public float value() {
         return runCount == 0 ? base : base + runSample * (float) runCount;
     }

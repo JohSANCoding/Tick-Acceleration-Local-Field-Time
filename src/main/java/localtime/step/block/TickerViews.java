@@ -1,15 +1,13 @@
 package localtime.step.block;
 
 import java.util.Map;
-import localtime.step.StepLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 
 /**
- * Read-only views of vanilla ticker internals that {@link BlockEntityStepper} needs, implemented by mixins on the
- * vanilla classes (the same pattern as {@link StepLevel}). Method names carry the {@code localtime$} prefix so they
- * cannot collide with vanilla or other mods.
+ * Views of vanilla ticker internals that {@link BlockEntityStepper} needs, implemented by mixins on the vanilla
+ * classes.
  */
 public final class TickerViews {
     private TickerViews() {
@@ -26,9 +24,8 @@ public final class TickerViews {
         TickingBlockEntity localtime$bound();
 
         /**
-         * While this wrapper is bound to a ticker that is not a vanilla bound ticker (another mod's stand-in, such as
-         * Lithium's sleeping ticker): the block entity of the vanilla bound ticker it had before. {@code null} while
-         * bound to a vanilla bound ticker (set and cleared by {@link BlockEntityStepper#onRebind}).
+         * While this wrapper is bound to another mod's stand-in ticker (such as Lithium's sleeping ticker): the block
+         * entity it had before; {@code null} while bound to a vanilla bound ticker.
          */
         BlockEntity localtime$lastBlockEntity();
 
