@@ -15,8 +15,11 @@ class LangFileTest {
 
     @Test
     void theConfigClassesDefineExactlyTheLabelledKeys() throws java.io.IOException {
+        // Read from the sources: the unit-test classpath has no NeoForge, so the built specs cannot be loaded here.
+        // Any builder call starting with "define" counts, with the key on the same or a following line.
         Set<String> defined = new TreeSet<>();
-        java.util.regex.Pattern define = java.util.regex.Pattern.compile("\\.define(?:List|InRange)?\\(\"([A-Za-z]+)\"");
+        java.util.regex.Pattern define = java.util.regex.Pattern.compile("\\.define\\w*\\(\\s*\"([^\"]+)\"");
+        int calls = 0;
         for (String file : new String[] {"ServerConfig.java", "ClientConfig.java"}) {
             String source = java.nio.file.Files.readString(
                     java.nio.file.Path.of("src", "main", "java", "localtime", "config", file));
@@ -24,8 +27,13 @@ class LangFileTest {
             while (m.find()) {
                 defined.add(m.group(1));
             }
+            java.util.regex.Matcher any = java.util.regex.Pattern.compile("\\.define\\w*\\(").matcher(source);
+            while (any.find()) {
+                calls++;
+            }
         }
         assertEquals(new TreeSet<>(CONFIG_KEYS), defined, "a config value without a label shows its raw key on the screen");
+        assertEquals(CONFIG_KEYS.size(), calls, "every define call must give its key as a string literal");
     }
 
     @Test
