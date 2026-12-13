@@ -31,6 +31,15 @@ public final class TapLatch {
     private boolean sneak;
 
     /**
+     * Whether the latch is in use at all: only while the client runs slower than normal ({@code clientRate} below 4
+     * quarters) and gameplay input applies. With no field, and at normal and fast rates, vanilla's sampling is left as
+     * it is: a tap that falls between two ordinary ticks is missed, as in vanilla.
+     */
+    public static boolean applies(int clientRate, boolean gameplayInput) {
+        return gameplayInput && clientRate < 4;
+    }
+
+    /**
      * A press of {@code key} (not a repeat or release).
      *
      * @param gameplayInput whether no screen or overlay is open and there is a player

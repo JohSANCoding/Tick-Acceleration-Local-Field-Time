@@ -1,6 +1,7 @@
 package localtime.client.control;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import localtime.clock.ClientRate;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.Input;
@@ -18,6 +19,10 @@ import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
  *   <li>{@link MovementInputUpdateEvent} (game bus): fired in {@code LocalPlayer.aiStep} right after
  *       {@code input.tick}, once per local-player tick; the latched keys are applied to the sampled input.</li>
  * </ul>
+ *
+ * <p>Only while the client runs slower than normal ({@link ClientRate#quarters()} below 4): at normal and fast rates,
+ * and with no field at all, vanilla's sampling is left exactly as it is, and a tap pending when the client stops being
+ * slow is dropped at the next tick.
  */
 public final class MovementTaps {
     private static final TapLatch LATCH = new TapLatch();
@@ -43,7 +48,7 @@ public final class MovementTaps {
             return;
         }
         Input input = event.getInput();
-        TapLatch.Result result = LATCH.apply(input.jumping, input.shiftKeyDown, gameplayInput(mc));
+        TapLatch.Result result = LATCH.apply(input.jumping, input.shiftKeyDown, slowGameplayInput(mc));
         input.jumping = result.jumping();
         input.shiftKeyDown = result.shiftKeyDown();
     }
@@ -55,7 +60,7 @@ public final class MovementTaps {
 
     private static void pressed(InputConstants.Key key) {
         Minecraft mc = Minecraft.getInstance();
-        boolean gameplay = gameplayInput(mc);
+        boolean gameplay = slowGameplayInput(mc);
         if (pressOf(mc.options.keyJump, key)) {
             LATCH.press(TapLatch.Key.JUMP, gameplay, false);
         }
@@ -68,7 +73,8 @@ public final class MovementTaps {
         return key.equals(mapping.getKey()) && mapping.isDown();
     }
 
-    private static boolean gameplayInput(Minecraft mc) {
-        return mc.player != null && mc.level != null && mc.screen == null && mc.getOverlay() == null;
+    private static boolean slowGameplayInput(Minecraft mc) {
+        return TapLatch.applies(ClientRate.quarters(), mc.player != null && mc.level != null && mc.screen == null
+                && mc.getOverlay() == null);
     }
 }

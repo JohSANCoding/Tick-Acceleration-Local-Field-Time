@@ -114,4 +114,29 @@ class TapLatchTest {
         assertFalse(r.jumping());
         assertFalse(r.shiftKeyDown());
     }
+
+    @Test
+    void withNoFieldOrAFastClientATapBetweenTicksIsMissedAsInVanilla() {
+        for (int clientRate : new int[] {4, 8, 16, 32}) {
+            TapLatch latch = new TapLatch();
+            boolean use = TapLatch.applies(clientRate, true);
+            assertFalse(use, "rate " + clientRate);
+            assertFalse(latch.press(TapLatch.Key.JUMP, use, false));
+            assertFalse(latch.press(TapLatch.Key.SNEAK, use, false));
+            TapLatch.Result r = latch.apply(false, false, use);
+            assertFalse(r.jumping());
+            assertFalse(r.shiftKeyDown());
+        }
+        assertTrue(TapLatch.applies(1, true));
+        assertTrue(TapLatch.applies(2, true));
+        assertFalse(TapLatch.applies(1, false));
+    }
+
+    @Test
+    void aTapPendingWhenTheClientStopsBeingSlowIsDropped() {
+        TapLatch latch = new TapLatch();
+        assertTrue(latch.press(TapLatch.Key.JUMP, TapLatch.applies(1, true), false));
+        assertFalse(latch.apply(false, false, TapLatch.applies(4, true)).jumping()); // the field was switched off
+        assertFalse(latch.apply(false, false, TapLatch.applies(1, true)).jumping()); // and nothing is left for later
+    }
 }
