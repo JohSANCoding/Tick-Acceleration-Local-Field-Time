@@ -54,6 +54,9 @@ public record HudLine(Kind kind, boolean fast, Message message) {
             double x, double y, double z) {
         Objects.requireNonNull(me, "me");
         Objects.requireNonNull(fields, "fields");
+        if (!ownActive && fields.isEmpty()) {
+            return null;
+        }
         List<Field> view = new ArrayList<>(fields.size() + 1);
         double listedOwnRadius = 0.0;
         for (int i = 0, n = fields.size(); i < n; i++) {
