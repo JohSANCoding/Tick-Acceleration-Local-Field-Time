@@ -25,6 +25,12 @@ base {
 // To run Gradle itself on this machine use tools\gradle.ps1, which selects a Java 25 JDK.
 java.toolchain.languageVersion = JavaLanguageVersion.of(25)
 
+// ModDevGradle's own tool tasks (game artifacts, asset download) ask for a Java 21 launcher by default. They run on
+// the project's Java 25 toolchain instead, so the build needs one JDK only.
+tasks.withType(net.neoforged.nfrtgradle.NeoFormRuntimeTask).configureEach {
+    javaExecutable = javaToolchains.launcherFor(java.toolchain).map { it.executablePath.asFile.absolutePath }
+}
+
 // GameTests and their structure files live in their own source set. The development runs load it as part of the
 // mod; the jar is built from 'main' alone, so no test code or fixture ships.
 sourceSets {
