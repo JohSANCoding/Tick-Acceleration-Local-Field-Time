@@ -135,6 +135,20 @@ tick is one local step of the player, and movement, input, cooldowns and every m
 time and ambient block animation are kept at 20 per second. Other entities get relative clocks
 (`steps = (phase + entityRate) div clientRate`), and slow entities are drawn leading or lagging between steps.
 
+- **Entity clocks.** The client's entity loop ticks a self-moving root without passengers once per earned step and
+  every other root at most once per client tick: the server sends a living entity's movement, and a vehicle's
+  interpolation would run ahead. A riding player's vehicle is never governed by these clocks, so at rate N it ticks
+  N times per server tick with the player and the client sends N vehicle packets.
+- **Drawing between steps.** A slow entity is drawn in lag mode (partial tick
+  `min(1, (phaseAfter + rate · partial) / base)`, held at 1 until a step is taken) or, for a moving projectile, in
+  lead mode (drawn ahead along its known next step, up to the first block). Lead never spans more than one slow
+  step, so a fast tick's movement is not replayed. A firework rocket attached to an entity is recognised through
+  `shouldRender` at its own position, which equals `!isAttachedToEntity()` in 1.21.1.
+- **Keys.** Presses of the mod's keys are taken at NeoForge's input event, right after vanilla counts the mapping's
+  clicks (in 1.21.1 for PRESS and REPEAT alike, only with no screen open and no debug chord), and are acted on once
+  per rendered frame, so they do not wait for a slow client tick. Jump and sneak taps that fall between two slow
+  client ticks are latched until the next one.
+
 ## 3. Time bases
 
 | Time base | What uses it | Rule for choosing it | Where it lives |

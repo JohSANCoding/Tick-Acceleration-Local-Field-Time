@@ -21,7 +21,7 @@ class ScheduledTickRuleTest {
     void holdKeepsRemainingDelayAndNeverLetsAnOverdueEntryFire() {
         assertEquals(106, ScheduledTickRule.hold(105, 100), "future entry: one more tick, same remaining delay");
         assertEquals(101, ScheduledTickRule.hold(100, 100), "due now: not this tick");
-        assertEquals(101, ScheduledTickRule.hold(90, 100), "overdue: next tick at the earliest (F5)");
+        assertEquals(101, ScheduledTickRule.hold(90, 100), "overdue: next tick at the earliest");
         assertTrue(ScheduledTickRule.held(0));
         assertFalse(ScheduledTickRule.held(1));
         assertFalse(ScheduledTickRule.held(4));
