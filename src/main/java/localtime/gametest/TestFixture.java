@@ -40,6 +40,7 @@ final class TestFixture {
     private final List<ServerPlayer> players = new ArrayList<>();
     private final List<Entity> entities = new ArrayList<>();
     private final List<ChunkPos> forcedChunks = new ArrayList<>();
+    private final List<Runnable> cleanupActions = new ArrayList<>();
     private boolean restoreAllowAll;
     private boolean originalAllowAll;
     private boolean unfreeze;
@@ -80,6 +81,23 @@ final class TestFixture {
             server.getPlayerList().op(player.getGameProfile());
         }
         return player;
+    }
+
+    /**
+     * Takes over clean-up of a mock player the test created itself (already placed through the real
+     * {@link PlayerList}), exactly as for {@link #player(boolean)}; {@code operator} adds it to the real ops list.
+     */
+    <P extends ServerPlayer> P adopt(P player, boolean operator) {
+        players.add(player);
+        if (operator) {
+            server.getPlayerList().op(player.getGameProfile());
+        }
+        return player;
+    }
+
+    /** Runs {@code action} at the start of {@link #cleanup()}, once, on every outcome. */
+    void onCleanup(Runnable action) {
+        cleanupActions.add(action);
     }
 
     /** Adds {@code entity} to the test level and discards it in {@link #cleanup()}. */
@@ -185,6 +203,17 @@ final class TestFixture {
     }
 
     void cleanup() {
+        if (!cleanupActions.isEmpty()) {
+            List<Runnable> actions = new ArrayList<>(cleanupActions);
+            cleanupActions.clear();
+            for (Runnable action : actions) {
+                try {
+                    action.run();
+                } catch (RuntimeException e) {
+                    LocalTime.LOGGER.error("LocalTime GameTest clean-up action failed", e);
+                }
+            }
+        }
         if (unfreeze) {
             unfreezeNow();
             unfreeze = false;

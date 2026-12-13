@@ -13,7 +13,9 @@
     "VanillaInventoryCodeHooksMixin",
     "LocalTimeBeaconMixin",
     "LocalTimeConduitMixin",
-    "LocalTimeDaylightDetectorMixin"
+    "LocalTimeDaylightDetectorMixin",
+    "ServerGamePacketListenerImplAccessor",
+    "ServerPlayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1
