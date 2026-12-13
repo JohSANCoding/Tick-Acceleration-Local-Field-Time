@@ -5,6 +5,15 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "ServerLevelMixin",
+    "LevelBlockEntityTickMixin",
+    "RebindableTickerMixin",
+    "BoundTickerMixin",
+    "LevelChunkTickersMixin",
+    "HopperBlockEntityMixin",
+    "VanillaInventoryCodeHooksMixin",
+    "LocalTimeBeaconMixin",
+    "LocalTimeConduitMixin",
+    "LocalTimeDaylightDetectorMixin",
     "ServerGamePacketListenerImplAccessor",
     "ServerPlayerMixin"
   ],

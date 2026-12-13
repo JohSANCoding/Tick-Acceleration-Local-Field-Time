@@ -85,25 +85,15 @@ public final class ClientFields {
     }
 
     /**
-     * The field that governs the local player, found exactly as the server does: at the feet of the local player's
-     * root vehicle, among the current dimension's fields centred at their owners' root vehicles. {@code null} when
-     * none does or there is no player. It may be another player's field.
+     * The current dimension's fields as last sent, centred at their owners' root vehicles where the client tracks
+     * them; empty when there is no level. Includes the local player's own entry as the list has it.
      */
-    public static Field effectiveFieldHere() {
-        Minecraft mc = Minecraft.getInstance();
-        LocalPlayer player = mc.player;
-        ClientLevel level = mc.level;
-        if (player == null || level == null) {
-            return null;
+    public static List<Field> locatedFields() {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null) {
+            return List.of();
         }
-        Entity root = player.getRootVehicle();
-        return STATE.effectiveFieldAt(root.getX(), root.getY(), root.getZ(), entry -> centreOf(level, entry));
-    }
-
-    /** The rate in quarter-steps at the local player: the governing field's, or normal (4). */
-    public static int effectiveRateHere() {
-        Field f = effectiveFieldHere();
-        return f == null ? Rates.NORMAL : f.rateQuarters();
+        return STATE.located(entry -> centreOf(level, entry));
     }
 
     /**

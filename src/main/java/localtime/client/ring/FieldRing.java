@@ -40,6 +40,11 @@ public final class FieldRing {
         TIMER.reset();
     }
 
+    /** Respawn or dimension change: no ring carries over (see {@link RingTimer#onClone}). */
+    public static void onClone() {
+        TIMER.onClone();
+    }
+
     public static void onRenderLevelStage(RenderLevelStageEvent event) {
         if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
             return;

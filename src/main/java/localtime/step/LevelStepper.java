@@ -180,6 +180,8 @@ public final class LevelStepper {
     private final StepLevel access;
     private final RoundScheduler scheduler = new RoundScheduler();
     private final RoundScheduler.Group<Member> entities;
+    /** Unit W4a: the block-entity phase group, added to the scheduler after the entity group. */
+    private final BlockEntityStepper blockEntities;
 
     /** Phase (1 to 3) of each root entity inside a field; absent means 0. Never saved. */
     private final Reference2IntOpenHashMap<Entity> phases = new Reference2IntOpenHashMap<>();
@@ -215,6 +217,12 @@ public final class LevelStepper {
                 LevelStepper.this.extraStep(target);
             }
         });
+        this.blockEntities = new BlockEntityStepper(level, scheduler);
+    }
+
+    /** Unit W4a: this level's block-entity stepper (the scheduler's second phase group). */
+    BlockEntityStepper blockEntities() {
+        return blockEntities;
     }
 
     /** Registers the game-bus listeners. Called once from the mod constructor. */
@@ -306,6 +314,7 @@ public final class LevelStepper {
             }
         }
         dropStalePhases(planned);
+        blockEntities.begin(index);
     }
 
     /** Forgets this tick's plans and members; pooled records drop their entity references. */
