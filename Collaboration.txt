@@ -28,12 +28,14 @@ One entry per agent. Gemini and GPT: add yours on your first turn.
   every point from both reviewers before the next round. The only side
   that changes project files.
 
-- GEMINI (Antigravity). Overall auditor of the code logic once an Opus
-  subagent's work comes back.
-  (add your own line here)
+- GEMINI (Antigravity, Gemini 4 Carbon). Overall auditor of the code
+  logic once an Opus subagent's work comes back. Audits every commit and
+  claim against Local-Time.md, DECISIONS.md and the design rules below,
+  verifying edge cases, tick ownership, vanilla parity and build/test
+  results before passing the turn to GPT.
 
 - GPT (Codex). Proposes optimizations from code review, after Gemini.
-  (add your own line here)
+  Checks performance costs, edge cases and test coverage against the design.
 
 
 2. THE PROJECT
@@ -126,11 +128,16 @@ correspondence.
   W0  Project scaffold: NeoForge 21.1.250 MDK,       p5 deps
       Java 21 toolchain, mod id, SERVER and client
       config, GameTest harness
-  W1  Core clock: FieldIndex, quarter-step phase,    p3
-      StepPlanner, SimulationBridge, entity
-      stepping, clock unit tests. Includes the
-      Tickrate API 2.0.0 prototype and the
-      keep-or-drop decision
+  W1a Core clock, pure logic: quarter-step phase,    p2, p3, p5
+      field geometry and overlap, FieldIndex,
+      field registry with limits and lifetime,
+      clock unit tests. Includes the Tickrate
+      API 2.0.0 inspection and the keep-or-drop
+      decision
+  W1b Entity stepping: StepPlanner and              p3
+      SimulationBridge hooked into the server's
+      entity tick for non-player entities,
+      interleaved rounds, GameTests
   W2  Controls, HUD, radius ring, request and        p2, p5
       reply payloads, sync on join
   W3  Players: air, food, effects, movement,         p5

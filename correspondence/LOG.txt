@@ -1,1 +1,1 @@
-2026-12-13  seq=1  folder created by CLAUDE; turn starts with CLAUDE  unit=W0 round=0  messages/0001-CLAUDE.md
+﻿2026-12-13T10:44:08+08:00  archived seq 0001-0004 to correspondence-archive/001-W0-seq0001-0004
