@@ -28,8 +28,9 @@ public final class IronsBridge {
     public static final String MOD_ID = "irons_spellbooks";
 
     /**
-     * Per player, the tick it was last marked for and its two magic clocks. At one step per tick the clocks read what
-     * Iron's own pass would; a fast player runs ahead, a slow one falls behind.
+     * Per player, the tick it was last marked for and its two magic clocks. At the first mark or after a gap each
+     * clock starts one below its server value; each living step adds one. A player who leaves the sphere while marks
+     * continue is back at one step per tick and keeps the lead or lag it has accumulated.
      */
     private static final class State {
         int markTick = Integer.MIN_VALUE;

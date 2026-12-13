@@ -108,7 +108,8 @@ Who earns what:
   the rest is shifted after the last round. The hold of a slow field's entries runs inside `ServerLevel.tick`, just
   before vanilla collects the block queue, when game time has already advanced; it is not part of the snapshot. The
   arithmetic, with N the steps the position's field earns this tick (1 outside every field) and `now` the tick's
-  game time (`ScheduledTickRule`):
+  game time (`ScheduledTickRule`). Hold, pull and rebase each visit only containers that pass the queue's ticking
+  check at that operation; the shift on scheduling has no such check.
   - *Hold.* If N = 0, every entry present at collection in a container vanilla would tick gets
     `trigger := max(trigger, now) + 1`.
   - *Pull.* Extra round r (2 or more) takes an entry when `N ≥ r` and `trigger ≤ now + r − 1`, in vanilla's order
@@ -177,7 +178,7 @@ time and ambient block animation are kept at 20 per second. Other entities get r
 | Remaining delay of a scheduled tick | Block and fluid ticks at positions in a field | `trigger − now` equals the remaining delay in local steps; triggers stay absolute game times. | `ScheduledTickRule`, `ScheduledTickStepper` |
 | The client's clock | Client tick length, interpolation lengths, relative entity clocks | The client is the local player's clock; world time and ambient effects stay at server pace. | `ClientRate`, `LocalPlayerClock`, `RelativeClock` |
 | Unpaused real time, in milliseconds | The radius ring's life and fade | Feedback the player must be able to read at any rate is timed in real time, never in client ticks. Time while the game is paused (single player) is not counted; a menu open on a running server does not stop it. | `client.ring.RingTimer` |
-| A player's magic clocks (Iron's Spells), for every server player of a level that has a field | Iron's mana pulse (its `getTickCount()` read) and recast windows (its `getGameTime()` read) inside a step the bridge drives | Another mod's per-player timer that is driven once per living step counts that player's steps. A player outside every field takes one step per tick and so reads what Iron's own pass would. After a gap the clocks restart from the server's values minus one, so at one step per tick the player reads what Iron's own pass would. | `compat.irons.IronsBridge` |
+| A player's magic clocks (Iron's Spells), for every server player of a level that has a field | Iron's mana pulse (its `getTickCount()` read) and recast windows (its `getGameTime()` read) inside a step the bridge drives | Another mod's per-player timer that is driven once per living step counts that player's steps. At the first mark or after a gap, each clock starts one below its server value; each living step adds one. A player who leaves the sphere while marks continue returns to one step per tick and keeps the lead or lag it has accumulated. | `compat.irons.IronsBridge` |
 
 Choosing a time base for a new read: if the value is compared only within one step of one thing, use the step
 context; if it is stored by one thing and compared later by the same thing, use that thing's own time; if two things
