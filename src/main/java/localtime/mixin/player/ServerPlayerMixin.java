@@ -148,8 +148,8 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
     }
 
     /**
-     * The {@code super.tick()} call ({@code INVOKESPECIAL Player.tick()}) in {@code doTick()}: runs what the rounds left
-     * of this tick's steps, normally only the last one, which is vanilla's own call.
+     * The {@code super.tick()} call ({@code INVOKESPECIAL Player.tick()}) in {@code doTick()}: runs what the rounds
+     * left of this tick's steps, normally only the last one, which is vanilla's own call.
      */
     @WrapOperation(
             method = "doTick()V",

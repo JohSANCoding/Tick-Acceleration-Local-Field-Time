@@ -115,7 +115,7 @@ public final class FieldManager {
                 ServerConfig.maxFieldsPerDimension(), ServerConfig::isAllowed);
     }
 
-    /** Turns off {@code player}'s field. Always allowed, whatever the player's authority. Returns true if one was on. */
+    /** Turns off {@code player}'s field, whatever the player's authority. Returns true if one was on. */
     public boolean deactivate(ServerPlayer player) {
         return deactivate(player.getUUID());
     }

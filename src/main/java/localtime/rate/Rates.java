@@ -3,10 +3,8 @@ package localtime.rate;
 import java.util.OptionalInt;
 
 /**
- * Pure helpers for field rates. No Minecraft or NeoForge types, so this is testable on a plain JVM.
- *
- * <p>Rates are represented internally as integer quarter-steps per ordinary tick: normal speed is 4,
- * 1/4x is 1, 4x is 16, 8x is 32 and 512x is 2048. Only exact positive multiples of 0.25 are representable.
+ * Rate arithmetic with no Minecraft types. A rate is an integer number of quarter-steps per tick (1/4x = 1, normal =
+ * 4, 8x = 32, 512x = 2048); only exact positive multiples of 0.25 are representable, and nothing is rounded.
  */
 public final class Rates {
     /** Quarter-steps in one ordinary step. */
@@ -22,10 +20,8 @@ public final class Rates {
     }
 
     /**
-     * Converts a decimal rate to quarter-steps.
-     *
-     * @return the rate in quarters, or empty if the rate is not finite, not positive, not an exact
-     *         multiple of 0.25, or too large to represent. Never rounds.
+     * Converts a decimal rate to quarter-steps; empty if it is not finite, not positive, not an exact multiple of 0.25
+     * or too large. Never rounds.
      */
     public static OptionalInt toQuarters(double rate) {
         if (!Double.isFinite(rate) || rate <= 0.0) {
@@ -44,10 +40,8 @@ public final class Rates {
     }
 
     /**
-     * True when a field may run at {@code quarters} under the given settings.
-     *
-     * <p>False for normal speed (4), for non-positive values, above {@code maxRateQuarters}, above 8x (32)
-     * unless {@code experimentalEnabled}, and above 512x (2048) always.
+     * True when a field may run at {@code quarters}: positive, not normal speed, at most {@code maxRateQuarters} and
+     * 512x, and at most 8x unless {@code experimentalEnabled}.
      */
     public static boolean isAllowed(int quarters, int maxRateQuarters, boolean experimentalEnabled) {
         if (quarters <= 0 || quarters == NORMAL) {

@@ -18,8 +18,8 @@ public final class Protocol {
     public static final int MAX_RATE_QUARTERS = Rates.HARD_LIMIT;
 
     /**
-     * Largest radius on the wire: the largest the server can be configured with, {@link ServerConfig#MAX_RADIUS}. A
-     * compile-time constant, so reading it does not load {@code ServerConfig}; well within {@link FieldIndex#MAX_RADIUS}.
+     * Largest radius on the wire: the largest the server can be configured with, {@link ServerConfig#MAX_RADIUS}.
+     * A compile-time constant, so reading it does not load {@code ServerConfig}; within {@link FieldIndex#MAX_RADIUS}.
      */
     public static final int MAX_RADIUS = ServerConfig.MAX_RADIUS;
 

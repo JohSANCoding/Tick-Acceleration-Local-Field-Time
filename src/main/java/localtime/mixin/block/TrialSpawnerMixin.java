@@ -30,7 +30,7 @@ public abstract class TrialSpawnerMixin implements OwnClock {
         return BlockOwnTime.offsetOf(this.stateAccessor);
     }
 
-    /** The only {@code getGameTime()} read in {@code tickServer}: the spawn delay restarted when a tracked mob is gone. */
+    /** The only {@code getGameTime()} read in {@code tickServer}: the spawn delay restarted when a mob is gone. */
     @ModifyExpressionValue(
             method = "tickServer(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Z)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;getGameTime()J"),

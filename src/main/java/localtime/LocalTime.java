@@ -26,7 +26,7 @@ public final class LocalTime {
         modBus.addListener(ModConfigEvent.Unloading.class, ServerConfig::onConfigEvent);
         FieldManager.registerEvents(LevelStepper.tickDriver());
         LevelStepper.registerEvents();
-        localtime.compat.irons.IronsBridge.register(); // W7a: registers nothing unless Iron's Spells is loaded
+        localtime.compat.irons.IronsBridge.register(); // registers nothing unless Iron's Spells is loaded
         localtime.net.Network.register(modBus);
     }
 }

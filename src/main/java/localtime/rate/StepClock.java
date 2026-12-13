@@ -1,23 +1,9 @@
 package localtime.rate;
 
 /**
- * The integer quarter-step accumulator from Local-Time.md, page 3, "Use one clock per target":
- *
- * <pre>
- * units = phase + rateInQuarters
- * steps = units div 4
- * phase = units mod 4
- * </pre>
- *
- * <p>The phase (0 to 3) is the fractional progress towards the next step, in quarters. It is carried between
- * ordinary ticks and across rate changes, so fractional progress is never lost. At normal speed (4 quarters)
- * every tick earns exactly one step and the phase is unchanged.
- *
- * <p>Two forms are provided. The static methods are pure and allocation-free, for callers that store the phase
- * themselves (for example in a primitive field or array). An instance holds one target's phase; it is meant to
- * be allocated once per target and then advanced once per ordinary tick, which does not allocate.
- *
- * <p>No Minecraft or NeoForge types, so this is testable on a plain JVM. Not thread-safe.
+ * The quarter-step accumulator of one target: {@code steps = (phase + rate) div 4}, {@code phase = (phase + rate) mod
+ * 4}, the phase carried across ticks and rate changes (see ARCHITECTURE.md, section 2). The static methods serve
+ * callers that store the phase themselves; an instance holds one target's phase. No Minecraft types; not thread-safe.
  */
 public final class StepClock {
     /** Quarter-steps in one simulation step. */
@@ -40,8 +26,7 @@ public final class StepClock {
     }
 
     /**
-     * Advances this clock by one ordinary tick at {@code rateQuarters} and returns the number of simulation steps
-     * earned in that tick. The remainder is kept as the new phase.
+     * Advances one tick at {@code rateQuarters} and returns the steps earned; the remainder becomes the phase.
      *
      * @throws IllegalArgumentException if {@code rateQuarters} is not positive; the phase is then unchanged
      */
@@ -62,8 +47,7 @@ public final class StepClock {
     }
 
     /**
-     * Steps earned in one ordinary tick: {@code (phase + rateQuarters) div 4}. Computed without overflow for
-     * every positive {@code int} rate.
+     * Steps earned in one tick: {@code (phase + rateQuarters) div 4}, without overflow for every positive rate.
      *
      * @throws IllegalArgumentException if {@code phase} is not 0 to 3 or {@code rateQuarters} is not positive
      */
