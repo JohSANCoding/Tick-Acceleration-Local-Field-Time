@@ -1258,9 +1258,11 @@ public final class BrainTimeGameTests {
      * and 0. Driven directly (their own AI is off): each villager has its own {@code TradeWithVillager} with
      * INTERACTION_TARGET and NEAREST_VISIBLE_LIVING_ENTITIES set to its partner, and the test calls {@code tryStart} /
      * {@code tickOrStop} with the world game time each tick, as the brain does (so the own-time hooks run). A gossip
-     * transfer is accepted when it writes {@code lastGossipTime}. Over 100 ticks each pair accepts exactly one, stamped
-     * with the world time of that tick on both villagers. Then both stamps are moved back by 1200 and the next call is
-     * accepted again (the boundary {@code gameTime >= last + 1200}).
+     * transfer is accepted when it writes {@code lastGossipTime}. All four stamps start at world time - 1200, so the
+     * first call is accepted whenever the test runs. Over 100 ticks each pair accepts exactly one, stamped with the
+     * world time of that tick on both villagers. Then the boundary {@code gameTime >= last + 1200}, exactly: at a tick T
+     * where both trades of a pair are running (and stay running through T + 1), both stamps of the pair are set to
+     * T - 1199 immediately before that tick's calls; no transfer is accepted at T and exactly one at T + 1.
      */
     @GameTest(template = "empty", batch = "localtime_brain_gossip", timeoutTicks = 400)
     public static void gossipStampStaysOnWorldTime(GameTestHelper helper) {
@@ -1269,12 +1271,14 @@ public final class BrainTimeGameTests {
         Villager[][] v = new Villager[2][2];
         TradeWithVillager[][] t = new TradeWithVillager[2][2];
         int[] accepted = new int[2];
-        int[] window = new int[2];
         long[][] stamp = {{-1L, -1L, -1L}, {-1L, -1L, -1L}}; // [pair] A's stamp, B's stamp, world time then
         boolean[] stampsOk = {true, true};
-        boolean[] rewound = new boolean[1];
+        boolean[] armed = new boolean[1]; // the boundary phase has begun
+        long[] boundaryTick = {-1L, -1L}; // [pair] T, the tick the stamps were set to T - 1199
+        int[] atBoundary = new int[2]; // [pair] transfers accepted at T
+        int[] afterBoundary = new int[2]; // [pair] transfers accepted at T + 1
+        long[][] runStart = {{-1L, -1L}, {-1L, -1L}}; // [pair][villager] world time of the run's tryStart
         int[] ticks = new int[1];
-        int[] afterRewind = new int[2];
         int[] starts = new int[2]; // runs started by A and B of pair 0
         java.lang.reflect.Field last = lastGossipTimeField();
         helper.startSequence()
@@ -1297,6 +1301,12 @@ public final class BrainTimeGameTests {
                             self.getBrain().setMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES,
                                     new NearestVisibleLivingEntities(self, List.of(other)));
                             t[k][j] = new TradeWithVillager();
+                            // A new villager's stamp is 0: before world tick 1200 every attempt would be rejected.
+                            try {
+                                last.setLong(self, fx.level().getGameTime() - 1200L);
+                            } catch (IllegalAccessException e) {
+                                throw new IllegalStateException(e);
+                            }
                         }
                     }
                 }))
@@ -1306,6 +1316,15 @@ public final class BrainTimeGameTests {
                     long now = level.getGameTime();
                     try {
                         for (int k = 0; k < 2; k++) {
+                            // Boundary: both runs going, and both still ticking (not timed out) at T and T + 1.
+                            if (armed[0] && boundaryTick[k] < 0
+                                    && t[k][0].getStatus() == Behavior.Status.RUNNING
+                                    && t[k][1].getStatus() == Behavior.Status.RUNNING
+                                    && now - runStart[k][0] <= 50 && now - runStart[k][1] <= 50) {
+                                last.setLong(v[k][0], now - 1199L);
+                                last.setLong(v[k][1], now - 1199L);
+                                boundaryTick[k] = now;
+                            }
                             for (int j = 0; j < 2; j++) {
                                 Villager self = v[k][j];
                                 if (self.isRemoved()) {
@@ -1319,8 +1338,11 @@ public final class BrainTimeGameTests {
                                 long a0 = last.getLong(v[k][0]);
                                 long b0 = last.getLong(v[k][1]);
                                 if (t[k][j].getStatus() == Behavior.Status.STOPPED) {
-                                    if (t[k][j].tryStart(level, self, now) && k == 0) {
-                                        starts[j]++;
+                                    if (t[k][j].tryStart(level, self, now)) {
+                                        runStart[k][j] = now;
+                                        if (k == 0) {
+                                            starts[j]++;
+                                        }
                                     }
                                 } else {
                                     t[k][j].tickOrStop(level, self, now);
@@ -1329,8 +1351,10 @@ public final class BrainTimeGameTests {
                                 long b1 = last.getLong(v[k][1]);
                                 if (a1 != a0 || b1 != b0) {
                                     accepted[k]++;
-                                    if (rewound[0]) {
-                                        afterRewind[k]++;
+                                    if (boundaryTick[k] >= 0 && now == boundaryTick[k]) {
+                                        atBoundary[k]++;
+                                    } else if (boundaryTick[k] >= 0 && now == boundaryTick[k] + 1) {
+                                        afterBoundary[k]++;
                                     }
                                     stamp[k][0] = a1;
                                     stamp[k][1] = b1;
@@ -1343,12 +1367,11 @@ public final class BrainTimeGameTests {
                         throw new IllegalStateException(e);
                     }
                     ticks[0]++;
-                    return ticks[0] >= 130;
+                    return ticks[0] >= 100 && boundaryTick[0] >= 0 && boundaryTick[1] >= 0
+                            && now > boundaryTick[0] && now > boundaryTick[1];
                 })))
                 .thenWaitUntil(() -> helper.assertTrue(ticks[0] >= 100, "waiting for 100 ticks of trading"))
                 .thenExecute(fx.step(() -> {
-                    window[0] = accepted[0];
-                    window[1] = accepted[1];
                     LocalTime.LOGGER.info("W4d gossip over {} ticks: accepted {} (runs started A {} B {}; offsets {} and {}; stamps A {} B {} at "
                             + "world {}), control accepted {} (stamps {} {} at world {})", ticks[0], accepted[0], starts[0], starts[1],
                             OwnTime.offsetOf(v[0][0]), OwnTime.offsetOf(v[0][1]), stamp[0][0], stamp[0][1], stamp[0][2],
@@ -1357,25 +1380,24 @@ public final class BrainTimeGameTests {
                     helper.assertValueEqual(accepted[0], 1, "accepted gossip transfers, offsets 1200 and 0");
                     helper.assertValueEqual(accepted[1], 1, "accepted gossip transfers, control 0 and 0");
                     helper.assertTrue(stampsOk[0] && stampsOk[1], "both stamps equal the world time of the transfer");
-                    try {
-                        for (int k = 0; k < 2; k++) {
-                            for (int j = 0; j < 2; j++) {
-                                last.setLong(v[k][j], last.getLong(v[k][j]) - 1200L);
-                            }
-                        }
-                    } catch (IllegalAccessException e) {
-                        throw new IllegalStateException(e);
-                    }
-                    rewound[0] = true;
+                    armed[0] = true;
                 }))
-                .thenWaitUntil(() -> helper.assertTrue(ticks[0] >= 130, "waiting after moving the stamps back"))
+                .thenWaitUntil(() -> helper.assertTrue(boundaryTick[0] >= 0 && boundaryTick[1] >= 0
+                        && fx.level().getGameTime() > boundaryTick[0] + 2
+                        && fx.level().getGameTime() > boundaryTick[1] + 2, "waiting for the boundary ticks"))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d gossip after moving both stamps back by 1200: accepted {} (stamps {} {} "
-                            + "at world {}), control {}", afterRewind[0], stamp[0][0], stamp[0][1], stamp[0][2],
-                            afterRewind[1]);
-                    helper.assertValueEqual(afterRewind[0], 1, "accepted after the rewind, offsets 1200 and 0");
-                    helper.assertValueEqual(afterRewind[1], 1, "accepted after the rewind, control");
-                    helper.assertTrue(stampsOk[0] && stampsOk[1], "stamps equal the world time after the rewind");
+                    LocalTime.LOGGER.info("W4d gossip boundary: stamps set to T - 1199 at T = {} and {}; accepted at T {} "
+                            + "and {}, at T + 1 {} and {} (stamps {} {} at world {}; control {} {} at world {})",
+                            boundaryTick[0], boundaryTick[1], atBoundary[0], atBoundary[1], afterBoundary[0],
+                            afterBoundary[1], stamp[0][0], stamp[0][1], stamp[0][2], stamp[1][0], stamp[1][1],
+                            stamp[1][2]);
+                    helper.assertValueEqual(atBoundary[0], 0, "accepted at T (last + 1199), offsets 1200 and 0");
+                    helper.assertValueEqual(atBoundary[1], 0, "accepted at T (last + 1199), control");
+                    helper.assertValueEqual(afterBoundary[0], 1, "accepted at T + 1 (last + 1200), offsets 1200 and 0");
+                    helper.assertValueEqual(afterBoundary[1], 1, "accepted at T + 1 (last + 1200), control");
+                    helper.assertValueEqual(accepted[0], 2, "accepted in all, offsets 1200 and 0");
+                    helper.assertValueEqual(accepted[1], 2, "accepted in all, control");
+                    helper.assertTrue(stampsOk[0] && stampsOk[1], "stamps equal the world time of each transfer");
                 }))
                 .thenExecute(fx::cleanup)
                 .thenSucceed();

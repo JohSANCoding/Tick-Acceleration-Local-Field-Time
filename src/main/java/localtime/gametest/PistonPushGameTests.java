@@ -20,6 +20,7 @@ import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -118,8 +119,28 @@ public final class PistonPushGameTests {
         run(helper, QUARTER, Layout.SINGLE, "4 single 1/4x");
     }
 
+    /**
+     * Test 5: the cap is shared within a round and reset between rounds, shown without piston geometry. Two separate
+     * non-marker armor stands without gravity hang in open air above the control machine. The hook is the
+     * {@link BlockEntityStepper#setObserver} call before each call of a watched moving block. At the inside moving
+     * block's first call in an extra round (round r >= 2 of a 4x field) the test calls
+     * {@code move(MoverType.PISTON, +0.40 z)} twice on the first stand: +0.51 in all (one cap); at the inside block's
+     * next call, round r + 1 of the same game tick, once more: +0.40 (a fresh cap). The same sequence on the second
+     * stand at the control's calls (round one, outside every field: vanilla's key): +0.51 within the game tick, +0.40 in
+     * the next game tick. The machines themselves are checked as in test 1.
+     */
+    @GameTest(template = "empty", batch = "localtime_piston_push_cap", timeoutTicks = TIMEOUT)
+    public static void pushCapIsSharedWithinARoundAndResetBetweenRounds(GameTestHelper helper) {
+        run(helper, FAST, Layout.SINGLE, "5 cap per round 4x", true);
+    }
+
     private static void run(GameTestHelper helper, int rate, Layout layout, String name) {
+        run(helper, rate, layout, name, false);
+    }
+
+    private static void run(GameTestHelper helper, int rate, Layout layout, String name, boolean capProbe) {
         Setup s = new Setup(helper, rate, layout, name);
+        s.capProbe = capProbe;
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(s.fx.step(s::origins))
@@ -219,6 +240,55 @@ public final class PistonPushGameTests {
         }
     }
 
+    /**
+     * Test 5: a free stand pushed directly with {@code move(MoverType.PISTON, ...)} from inside the watched moving
+     * block's calls: twice +0.40 z at the first call it is given, once +0.40 z at the next.
+     */
+    private static final class CapProbe {
+        static final double PUSH = 0.40;
+        final String name;
+        final ArmorStand stand;
+        int calls;
+        long firstTime = -1;
+        int firstRound;
+        double first = Double.NaN;
+        long secondTime = -1;
+        int secondRound;
+        double second = Double.NaN;
+
+        CapProbe(String name, ArmorStand stand) {
+            this.name = name;
+            this.stand = stand;
+        }
+
+        void call(long gameTime, int round) {
+            if (calls == 0) {
+                double z0 = stand.getZ();
+                push();
+                push();
+                first = stand.getZ() - z0;
+                firstTime = gameTime;
+                firstRound = round;
+            } else if (calls == 1) {
+                double z0 = stand.getZ();
+                push();
+                second = stand.getZ() - z0;
+                secondTime = gameTime;
+                secondRound = round;
+            }
+            calls++;
+        }
+
+        private void push() {
+            stand.move(MoverType.PISTON, new Vec3(0.0, 0.0, PUSH));
+        }
+
+        String report() {
+            return String.format(Locale.ROOT, "%s: two pushes at t%d/r%d moved %.4f, one push at t%d/r%d moved %.4f",
+                    name, firstTime, firstRound, first, secondTime, secondRound, second);
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------------------------
     // Fixture
 
@@ -233,6 +303,10 @@ public final class PistonPushGameTests {
         Machine control;
         boolean triggered;
         boolean ended;
+        /** Test 5: the two free stands moved from inside the moving blocks' calls ({@link CapProbe}). */
+        boolean capProbe;
+        CapProbe roundProbe;
+        CapProbe tickProbe;
 
         Setup(GameTestHelper helper, int rate, Layout layout, String name) {
             this.helper = helper;
@@ -364,6 +438,15 @@ public final class PistonPushGameTests {
                 Vec3 at = m.standStart();
                 m.stand = fx.add(new ArmorStand(level(), at.x, at.y, at.z));
             }
+            if (capProbe) {
+                // In open air above the control machine (whose box ends 3 above its origin), outside every field.
+                roundProbe = new CapProbe("extra rounds", freeStand(control.origin.offset(-1, 5, 0)));
+                tickProbe = new CapProbe("round one", freeStand(control.origin.offset(2, 5, 0)));
+                for (CapProbe p : new CapProbe[] {roundProbe, tickProbe}) {
+                    helper.assertTrue(fx.index().resolve(p.stand.getX(), p.stand.getY(), p.stand.getZ()) == null,
+                            name + ": a cap probe stand is inside a field");
+                }
+            }
             BlockEntityStepper.setObserver(be -> {
                 if (!(be instanceof PistonMovingBlockEntity moving) || be.getLevel() != level()) {
                     return;
@@ -371,11 +454,29 @@ public final class PistonPushGameTests {
                 for (Machine m : new Machine[] {inside, control}) {
                     if (m.cells.contains(be.getBlockPos())) {
                         int round = LevelStepper.runningRound(level());
+                        if (capProbe) {
+                            if (m == inside && (roundProbe.calls > 0 || round >= 2)) {
+                                roundProbe.call(level().getGameTime(), round);
+                            } else if (m == control) {
+                                tickProbe.call(level().getGameTime(), round);
+                            }
+                        }
                         m.samples.add(new Sample(level().getGameTime(), Math.max(round, 1), be.getBlockPos().immutable(),
                                 moving.getProgress(1.0F), m.stand.getZ()));
                     }
                 }
             });
+        }
+
+        /** A non-marker armor stand without gravity, centred on the block {@code p}, with free space around it. */
+        private ArmorStand freeStand(BlockPos p) {
+            for (BlockPos q : BlockPos.betweenClosed(p.offset(-1, -1, -1), p.offset(1, 3, 2))) {
+                helper.assertTrue(level().getBlockState(q).isAir(), name + ": cap probe space not free at " + q);
+            }
+            ArmorStand stand = new ArmorStand(level(), p.getX() + 0.5, p.getY(), p.getZ() + 0.5);
+            stand.setNoGravity(true);
+            helper.assertFalse(stand.isMarker(), "the cap probe stand is not a marker");
+            return fx.add(stand);
         }
 
         /** Fails (so the wait retries) until both stands have taken a step and stand on the floor. */
@@ -495,6 +596,32 @@ public final class PistonPushGameTests {
                 helper.assertTrue(fx.index().resolve(inside.stand.getX(), inside.stand.getY(), inside.stand.getZ())
                         == null, name + ": the stand ended inside the field");
             }
+            if (capProbe) {
+                checkCap();
+            }
+        }
+
+        /** Test 5: one cap per (game tick, round) in the field's extra rounds, one per game tick in round one. */
+        private void checkCap() {
+            LocalTime.LOGGER.info("PISTON-PUSH {} | {}", name, roundProbe.report());
+            LocalTime.LOGGER.info("PISTON-PUSH {} | {}", name, tickProbe.report());
+            // In a fast field: two calls of the moving block in consecutive extra rounds of one game tick.
+            helper.assertTrue(roundProbe.calls >= 2 && roundProbe.firstRound >= 2
+                    && roundProbe.secondTime == roundProbe.firstTime
+                    && roundProbe.secondRound == roundProbe.firstRound + 1,
+                    name + ": no two calls in consecutive extra rounds " + roundProbe.report());
+            helper.assertTrue(Math.abs(roundProbe.first - 0.51) < EPS,
+                    name + ": two pushes in one extra round share one cap (0.51) " + roundProbe.report());
+            helper.assertTrue(Math.abs(roundProbe.second - CapProbe.PUSH) < EPS,
+                    name + ": the next round has a fresh cap (0.40) " + roundProbe.report());
+            // Round one outside every field: vanilla's per-game-tick cap.
+            helper.assertTrue(tickProbe.calls >= 2 && tickProbe.firstRound < 2 && tickProbe.secondRound < 2
+                    && tickProbe.secondTime == tickProbe.firstTime + 1,
+                    name + ": control calls not in round one of consecutive game ticks " + tickProbe.report());
+            helper.assertTrue(Math.abs(tickProbe.first - 0.51) < EPS,
+                    name + ": two pushes in one game tick share one cap (0.51) " + tickProbe.report());
+            helper.assertTrue(Math.abs(tickProbe.second - CapProbe.PUSH) < EPS,
+                    name + ": the next game tick has a fresh cap (0.40) " + tickProbe.report());
         }
 
         void cleanup() {
@@ -504,6 +631,11 @@ public final class PistonPushGameTests {
 
         private void cleanupOwn() {
             BlockEntityStepper.setObserver(null);
+            for (CapProbe p : new CapProbe[] {roundProbe, tickProbe}) {
+                if (p != null && !p.stand.isRemoved()) {
+                    p.stand.discard();
+                }
+            }
             for (Machine m : new Machine[] {inside, control}) {
                 if (m == null) {
                     continue;
