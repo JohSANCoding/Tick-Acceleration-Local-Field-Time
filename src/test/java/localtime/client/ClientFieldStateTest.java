@@ -297,6 +297,83 @@ class ClientFieldStateTest {
     }
 
     @Test
+    void anOlderReplyArrivingLateDoesNotOverwriteTheOwnState() {
+        state.onLogin(ME, OVERWORLD);
+        int on = state.nextSequence(); // 1: on at 4x
+        int off = state.nextSequence(); // 2: off
+        FieldReply offReply = new FieldReply(off, false, 0, 11, RejectionReason.NONE);
+        state.onReply(offReply);
+        state.onReply(new FieldReply(on, true, 16, 10, RejectionReason.NONE)); // arrives after reply 2
+        assertFalse(state.isOwnFieldActive(), "the server has it off");
+        assertEquals(0, state.ownRateQuarters());
+        assertSame(offReply, state.lastReply(), "the late reply is not recorded either");
+        assertFalse(state.isAwaitingReply());
+    }
+
+    @Test
+    void repliesInOrderBothApplyWhileALaterRequestIsPending() {
+        state.onLogin(ME, OVERWORLD);
+        int on = state.nextSequence();
+        int off = state.nextSequence();
+        FieldReply onReply = new FieldReply(on, true, 16, 10, RejectionReason.NONE);
+        state.onReply(onReply);
+        assertTrue(state.isOwnFieldActive(), "a reply to an earlier request applies while 2 is pending");
+        assertEquals(16, state.ownRateQuarters());
+        assertSame(onReply, state.lastReply());
+        assertTrue(state.isAwaitingReply());
+        state.onReply(new FieldReply(off, false, 0, 11, RejectionReason.NONE));
+        assertFalse(state.isOwnFieldActive());
+        assertFalse(state.isAwaitingReply());
+    }
+
+    @Test
+    void aDuplicateReplyChangesNothing() {
+        state.onLogin(ME, OVERWORLD);
+        int seq = state.nextSequence();
+        FieldReply first = new FieldReply(seq, true, 16, 10, RejectionReason.NONE);
+        state.onReply(first);
+        state.onFieldStates(fields(OVERWORLD)); // the server dropped the field afterwards
+        state.onReply(new FieldReply(seq, true, 16, 10, RejectionReason.NONE)); // the same reply again
+        assertFalse(state.isOwnFieldActive(), "the duplicate does not bring the dropped field back");
+        assertSame(first, state.lastReply());
+    }
+
+    @Test
+    void replyOrderingSurvivesTheWrapOfTheCounter() {
+        state.onLogin(ME, OVERWORLD);
+        state.seedSequenceForTest(Integer.MAX_VALUE - 1);
+        int a = state.nextSequence(); // MAX
+        int b = state.nextSequence(); // MIN, newer than MAX
+        state.onReply(new FieldReply(a, true, 16, 10, RejectionReason.NONE));
+        state.onReply(new FieldReply(b, false, 0, 11, RejectionReason.NONE));
+        assertFalse(state.isOwnFieldActive(), "MIN after MAX is newer and applies");
+        state.onReply(new FieldReply(a, true, 16, 10, RejectionReason.NONE));
+        assertFalse(state.isOwnFieldActive(), "MAX after MIN is older and is ignored");
+        int c = state.nextSequence(); // MIN + 1
+        state.onReply(new FieldReply(c, true, 32, 12, RejectionReason.NONE));
+        assertTrue(state.isOwnFieldActive());
+        assertEquals(32, state.ownRateQuarters());
+    }
+
+    @Test
+    void aNewSessionAcceptsALowSequenceAgain() {
+        state.onLogin(ME, OVERWORLD);
+        state.seedSequenceForTest(40);
+        state.onReply(new FieldReply(state.nextSequence(), true, 16, 10, RejectionReason.NONE)); // 41
+        state.onLogout();
+        state.onLogin(ME, OVERWORLD);
+        state.onReply(new FieldReply(state.nextSequence(), true, 8, 1, RejectionReason.NONE)); // 1
+        assertTrue(state.isOwnFieldActive());
+        assertEquals(8, state.ownRateQuarters(), "1 is accepted in the new session although 41 was applied before");
+        // A login without a logout in between resets as well.
+        state.onReply(new FieldReply(state.nextSequence(), true, 32, 2, RejectionReason.NONE)); // 2
+        state.onLogin(ME, NETHER);
+        state.onReply(new FieldReply(state.nextSequence(), false, 0, 3, RejectionReason.NONE)); // 1
+        assertFalse(state.isOwnFieldActive());
+        assertFalse(state.isAwaitingReply());
+    }
+
+    @Test
     void effectiveRateWithNoFieldsIsNormal() {
         state.onLogin(ME, OVERWORLD);
         assertEquals(4, state.effectiveRateAt(0, 0, 0, e -> {
