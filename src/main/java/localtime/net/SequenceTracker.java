@@ -6,32 +6,20 @@ import java.util.Objects;
 import java.util.OptionalInt;
 
 /**
- * Per-sender staleness check for request sequence numbers. Pure: no Minecraft types. Not thread-safe; the server uses
- * it from the server thread only.
- *
- * <p><b>Start.</b> A client numbers its requests 1, 2, 3, ... from the start of each connection (the first request
- * carries 1). The server keeps no state for a sender until it accepts that sender's first request, and accepts that
- * first request whatever its number; it forgets the sender when the sender disconnects. So a reconnecting client,
- * which starts again at 1, is never rejected as stale.
- *
- * <p><b>Comparison and wrap-around.</b> Sequence numbers are 32-bit and compared with serial-number arithmetic
- * (as in RFC 1982): {@code candidate} is newer than {@code last} when {@code candidate - last}, computed with
- * {@code int} overflow, is positive, that is when {@code candidate} is 1 to 2<sup>31</sup>-1 steps ahead of
- * {@code last} going round the 32-bit circle. The client's counter simply overflows from
- * {@link Integer#MAX_VALUE} to {@link Integer#MIN_VALUE} and continues; that step counts as newer. A number equal to
- * the last accepted one, behind it, or exactly 2<sup>31</sup> ahead of it is stale. A client would need more than two
- * billion requests in one connection before the window could be exceeded.
- *
- * <p><b>What counts as accepted.</b> A request is accepted, and its number recorded, as soon as it passes this check,
- * whether or not the action it asks for then succeeds: a later-arriving older request must not override the outcome
- * of a newer one even if that newer one was rejected for another reason.
+ * Per-sender staleness check for request sequence numbers, with no Minecraft types; not thread-safe. A client numbers
+ * requests from 1 each connection; a sender's first request is accepted whatever its number. A request is recorded
+ * once it passes this check, even if its action is then rejected, so an older request arriving later cannot override
+ * a newer one.
  *
  * @param <K> sender key, for example the player's UUID
  */
 public final class SequenceTracker<K> {
     private final Map<K, Integer> lastAccepted = new HashMap<>();
 
-    /** True when {@code candidate} is newer than {@code last} under serial-number arithmetic (see class comment). */
+    /**
+     * Serial-number comparison (as in RFC 1982): newer when {@code candidate - last}, with {@code int} overflow, is
+     * positive, so the counter may wrap from {@link Integer#MAX_VALUE} to {@link Integer#MIN_VALUE}.
+     */
     public static boolean isNewer(int candidate, int last) {
         return candidate - last > 0;
     }

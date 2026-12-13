@@ -3,16 +3,14 @@ package localtime.net;
 import localtime.field.ActivationResult;
 
 /**
- * Why a field request was rejected, as reported to the requesting client in a {@link FieldReply}. {@link #NONE} means
- * the request was accepted (which includes an "on" request for a field already active at that rate, and an "off"
- * request when no field was on). A rejected request changed nothing.
- *
- * <p>The wire id of each constant is fixed and independent of declaration order.
+ * Why a field request was rejected, as reported in a {@link FieldReply}; {@link #NONE} means accepted, including a
+ * request for the state already in effect. A rejected request changed nothing. Wire ids are fixed, independent of
+ * declaration order.
  */
 public enum RejectionReason {
     /** Accepted. */
     NONE(0),
-    /** The requester may not activate fields (Local-Time.md, page 2, "Authority"). Never given for "off". */
+    /** The requester may not activate fields. Never given for "off". */
     NOT_AUTHORISED(1),
     /** The requested rate is not in the server's current list of usable rates. Never given for "off". */
     RATE_NOT_USABLE(2),
@@ -47,11 +45,7 @@ public enum RejectionReason {
         return id >= 0 && id < BY_ID.length ? BY_ID[id] : null;
     }
 
-    /**
-     * The reason reported for an activation outcome: {@link #NONE} for {@link ActivationResult#ACTIVATED},
-     * {@link ActivationResult#RATE_CHANGED} and {@link ActivationResult#UNCHANGED}, and the matching rejection
-     * otherwise.
-     */
+    /** The reason reported for an activation outcome: {@link #NONE} for every success, else the matching rejection. */
     public static RejectionReason of(ActivationResult result) {
         return switch (result) {
             case ACTIVATED, RATE_CHANGED, UNCHANGED -> NONE;

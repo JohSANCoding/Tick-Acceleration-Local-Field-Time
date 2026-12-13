@@ -6,20 +6,10 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Server to client: what the client needs of the server config to cycle presets and label the HUD. Pure value with
- * its wire encoding.
+ * Server to client: what the client needs of the server config to cycle presets and label the HUD, as a value with
+ * its wire encoding. The usable rates may be empty: then no field can be activated, but "off" still works. Wire:
+ * VarInt radius, VarInt count (bounded by the remaining bytes), then one VarInt per distinct rate.
  *
- * <p>{@code usableRates} is the server's list of usable preset rates (DECISIONS.md, D10), in order. It may be empty
- * (D11): then no field can be activated, but turning a field off still works.
- *
- * <p><b>Wire format</b> (in order):
- * <ol>
- *   <li>{@code radius}: VarInt, 1 to {@value Protocol#MAX_RADIUS};</li>
- *   <li>count: VarInt, 0 to {@value Protocol#MAX_RATE_QUARTERS} and at most the remaining bytes;</li>
- *   <li>per rate: VarInt, {@link Protocol#isFieldRate}; rates must be distinct.</li>
- * </ol>
- *
- * @param radius      the field radius in blocks
  * @param usableRates the usable preset rates in quarter-steps, in the server's order; immutable, possibly empty
  */
 public record ServerSettings(int radius, List<Integer> usableRates) {

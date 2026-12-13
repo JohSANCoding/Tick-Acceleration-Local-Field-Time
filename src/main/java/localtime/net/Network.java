@@ -10,17 +10,10 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import net.neoforged.neoforge.server.ServerLifecycleHooks;
 
 /**
- * Registers LocalTime's payloads (Local-Time.md, page 5) and forwards server config changes to {@link FieldSync}.
- * Loaded on both sides; it refers to no client class.
- *
- * <p>All payloads use protocol version {@value Protocol#VERSION} and are required: the mod is needed on both sides,
- * and NeoForge refuses a connection that lacks them or has another version. Handlers run on the receiving side's main
- * thread (NeoForge's default, {@code HandlerThread.MAIN}).
- *
- * <p>Server-to-client payloads are passed to the {@link ClientboundHandler} that client-only code installs with
- * {@link #setClientHandler}, together with the connection they arrived on ({@code IPayloadContext.connection()}), so
- * that the client side can drop a message queued before its session ended. On a dedicated server none is installed,
- * and none is needed: a server never receives client-bound payloads.
+ * Registers LocalTime's required payloads (version {@value Protocol#VERSION}, handled on the main thread) and forwards
+ * server config changes to {@link FieldSync}. Refers to no client class: client-bound payloads go, with the connection
+ * they arrived on, to the {@link ClientboundHandler} client code installs, so a message from an ended session can be
+ * dropped. A dedicated server installs none and needs none.
  */
 public final class Network {
     private static volatile ClientboundHandler clientHandler;
