@@ -7,10 +7,8 @@ import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Queue;
-import java.util.UUID;
 import java.util.function.BiConsumer;
 import localtime.LocalTime;
 import localtime.field.Field;
@@ -21,17 +19,16 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.level.ChunkPos;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.RedstoneTorchBlock;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.ticks.LevelChunkTicks;
 import net.minecraft.world.ticks.ScheduledTick;
 
 /**
- * Unit W4c: scheduled block and fluid ticks inside fields (rules S1 to S5, S7 to S9 of {@code w4c-rules.md}). Owned by
- * the level's {@link LevelStepper}, so it exists exactly while the level's field index is non-empty; its two phase
- * groups ({@code "scheduledBlocks"}, {@code "scheduledFluids"}) are the scheduler's first, before random ticks.
+ * Unit W4c: scheduled block and fluid ticks inside fields (rules S1 to S5, S7 to S9; the model is in ARCHITECTURE.md,
+ * section 2). Owned by the level's {@link LevelStepper}, so it exists exactly while the level's field index is non-empty;
+ * its two phase groups ({@code "scheduledBlocks"}, {@code "scheduledFluids"}) are the scheduler's first, before random
+ * ticks. Redstone torch burnout (rule S11) is in {@link TorchBurnout}.
  *
  * <p><b>The invariant.</b> Entries never leave vanilla's queues and carry only an ordinary absolute trigger. For an
  * entry at a position inside a field, {@code trigger - k} is its remaining delay in that field's local steps, where
@@ -142,8 +139,8 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
     private final List<ScheduledTick<?>> hits = new ArrayList<>();
     private final IntArrayList hitSteps = new IntArrayList();
     private final List<ScheduledTick<?>> leftovers = new ArrayList<>();
-    /** S11: each field owner's redstone-torch toggles, in that field's local steps. Never saved. */
-    private final HashMap<UUID, List<RedstoneTorchBlock.Toggle>> torchToggles = new HashMap<>();
+    /** S11: redstone torch burnout on the fields' local time. */
+    private final TorchBurnout torches = new TorchBurnout();
 
     @SuppressWarnings("unchecked")
     ScheduledTickStepper(ServerLevel level, RoundScheduler scheduler) {
@@ -202,10 +199,7 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         maxSteps = 0;
         zeroChunks.clear();
         fastChunks.clear();
-        if (!torchToggles.isEmpty()) {
-            // S11: a field's local time restarts when its clock is dropped, so its torch list goes with it.
-            torchToggles.keySet().removeIf(owner -> !clocks.fieldClocks().has(owner));
-        }
+        torches.begin(clocks); // S11
         running = level.tickRateManager().runsNormally();
         if (!running) {
             return; // S7
@@ -243,6 +237,26 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
                 }
             }
         }
+    }
+
+    /** This tick's field index. */
+    FieldIndex index() {
+        return index;
+    }
+
+    /** The level's round scheduler. */
+    RoundScheduler scheduler() {
+        return scheduler;
+    }
+
+    /** This tick's block-entity stepper, which holds the field clocks. */
+    BlockEntityStepper clocks() {
+        return clocks;
+    }
+
+    /** S11: the level's redstone torch burnout lists. */
+    TorchBurnout torches() {
+        return torches;
     }
 
     /** Whether this tick's extra-round drivers were added (S3). */
@@ -456,33 +470,5 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         }
         return new ScheduledTick<>(tick.type(), tick.pos(), tick.triggerTick() + shift, tick.priority(),
                 tick.subTickOrder());
-    }
-
-    // ---------------------------------------------------------------------------------------------------------------
-    // S11: redstone torch burnout on local time
-
-    /**
-     * S11: the "toggled too often" list for a redstone torch at {@code pos}: one list per field owner, kept apart from
-     * vanilla's level-wide list, with toggle times in that field's local steps; {@code null} (vanilla's list) outside
-     * every field or without a stepper.
-     */
-    public static List<RedstoneTorchBlock.Toggle> torchToggles(Level level, BlockPos pos) {
-        ScheduledTickStepper s = level instanceof ServerLevel sl ? forLevel(sl) : null;
-        Field f = s == null ? null : s.index.resolveBlock(pos.getX(), pos.getY(), pos.getZ());
-        return f == null ? null : s.torchToggles.computeIfAbsent(f.owner(), o -> new ArrayList<>());
-    }
-
-    /**
-     * S11: the time a redstone torch at {@code pos} reads: inside a field, the field's local step being taken (steps
-     * before this tick plus the current round); otherwise {@code vanilla}.
-     */
-    public static long torchTime(Level level, BlockPos pos, long vanilla) {
-        ScheduledTickStepper s = level instanceof ServerLevel sl ? forLevel(sl) : null;
-        Field f = s == null ? null : s.index.resolveBlock(pos.getX(), pos.getY(), pos.getZ());
-        if (f == null) {
-            return vanilla;
-        }
-        int round = s.scheduler.isRunning() ? s.scheduler.currentRound() : 1;
-        return s.clocks.fieldClocks().elapsedBefore(f.owner()) + round;
     }
 }
