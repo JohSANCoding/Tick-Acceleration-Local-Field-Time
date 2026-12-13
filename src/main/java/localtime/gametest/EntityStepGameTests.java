@@ -1684,6 +1684,340 @@ public final class EntityStepGameTests {
     }
 
     /**
+     * Review 0018, point 1, phase 1. While the game is frozen a covered solo pig P (1/4x, verified phase 1) is forced
+     * onto a vehicle V that carries a player, in V's own {@code EntityTickEvent.Post}, before vanilla walks V's
+     * passengers. V is exempt from the freeze and vanilla's {@code tickPassenger} has no freeze check, so vanilla gives
+     * P exactly one step (as V's passenger) and none in its own frozen visit. P's phase must still be 1 at the end of
+     * that tick, and after it is dismounted and the game unfrozen it must step exactly when phase 1 says (third tick).
+     */
+    @GameTest(template = "empty", batch = "localtime_step_frozen_pickup_1", timeoutTicks = TIMEOUT)
+    public static void frozenRootPickedUpByAPlayersVehicleKeepsPhaseOne(GameTestHelper helper) {
+        frozenPickup(helper, 1, false, new int[] {0, 0, 1, 0});
+    }
+
+    /** As {@link #frozenRootPickedUpByAPlayersVehicleKeepsPhaseOne}, at phase 3: P steps in the first tick after. */
+    @GameTest(template = "empty", batch = "localtime_step_frozen_pickup_3", timeoutTicks = TIMEOUT)
+    public static void frozenRootPickedUpByAPlayersVehicleKeepsPhaseThree(GameTestHelper helper) {
+        frozenPickup(helper, 3, false, new int[] {1, 0, 0, 0});
+    }
+
+    /**
+     * Review 0018, point 1, freeze switched on in the middle of a tick: after the snapshot (which made P's plan) and
+     * before P's dispatch. An ordinary pig A, visited first, freezes the game in its own {@code EntityTickEvent.Post}
+     * through the server's tick-rate manager ({@code setFrozen(true)} followed by the manager's own {@code tick()},
+     * which is what makes {@code runsNormally()} false; vanilla calls it once at the start of each server tick, so a
+     * real {@code /tick freeze} takes effect only at the next snapshot). V, carrying a player, then picks P up as in
+     * the frozen case. P takes vanilla's one step, its phase (1) does not change, and it keeps no credit.
+     */
+    @GameTest(template = "empty", batch = "localtime_step_midtick_freeze", timeoutTicks = TIMEOUT)
+    public static void freezeAfterTheSnapshotCommitsNoClock(GameTestHelper helper) {
+        frozenPickup(helper, 1, true, new int[] {0, 0, 1, 0});
+    }
+
+    /**
+     * The body of the three tests above. Order (A,) V, P; V carries a player; P is a covered solo pig at 1/4x. At the
+     * end of a tick that leaves P at {@code phase}, the game is frozen for the next tick (or, with {@code midTick}, A
+     * freezes it during the next tick, after the snapshot). In that tick V's {@code Post} handler mounts P on V; at
+     * its end P's steps and phase are sampled, P is dismounted back to its spot and the game is unfrozen. Then P's
+     * steps in the next four ticks must be {@code next}.
+     */
+    private static void frozenPickup(GameTestHelper helper, int phase, boolean midTick, int[] next) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        ServerPlayer rider = fx.player(false);
+        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        Entity[] e = new Entity[3]; // vanilla's order: A, V, P
+        Vec3[] spot = new Vec3[1];
+        int[] frozen = {-1, -1, -1}; // P's steps, P's phase at the end of the frozen tick; runsNormally then (0/1)
+        boolean[] ok = new boolean[3]; // A froze the game (mid-tick only), P mounted V, P dismounted after
+        int[][] order = new int[1][];
+        TickProbe.DispatchLog[] log = new TickProbe.DispatchLog[1];
+        Samples[] s = new Samples[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 c = centre(fx);
+                    e[0] = pig(fx, c.add(ServerConfig.radius() + 4, 3, 0)); // A, outside the field
+                    e[1] = pig(fx, c.add(-2, 3, 0)); // V
+                    spot[0] = c.add(2, 3, 0);
+                    e[2] = pig(fx, spot[0]); // P
+                    helper.assertTrue(rider.startRiding(e[1], true), "the player should ride V");
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(e))
+                .thenExecute(fx.step(() -> TickProbe.everyLevelTick(fx.level(), true, () -> {
+                    Entity v = e[1];
+                    Entity p = e[2];
+                    if (LevelStepper.phaseOf(fx.level(), p) != phase || rider.getVehicle() != v) {
+                        return false;
+                    }
+                    order[0] = tickListOrder(fx, e);
+                    int base = p.tickCount;
+                    if (midTick) {
+                        TickProbe.everyEntityTick(e[0], true, () -> {
+                            fx.freeze();
+                            fx.server.tickRateManager().tick();
+                            ok[0] = !fx.level().tickRateManager().runsNormally();
+                            return true;
+                        });
+                    } else {
+                        fx.freeze(); // from the next tick on
+                        ok[0] = true;
+                    }
+                    TickProbe.everyEntityTick(v, true, () -> {
+                        ok[1] = p.startRiding(v, true) && p.getVehicle() == v;
+                        return true;
+                    });
+                    log[0] = TickProbe.dispatches(p);
+                    TickProbe.everyLevelTick(fx.level(), true, () -> {
+                        frozen[0] = p.tickCount - base;
+                        frozen[1] = LevelStepper.phaseOf(fx.level(), p);
+                        frozen[2] = fx.level().tickRateManager().runsNormally() ? 1 : 0;
+                        log[0].stop();
+                        p.stopRiding();
+                        p.moveTo(spot[0].x, spot[0].y, spot[0].z);
+                        ok[2] = !p.isPassenger();
+                        fx.unfreezeNow();
+                        s[0] = Samples.startNow(fx, next.length, null, p);
+                        return true;
+                    });
+                    return true;
+                })))
+                .thenWaitUntil(() -> Samples.assertDone(helper, s[0]))
+                .thenExecute(fx.step(() -> {
+                    Throwable err = TickProbe.takeError();
+                    helper.assertTrue(err == null, "probe task failed: " + err);
+                    int[] o = order[0];
+                    helper.assertTrue(o[0] < o[1], "tick-list order A before V: " + orderString(o));
+                    helper.assertTrue(ok[0], "the game was frozen");
+                    helper.assertValueEqual(frozen[2], 0, "runsNormally() at the end of the frozen tick (0 = false)");
+                    helper.assertTrue(ok[1], "P was mounted on V in V's Post handler");
+                    helper.assertTrue(ok[2], "P was dismounted after the frozen tick");
+                    helper.assertValueEqual(frozen[1], phase, "P's phase right after V's passenger walk (tick end)");
+                    helper.assertValueEqual(frozen[0], 1, "P's steps in the frozen tick (vanilla: one, as V's rider)");
+                    helper.assertValueEqual(log[0].rounds(e[2]), List.of(1), "P's dispatches in the frozen tick");
+                    for (int i = 0; i < next.length; i++) {
+                        helper.assertValueEqual(s[0].delta(i, 0), next[i],
+                                "P's steps in tick " + (i + 1) + " after unfreezing (phase " + phase + ")");
+                    }
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * Review 0018, point 2. 4x, P riding V at the snapshot, both pigs. P's own {@code EntityTickEvent.Post} of its
+     * first step (round one, as V's passenger) detaches it; in P's next {@code MobDespawnEvent} (its round-2 slot) a
+     * player is seated on P. P's group then carries a player, so P takes no step in round 2 or later: the observer sees
+     * P only in round one while the player stays aboard (until the end of the tick). V keeps its four steps.
+     */
+    @GameTest(template = "empty", batch = "localtime_step_despawn_board", timeoutTicks = TIMEOUT)
+    public static void playerBoardingInTheRoundTwoDespawnCheckGetsNoExtraStep(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        ServerPlayer rider = fx.player(false);
+        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        Entity[] e = new Entity[2]; // V, P
+        Vec3[] spot = new Vec3[1];
+        boolean[] detached = new boolean[1];
+        boolean[] boarded = new boolean[2]; // boarded in a despawn check; still aboard at the end of the tick
+        int[] atBoarding = {-1};
+        TickProbe.DispatchLog[] log = new TickProbe.DispatchLog[1];
+        Samples[] s = new Samples[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 c = centre(fx);
+                    e[0] = pig(fx, c.add(-2, 3, 0)); // V
+                    e[1] = pig(fx, c.add(-2, 5, 0)); // P
+                    spot[0] = c.add(2, 3, 0);
+                    helper.assertTrue(e[1].startRiding(e[0], true), "P should mount V");
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(e))
+                .thenExecute(fx.step(() -> {
+                    Entity p = e[1];
+                    s[0] = Samples.startNow(fx, 1, i -> {
+                        if (i == 1) {
+                            log[0].stop();
+                            boarded[1] = rider.getVehicle() == p;
+                            rider.stopRiding();
+                            return;
+                        }
+                        log[0] = TickProbe.dispatches(e);
+                        int base = p.tickCount;
+                        TickProbe.everyEntityTick(p, true, () -> {
+                            p.stopRiding();
+                            p.moveTo(spot[0].x, spot[0].y, spot[0].z);
+                            detached[0] = !p.isPassenger();
+                            return true;
+                        });
+                        TickProbe.everyDespawnCheck(p, () -> {
+                            if (!detached[0]) {
+                                return false; // a round-one despawn check while still riding V
+                            }
+                            atBoarding[0] = p.tickCount - base;
+                            boarded[0] = rider.startRiding(p, true);
+                            return true;
+                        });
+                    }, e);
+                }))
+                .thenWaitUntil(() -> Samples.assertDone(helper, s[0]))
+                .thenExecute(fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    helper.assertTrue(detached[0], "P was detached after its first step");
+                    helper.assertTrue(boarded[0], "the player boarded P in P's despawn check");
+                    helper.assertTrue(boarded[1], "the player stayed aboard P until the end of the tick");
+                    helper.assertValueEqual(atBoarding[0], 1, "P's steps when the player boarded (round 2)");
+                    helper.assertValueEqual(log[0].rounds(e[1]), List.of(1), "P's dispatches in that tick");
+                    helper.assertValueEqual(s[0].delta(0, 1), 1, "P's steps in that tick");
+                    helper.assertValueEqual(log[0].rounds(e[0]), List.of(1, 2, 3, 4), "V's dispatches in that tick");
+                    helper.assertValueEqual(s[0].delta(0, 0), 4, "V's steps in that tick");
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * The round-one cap of a detached member that a player boards, allowance 0. 1/4x, V at phase 1 (allowance 0)
+     * carrying P at the snapshot; order A, V, P; A is an ordinary pig outside the field. A member with allowance 0 never
+     * runs a despawn check (round one gives it only the discard rule), so the player is seated on P from A's own
+     * {@code EntityTickEvent.Post}, right after A's tick detaches P (P stays in the field), before P's visit. P keeps its
+     * snapshot cap: 0 steps and no dispatch, with the player aboard. V commits its zero as usual (phase 1 to 2).
+     */
+    @GameTest(template = "empty", batch = "localtime_step_detached_player_zero", timeoutTicks = TIMEOUT)
+    public static void detachedMemberWithAllowanceZeroStaysAtZeroWhenAPlayerBoards(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        ServerPlayer rider = fx.player(false);
+        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        Entity[] e = new Entity[3]; // vanilla's order: A, V, P
+        Vec3[] c = new Vec3[1];
+        boolean[] done = new boolean[2];
+        int[] after = {-1};
+        int[][] order = new int[1][];
+        TickProbe.DispatchLog[] log = new TickProbe.DispatchLog[1];
+        Samples[] s = new Samples[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    c[0] = centre(fx);
+                    e[0] = pig(fx, c[0].add(ServerConfig.radius() + 4, 3, 0)); // A
+                    e[1] = pig(fx, c[0].add(2, 3, 0)); // V
+                    e[2] = pig(fx, c[0].add(2, 5, 0)); // P
+                    helper.assertTrue(e[2].startRiding(e[1], true), "P should mount V");
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(e))
+                .thenExecute(fx.step(() -> TickProbe.everyLevelTick(fx.level(), true, () -> {
+                    if (LevelStepper.phaseOf(fx.level(), e[1]) != 1) {
+                        return false;
+                    }
+                    order[0] = tickListOrder(fx, e);
+                    TickProbe.everyEntityTick(e[0], true, () -> {
+                        Vec3 to = c[0].add(-2, 3, 0);
+                        e[2].stopRiding();
+                        e[2].moveTo(to.x, to.y, to.z);
+                        done[0] = !e[2].isPassenger()
+                                && fx.index().resolve(e[2].getX(), e[2].getY(), e[2].getZ()) != null;
+                        done[1] = rider.startRiding(e[2], true);
+                        return true;
+                    });
+                    log[0] = TickProbe.dispatches(e);
+                    s[0] = Samples.startNow(fx, 1, i -> {
+                        if (i == 1) {
+                            log[0].stop();
+                            after[0] = LevelStepper.phaseOf(fx.level(), e[1]);
+                            done[1] &= rider.getVehicle() == e[2];
+                            rider.stopRiding();
+                        }
+                    }, e);
+                    return true;
+                })))
+                .thenWaitUntil(() -> Samples.assertDone(helper, s[0]))
+                .thenExecute(fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    int[] o = order[0];
+                    helper.assertTrue(o[0] < o[1] && o[1] < o[2], "tick-list order A, V, P: " + orderString(o));
+                    helper.assertTrue(done[0], "P left V and stays inside the field");
+                    helper.assertTrue(done[1], "the player boarded P and stayed aboard for the tick");
+                    helper.assertValueEqual(s[0].delta(0, 2), 0, "P (allowance 0, a player aboard)");
+                    helper.assertValueEqual(log[0].rounds(e[2]), List.of(), "P's dispatches");
+                    helper.assertValueEqual(s[0].recorder.despawnChecks(e[2]), 0, "P's despawn checks");
+                    helper.assertValueEqual(s[0].delta(0, 1), 0, "V (allowance 0)");
+                    helper.assertValueEqual(after[0], 2, "V's phase after that tick (its zero committed)");
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * The round-one cap of a detached member that a player boards, allowance 4. 4x, P riding V at the snapshot; order
+     * A, V, P; A is an ordinary pig outside the field. A's {@code EntityTickEvent.Post} detaches P (it stays in the
+     * field); P's round-one {@code MobDespawnEvent} seats a player on P. P takes exactly one step (round one), none in
+     * rounds 2 and up while the player is aboard; V keeps its four.
+     */
+    @GameTest(template = "empty", batch = "localtime_step_detached_player_four", timeoutTicks = TIMEOUT)
+    public static void detachedMemberWithAllowanceFourTakesOneStepWhenAPlayerBoards(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        ServerPlayer rider = fx.player(false);
+        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        Entity[] e = new Entity[3]; // vanilla's order: A, V, P
+        Vec3[] c = new Vec3[1];
+        boolean[] done = new boolean[3];
+        int[][] order = new int[1][];
+        TickProbe.DispatchLog[] log = new TickProbe.DispatchLog[1];
+        Samples[] s = new Samples[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    c[0] = centre(fx);
+                    e[0] = pig(fx, c[0].add(ServerConfig.radius() + 4, 3, 0)); // A
+                    e[1] = pig(fx, c[0].add(2, 3, 0)); // V
+                    e[2] = pig(fx, c[0].add(2, 5, 0)); // P
+                    helper.assertTrue(e[2].startRiding(e[1], true), "P should mount V");
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(e))
+                .thenExecute(fx.step(() -> {
+                    order[0] = tickListOrder(fx, e);
+                    s[0] = Samples.startNow(fx, 1, i -> {
+                        if (i == 1) {
+                            log[0].stop();
+                            done[2] = rider.getVehicle() == e[2];
+                            rider.stopRiding();
+                            return;
+                        }
+                        log[0] = TickProbe.dispatches(e);
+                        TickProbe.everyEntityTick(e[0], true, () -> {
+                            Vec3 to = c[0].add(-2, 3, 0);
+                            e[2].stopRiding();
+                            e[2].moveTo(to.x, to.y, to.z);
+                            done[0] = !e[2].isPassenger()
+                                    && fx.index().resolve(e[2].getX(), e[2].getY(), e[2].getZ()) != null;
+                            return true;
+                        });
+                        TickProbe.everyDespawnCheck(e[2], () -> {
+                            done[1] = e[2].tickCount == s[0].counts[0][2] && rider.startRiding(e[2], true);
+                            return true;
+                        });
+                    }, e);
+                }))
+                .thenWaitUntil(() -> Samples.assertDone(helper, s[0]))
+                .thenExecute(fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    int[] o = order[0];
+                    helper.assertTrue(o[0] < o[1] && o[1] < o[2], "tick-list order A, V, P: " + orderString(o));
+                    helper.assertTrue(done[0], "P left V and stays inside the field");
+                    helper.assertTrue(done[1], "the player boarded P in P's round-one despawn check, before its step");
+                    helper.assertTrue(done[2], "the player stayed aboard P for the tick");
+                    helper.assertValueEqual(s[0].delta(0, 2), 1, "P (allowance 4, a player aboard): one step");
+                    helper.assertValueEqual(log[0].rounds(e[2]), List.of(1), "P's dispatches");
+                    helper.assertValueEqual(s[0].delta(0, 1), 4, "V's steps");
+                    helper.assertValueEqual(log[0].rounds(e[1]), List.of(1, 2, 3, 4), "V's dispatches");
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
      * Seeded stress test of invariants I1 and I2. Six pigs across a 4x field, a 1/4x field and the space outside both
      * mount, dismount, pick each other up and teleport, from their own {@code EntityTickEvent.Post} handlers and from
      * their own {@code MobDespawnEvent} handlers (inside vanilla's per-entity body, before its vehicle check), for 40

@@ -41,6 +41,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * null check.</li>
  * </ol>
  * These two are the only places where a step of an entity is allowed, refused or recorded.
+ *
+ * <p>Scope of the two guards: they apply to any caller of {@code tickNonPassenger} or {@code tickPassenger} (vanilla or
+ * another mod) while this tick's plans exist, that is from {@code LevelStepper.beginTick} until the end of
+ * {@code LevelStepper.runExtraRounds} (or until the next {@code beginTick} if the level did not tick entities).
+ * Afterwards no entity has a plan and every call is vanilla's. While the game is not running normally at the snapshot
+ * ({@code /tick freeze}) no plan is made, so every call that tick is vanilla's.
  */
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelMixin implements StepLevel {
