@@ -6,7 +6,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import localtime.LocalTime;
+import localtime.gametest.support.FirstError;
+import localtime.gametest.support.Reflect;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerPlayerGameMode;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
@@ -25,7 +28,7 @@ final class PlayerProbe {
     private static boolean registered;
     private static final Map<ServerPlayer, int[]> COUNTS = new IdentityHashMap<>();
     private static final List<Trace> TRACES = new ArrayList<>();
-    private static Throwable error;
+    private static final FirstError ERROR = new FirstError();
 
     private PlayerProbe() {
     }
@@ -71,6 +74,11 @@ final class PlayerProbe {
         return c == null ? 0 : c[0];
     }
 
+    /** The mining clock ({@code ServerPlayerGameMode.gameTicks}): one per run of its {@code tick()}. */
+    static int gameTicks(ServerPlayer p) {
+        return Reflect.getInt(p.gameMode, ServerPlayerGameMode.class, "gameTicks");
+    }
+
     static void unwatch(ServerPlayer player) {
         COUNTS.remove(player);
         TRACES.removeIf(t -> t.player == player);
@@ -85,9 +93,7 @@ final class PlayerProbe {
     }
 
     static Throwable takeError() {
-        Throwable e = error;
-        error = null;
-        return e;
+        return ERROR.take();
     }
 
     private static void register() {
@@ -139,9 +145,7 @@ final class PlayerProbe {
 
     private static void fail(Trace t, Throwable e) {
         LocalTime.LOGGER.error("LocalTime GameTest player probe failed", e);
-        if (error == null) {
-            error = e;
-        }
+        ERROR.record(e);
         t.stop();
     }
 }

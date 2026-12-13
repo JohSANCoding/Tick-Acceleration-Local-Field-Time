@@ -1,7 +1,5 @@
 package localtime.gametest;
 
-import com.mojang.authlib.GameProfile;
-import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -12,8 +10,7 @@ import java.util.function.Predicate;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
 import localtime.field.ActivationResult;
-import localtime.field.Field;
-import localtime.field.FieldIndex;
+import localtime.gametest.support.Reflect;
 import localtime.step.BlockEntityStepper;
 import localtime.step.OwnClock;
 import localtime.step.BlockOwnTime;
@@ -22,14 +19,9 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.gametest.framework.GameTestInfo;
-import net.minecraft.gametest.framework.GameTestListener;
-import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.network.Connection;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -127,13 +119,13 @@ public final class TrialVaultGameTests {
     // 1. Own time counts calls
 
     /** In a 4x field own time advances by 80 over 20 ticks; outside by 20. After the field ends the offset stays. */
-    @GameTest(template = "empty", batch = "localtime_w4e_own_fast", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_own_time_fast", timeoutTicks = TIMEOUT)
     public static void ownTimeCountsCallsAtFourTimes(GameTestHelper helper) {
         ownTimeCountsCalls(helper, FAST, 20, 80);
     }
 
     /** In a 1/4x field own time advances by 10 over 40 ticks; outside by 40. After the field ends the offset stays. */
-    @GameTest(template = "empty", batch = "localtime_w4e_own_quarter", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_own_time_quarter", timeoutTicks = TIMEOUT)
     public static void ownTimeCountsCallsAtQuarterSpeed(GameTestHelper helper) {
         ownTimeCountsCalls(helper, QUARTER, 40, 10);
     }
@@ -160,7 +152,7 @@ public final class TrialVaultGameTests {
                     s.assertInside(p[0], p[1]);
                     s.assertOutside(p[2], p[3]);
                 }))
-                .thenWaitUntil(() -> s.assertTicking(p))
+                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
                 .thenExecute(s.fx.step(() -> {
                     be[0] = s.place(p[0], Blocks.TRIAL_SPAWNER.defaultBlockState());
                     be[1] = s.place(p[1], Blocks.VAULT.defaultBlockState());
@@ -209,7 +201,7 @@ public final class TrialVaultGameTests {
                     helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
                     String[] name = {"trial spawner in the field", "vault in the field", "trial spawner outside",
                             "vault outside"};
-                    LocalTime.LOGGER.info("W4e own time (rate {}, {} ticks): advance {} {} {} {}, calls {} {} {} {},"
+                    LocalTime.LOGGER.info("TRIAL-VAULT own time (rate {}, {} ticks): advance {} {} {} {}, calls {} {} {} {},"
                             + " offsets after the field {} {}", rate, ticks, own[ticks][0] - own[0][0],
                             own[ticks][1] - own[0][1], own[ticks][2] - own[0][2], own[ticks][3] - own[0][3],
                             calls[ticks][0] - calls[0][0], calls[ticks][1] - calls[0][1], calls[ticks][2] - calls[0][2],
@@ -260,13 +252,13 @@ public final class TrialVaultGameTests {
     // 2 to 4. Timelines, call by call, against a control outside the field
 
     /** Trial spawner and vault timelines in a 4x field equal their controls' call by call (test 2 and 3). */
-    @GameTest(template = "empty", batch = "localtime_w4e_timeline_fast", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_timeline_fast", timeoutTicks = TIMEOUT)
     public static void timelinesAtFourTimesMatchControl(GameTestHelper helper) {
         timeline(helper, FAST, false);
     }
 
     /** The same in a 1/4x field. */
-    @GameTest(template = "empty", batch = "localtime_w4e_timeline_quarter", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_timeline_quarter", timeoutTicks = TIMEOUT)
     public static void timelinesAtQuarterSpeedMatchControl(GameTestHelper helper) {
         timeline(helper, QUARTER, false);
     }
@@ -275,13 +267,13 @@ public final class TrialVaultGameTests {
      * Test 4: the 4x field is switched off while the trial spawner waits for its second spawn and the vault waits for
      * its second ejection; the remaining calls are unchanged and they finish at one call per tick.
      */
-    @GameTest(template = "empty", batch = "localtime_w4e_off_fast", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_off_fast", timeoutTicks = TIMEOUT)
     public static void fieldSwitchedOffMidwayAtFourTimes(GameTestHelper helper) {
         timeline(helper, FAST, true);
     }
 
     /** The same from a 1/4x field. */
-    @GameTest(template = "empty", batch = "localtime_w4e_off_quarter", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_off_quarter", timeoutTicks = TIMEOUT)
     public static void fieldSwitchedOffMidwayAtQuarterSpeed(GameTestHelper helper) {
         timeline(helper, QUARTER, true);
     }
@@ -320,8 +312,8 @@ public final class TrialVaultGameTests {
                     }
                 }))
                 .thenWaitUntil(() -> {
-                    s.assertTicking(p);
-                    s.assertTicking(feet);
+                    s.fx.assertBlockTicking(p);
+                    s.fx.assertBlockTicking(feet);
                 })
                 .thenExecute(s.fx.step(() -> {
                     ServerLevel level = s.level();
@@ -420,7 +412,7 @@ public final class TrialVaultGameTests {
                             EJECTION_2, VAULT_DONE);
                     List<Integer> vaultSubject = vaultEvents(helper, trace[2], inserted[2], name[2]);
                     List<Integer> vaultControl = vaultEvents(helper, trace[3], inserted[3], name[3]);
-                    LocalTime.LOGGER.info("W4e timeline (rate {}, switch off {}): trial in {}, control {}; vault in {},"
+                    LocalTime.LOGGER.info("TRIAL-VAULT timeline (rate {}, switch off {}): trial in {}, control {}; vault in {},"
                             + " control {}; switched at {}; subject offsets {} and {}", rate, switchOff, trialSubject,
                             trialControl, vaultSubject, vaultControl, java.util.Arrays.toString(switchedAt),
                             BlockOwnTime.offsetOf(be[0]), BlockOwnTime.offsetOf(be[2]));
@@ -502,7 +494,7 @@ public final class TrialVaultGameTests {
      * and the live one after its offset was cleared) has the same offset and deadlines, so the same remaining delay in
      * own time. Controls with offset 0 write no key.
      */
-    @GameTest(template = "empty", batch = "localtime_w4e_save", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_save", timeoutTicks = TIMEOUT)
     public static void offsetIsSavedAndLoaded(GameTestHelper helper) {
         Setup s = new Setup(helper, FAST);
         BlockPos[] p = new BlockPos[4]; // trial spawner in, vault in, trial spawner out, vault out
@@ -521,8 +513,8 @@ public final class TrialVaultGameTests {
                     s.assertOutside(p[2], p[3]);
                 }))
                 .thenWaitUntil(() -> {
-                    s.assertTicking(p);
-                    s.assertTicking(p[0].south(2), p[1].south(2));
+                    s.fx.assertBlockTicking(p);
+                    s.fx.assertBlockTicking(p[0].south(2), p[1].south(2));
                 })
                 .thenExecute(s.fx.step(() -> {
                     ServerLevel level = s.level();
@@ -566,7 +558,7 @@ public final class TrialVaultGameTests {
             long offset = BlockOwnTime.offsetOf(b);
             check(wrong, offset > 0, i + ": offset in a 4x field " + offset);
             long[] deadlines = deadlines(b);
-            LocalTime.LOGGER.info("W4e save: {} offset {}, deadlines minus own time {}", b.getClass().getSimpleName(),
+            LocalTime.LOGGER.info("TRIAL-VAULT save: {} offset {}, deadlines minus own time {}", b.getClass().getSimpleName(),
                     offset, java.util.Arrays.toString(java.util.Arrays.stream(deadlines)
                             .map(d -> d - BlockOwnTime.ownTime(b)).toArray()));
             CompoundTag tag = b.saveWithFullMetadata(registries);
@@ -604,11 +596,11 @@ public final class TrialVaultGameTests {
     private static long[] deadlines(BlockEntity b) {
         if (b instanceof TrialSpawnerBlockEntity t) {
             TrialSpawnerData data = t.getTrialSpawner().getData();
-            return new long[] {getLong(data, TrialSpawnerData.class, "nextMobSpawnsAt"),
-                    getLong(data, TrialSpawnerData.class, "cooldownEndsAt")};
+            return new long[] {Reflect.getLong(data, TrialSpawnerData.class, "nextMobSpawnsAt"),
+                    Reflect.getLong(data, TrialSpawnerData.class, "cooldownEndsAt")};
         }
         VaultServerData data = serverData((VaultBlockEntity) b);
-        return new long[] {getLong(data, VaultServerData.class, "stateUpdatingResumesAt")};
+        return new long[] {Reflect.getLong(data, VaultServerData.class, "stateUpdatingResumesAt")};
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -667,11 +659,11 @@ public final class TrialVaultGameTests {
         check(wrong, player.getMainHandItem().getCount() == 1, pos + ": keys left " + player.getMainHandItem());
         check(wrong, vaultState(level, pos) == VaultState.UNLOCKING, pos + ": state " + vaultState(level, pos));
         check(wrong, itemsToEject(vault) == 2, pos + ": items to eject " + itemsToEject(vault));
-        check(wrong, getLong(data, VaultServerData.class, "stateUpdatingResumesAt") - own == UNLOCKED,
-                pos + ": unlocking ends " + (getLong(data, VaultServerData.class, "stateUpdatingResumesAt") - own)
+        check(wrong, Reflect.getLong(data, VaultServerData.class, "stateUpdatingResumesAt") - own == UNLOCKED,
+                pos + ": unlocking ends " + (Reflect.getLong(data, VaultServerData.class, "stateUpdatingResumesAt") - own)
                         + " after own time");
         @SuppressWarnings("unchecked")
-        Set<UUID> rewarded = (Set<UUID>) get(data, VaultServerData.class, "rewardedPlayers");
+        Set<UUID> rewarded = (Set<UUID>) Reflect.get(data, VaultServerData.class, "rewardedPlayers");
         check(wrong, rewarded.contains(player.getUUID()), pos + ": player not rewarded");
         // A second use with the remaining key changes nothing.
         level.getBlockState(pos).useItemOn(player.getMainHandItem(), level, player, InteractionHand.MAIN_HAND, hit);
@@ -681,7 +673,8 @@ public final class TrialVaultGameTests {
 
     @SuppressWarnings("unchecked")
     private static void removeMobs(TrialSpawnerBlockEntity spawner, ServerLevel level) {
-        Set<UUID> mobs = (Set<UUID>) get(spawner.getTrialSpawner().getData(), TrialSpawnerData.class, "currentMobs");
+        Set<UUID> mobs =
+                (Set<UUID>) Reflect.get(spawner.getTrialSpawner().getData(), TrialSpawnerData.class, "currentMobs");
         for (UUID id : mobs) {
             Entity e = level.getEntity(id);
             if (e != null) {
@@ -695,11 +688,11 @@ public final class TrialVaultGameTests {
         TrialSpawnerBlockEntity t = (TrialSpawnerBlockEntity) b;
         TrialSpawnerData data = t.getTrialSpawner().getData();
         long own = BlockOwnTime.ownTime(b);
-        Set<?> detected = (Set<?>) get(data, TrialSpawnerData.class, "detectedPlayers");
+        Set<?> detected = (Set<?>) Reflect.get(data, TrialSpawnerData.class, "detectedPlayers");
         return new Sample(t.getBlockState().getValue(BlockStateProperties.TRIAL_SPAWNER_STATE),
-                (int) get(data, TrialSpawnerData.class, "totalMobsSpawned"), detected.size(),
-                getLong(data, TrialSpawnerData.class, "nextMobSpawnsAt") - own,
-                getLong(data, TrialSpawnerData.class, "cooldownEndsAt") - own, own);
+                (int) Reflect.get(data, TrialSpawnerData.class, "totalMobsSpawned"), detected.size(),
+                Reflect.getLong(data, TrialSpawnerData.class, "nextMobSpawnsAt") - own,
+                Reflect.getLong(data, TrialSpawnerData.class, "cooldownEndsAt") - own, own);
     }
 
     /** The vault just before a call: state, items left to eject, state updating resumes in. */
@@ -707,7 +700,7 @@ public final class TrialVaultGameTests {
         VaultBlockEntity v = (VaultBlockEntity) b;
         long own = BlockOwnTime.ownTime(b);
         return new Sample(v.getBlockState().getValue(VaultBlock.STATE), itemsToEject(v), 0,
-                getLong(serverData(v), VaultServerData.class, "stateUpdatingResumesAt") - own, 0L, own);
+                Reflect.getLong(serverData(v), VaultServerData.class, "stateUpdatingResumesAt") - own, 0L, own);
     }
 
     private static VaultState vaultState(ServerLevel level, BlockPos pos) {
@@ -719,28 +712,15 @@ public final class TrialVaultGameTests {
         VaultServerData data = vault.getServerData();
         if (data == null) {
             // A block entity loaded outside a level has no server data getter; read the field.
-            data = (VaultServerData) get(vault, VaultBlockEntity.class, "serverData");
+            data = (VaultServerData) Reflect.get(vault, VaultBlockEntity.class, "serverData");
         }
         return data;
     }
 
     private static int itemsToEject(VaultBlockEntity vault) {
-        return ((List<?>) get(serverData(vault), VaultServerData.class, "itemsToEject")).size();
+        return ((List<?>) Reflect.get(serverData(vault), VaultServerData.class, "itemsToEject")).size();
     }
 
-    private static Object get(Object target, Class<?> owner, String name) {
-        try {
-            java.lang.reflect.Field f = owner.getDeclaredField(name);
-            f.setAccessible(true);
-            return f.get(target);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("cannot read " + owner.getSimpleName() + "." + name, e);
-        }
-    }
-
-    private static long getLong(Object target, Class<?> owner, String name) {
-        return (long) get(target, owner, name);
-    }
 
     private static void check(List<String> failures, boolean ok, String what) {
         if (!ok && failures.size() < 20) {
@@ -824,28 +804,10 @@ public final class TrialVaultGameTests {
 
         Setup(GameTestHelper helper, int rate) {
             this.helper = helper;
-            helper.testInfo.addListener(new GameTestListener() {
-                @Override
-                public void testStructureLoaded(GameTestInfo testInfo) {
-                }
-
-                @Override
-                public void testPassed(GameTestInfo test, GameTestRunner runner) {
-                    cleanupOwn();
-                }
-
-                @Override
-                public void testFailed(GameTestInfo test, GameTestRunner runner) {
-                    cleanupOwn();
-                }
-
-                @Override
-                public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {
-                }
-            });
             this.fx = new TestFixture(helper);
+            fx.onCleanup(this::cleanupOwn);
             this.owner = fx.player(true);
-            helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+            fx.activate(owner, rate);
             BlockEntityStepper.setObserver(be -> {
                 Consumer<BlockEntity> a = after;
                 if (a != null) {
@@ -859,11 +821,7 @@ public final class TrialVaultGameTests {
         }
 
         Vec3 centre() {
-            FieldIndex index = fx.index();
-            helper.assertValueEqual(index.size(), 1, "fields in the index");
-            Field f = index.fields().get(0);
-            centre = new Vec3(f.x(), f.y(), f.z());
-            fx.forceChunksAround(centre, ServerConfig.radius() + 16);
+            centre = fx.fieldCentre(16);
             return centre;
         }
 
@@ -893,12 +851,6 @@ public final class TrialVaultGameTests {
             }
         }
 
-        void assertTicking(BlockPos... positions) {
-            for (BlockPos p : positions) {
-                helper.assertTrue(p != null && level().shouldTickBlocksAt(p), "waiting for block-ticking positions");
-            }
-        }
-
         BlockEntity place(BlockPos pos, BlockState state) {
             if (!level().getBlockState(pos).isAir()) {
                 throw new IllegalStateException("test position " + pos + " is not air: " + level().getBlockState(pos));
@@ -912,8 +864,7 @@ public final class TrialVaultGameTests {
         ServerPlayer survivalPlayer(BlockPos feet) {
             place(feet.below(), Blocks.GLASS.defaultBlockState());
             ServerLevel level = level();
-            CommonListenerCookie cookie =
-                    CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), "w4e-survivor"), false);
+            CommonListenerCookie cookie = TestFixture.cookie("lt-survivor");
             ServerPlayer p = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation()) {
                 @Override
                 public boolean isSpectator() {
@@ -925,10 +876,7 @@ public final class TrialVaultGameTests {
                     return false;
                 }
             };
-            Connection connection = new Connection(PacketFlow.SERVERBOUND);
-            new EmbeddedChannel(connection);
-            level.getServer().getPlayerList().placeNewPlayer(connection, p, cookie);
-            fx.adopt(p, false);
+            fx.join(p, cookie, false);
             p.setGameMode(GameType.SURVIVAL);
             p.setInvulnerable(true);
             p.moveTo(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5, 0.0F, 0.0F);
@@ -936,7 +884,6 @@ public final class TrialVaultGameTests {
         }
 
         void cleanup() {
-            cleanupOwn();
             fx.cleanup();
         }
 

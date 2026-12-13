@@ -13,9 +13,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.gametest.framework.GameTestInfo;
-import net.minecraft.gametest.framework.GameTestListener;
-import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
@@ -238,7 +235,7 @@ public final class RandomTickGameTests {
                     int n = inside.size();
                     int in = s.unlit(inside);
                     int out = s.unlit(outside);
-                    LocalTime.LOGGER.info("W4b ore test: {} pairs, unlit inside {}, outside {}", n, in, out);
+                    LocalTime.LOGGER.info("RANDOM-TICK ore test: {} pairs, unlit inside {}, outside {}", n, in, out);
                     helper.assertTrue(out > 0, "no ore outside was random-ticked: the control chunks do not tick");
                     helper.assertTrue(in < n, "every ore inside unlit: the test saturated");
                     helper.assertTrue(in - out >= n / 5, "unlit inside " + in + ", outside " + out + " of " + n);
@@ -369,10 +366,7 @@ public final class RandomTickGameTests {
         }
 
         void assertDone() {
-            Throwable e = TickProbe.takeError();
-            if (e != null) {
-                throw new net.minecraft.gametest.framework.GameTestAssertException("probe failed: " + e);
-            }
+            TickProbe.assertNoError();
             if (post < n) {
                 throw new net.minecraft.gametest.framework.GameTestAssertException("window " + post + " of " + n);
             }
@@ -396,30 +390,12 @@ public final class RandomTickGameTests {
             ServerLevel level = helper.getLevel();
             this.originalSpeed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
             this.log = new DrawLog(level);
-            // Registered before the fixture's own listener: restores the game rule, the blocks and the observer on
-            // every outcome, including a failure outside a step or a timeout.
-            helper.testInfo.addListener(new GameTestListener() {
-                @Override
-                public void testStructureLoaded(GameTestInfo testInfo) {
-                }
-
-                @Override
-                public void testPassed(GameTestInfo test, GameTestRunner runner) {
-                    cleanupOwn();
-                }
-
-                @Override
-                public void testFailed(GameTestInfo test, GameTestRunner runner) {
-                    cleanupOwn();
-                }
-
-                @Override
-                public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {
-                }
-            });
             this.fx = new TestFixture(helper);
+            // Runs before the fixture's own clean-up: restores the game rule, the blocks and the observer on every
+            // outcome, including a failure outside a step or a timeout.
+            fx.onCleanup(this::cleanupOwn);
             this.owner = fx.player(true);
-            helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+            fx.activate(owner, rate);
             RandomTickStepper.setObserver(log);
         }
 
@@ -429,9 +405,7 @@ public final class RandomTickGameTests {
 
         /** Reads the test's one field from this tick's index and force-loads the chunks around it and the control. */
         void prepare() {
-            FieldIndex index = fx.index();
-            helper.assertValueEqual(index.size(), 1, "fields in the index");
-            field = index.fields().get(0);
+            field = fx.onlyField();
             centre = new Vec3(field.x(), field.y(), field.z());
             fx.forceChunksAround(centre, controlShift() + ServerConfig.radius() + 8);
         }
@@ -581,7 +555,6 @@ public final class RandomTickGameTests {
         }
 
         void cleanup() {
-            cleanupOwn();
             fx.cleanup();
         }
 

@@ -1,26 +1,19 @@
 package localtime.gametest;
 
-import com.mojang.authlib.GameProfile;
-import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import localtime.LocalTime;
-import localtime.field.ActivationResult;
 import localtime.step.MiningProgress;
 import localtime.step.PlayerStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.network.Connection;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.level.ServerPlayerGameMode;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -56,12 +49,12 @@ public final class ClientClockGameTests {
     private ClientClockGameTests() {
     }
 
-    @GameTest(template = "empty", batch = "localtime_w3b_quick_break_fast", timeoutTicks = 300)
+    @GameTest(template = "empty", batch = "localtime_mining_quick_break_fast", timeoutTicks = 300)
     public static void quickBreakAcceptedAtStopAtFourTimes(GameTestHelper helper) {
         quickBreak(helper, 16);
     }
 
-    @GameTest(template = "empty", batch = "localtime_w3b_quick_break_eight", timeoutTicks = 300)
+    @GameTest(template = "empty", batch = "localtime_mining_quick_break_eight", timeoutTicks = 300)
     public static void quickBreakAcceptedAtStopAtEightTimes(GameTestHelper helper) {
         quickBreak(helper, 32);
     }
@@ -99,8 +92,7 @@ public final class ClientClockGameTests {
         }
         helper.startSequence()
                 .thenWaitUntil(() -> fx.assertEntityTicking(p[0], p[1]))
-                .thenExecute(fx.step(() -> helper.assertValueEqual(fx.manager.activate(p[0], rate),
-                        ActivationResult.ACTIVATED, "activation")))
+                .thenExecute(fx.step(() -> fx.activate(p[0], rate)))
                 .thenIdle(3)
                 .thenExecute(fx.step(() -> {
                     helper.assertValueEqual(PlayerStepper.stepsThisTick(p[0]), rate / 4, "subject's allowance");
@@ -125,7 +117,7 @@ public final class ClientClockGameTests {
      * extra steps and is accepted; the second would need 2 more but only 1 is left, so it is not accepted at STOP (it
      * is left to vanilla's delayed destroy).
      */
-    @GameTest(template = "empty", batch = "localtime_w3b_shared_slack", timeoutTicks = 300)
+    @GameTest(template = "empty", batch = "localtime_mining_shared_slack", timeoutTicks = 300)
     public static void miningSlackSharedAcrossBlocksInOneServerTick(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerLevel level = helper.getLevel();
@@ -154,8 +146,7 @@ public final class ClientClockGameTests {
         p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE_SHOVEL));
         helper.startSequence()
                 .thenWaitUntil(() -> fx.assertEntityTicking(p))
-                .thenExecute(fx.step(() -> helper.assertValueEqual(fx.manager.activate(p, 16),
-                        ActivationResult.ACTIVATED, "activation")))
+                .thenExecute(fx.step(() -> fx.activate(p, 16)))
                 .thenIdle(3)
                 .thenExecute(fx.step(() -> {
                     helper.assertValueEqual(PlayerStepper.stepsThisTick(p), 4, "allowance at 4x");
@@ -190,7 +181,7 @@ public final class ClientClockGameTests {
      * Each break drops exactly one dirt and costs the shovel exactly one point of durability. The players are not
      * driven (no living step runs), so their ground state is only what the test sets.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_mining_accumulation", timeoutTicks = 900)
+    @GameTest(template = "empty", batch = "localtime_mining_accumulation", timeoutTicks = 900)
     public static void miningAccumulatesPerStepAtQuarterRate(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerLevel level = helper.getLevel();
@@ -227,8 +218,7 @@ public final class ClientClockGameTests {
         float[] speeds = new float[2]; // per step on the ground, in the air
         helper.startSequence()
                 .thenWaitUntil(() -> fx.assertEntityTicking(m[0].player, m[1].player))
-                .thenExecute(fx.step(() -> helper.assertValueEqual(fx.manager.activate(m[0].player, 1),
-                        ActivationResult.ACTIVATED, "activation")))
+                .thenExecute(fx.step(() -> fx.activate(m[0].player, 1)))
                 .thenIdle(3)
                 .thenExecute(fx.step(() -> {
                     ServerPlayer p = m[0].player;
@@ -302,7 +292,7 @@ public final class ClientClockGameTests {
      * </ol>
      * No planks and no dirt drop, and the shovel takes no damage, for either player.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_mining_block", timeoutTicks = 900)
+    @GameTest(template = "empty", batch = "localtime_mining_progress_per_block", timeoutTicks = 900)
     public static void miningProgressBelongsToTheBlockItWasEarnedOn(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerLevel level = helper.getLevel();
@@ -359,7 +349,7 @@ public final class ClientClockGameTests {
      * B's STOP right after is priced at 4 samples (1.067) and accepted, for the control as for the subject. One dirt
      * and one point of shovel damage per block.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_mining_overlap", timeoutTicks = 900)
+    @GameTest(template = "empty", batch = "localtime_mining_overlap", timeoutTicks = 900)
     public static void breakStartedDuringADelayedBreakKeepsItsSteps(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerLevel level = helper.getLevel();
@@ -408,7 +398,7 @@ public final class ClientClockGameTests {
      * vanilla prices the whole break at STOP's (air) speed, 8 x 0.0533 = 0.43, and refuses it, so the control is only
      * checked to do exactly that. The subject gets one dirt and one point of shovel damage per block.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_mining_overlap_speed", timeoutTicks = 900)
+    @GameTest(template = "empty", batch = "localtime_mining_overlap_priced_per_step", timeoutTicks = 900)
     public static void breakStartedDuringADelayedBreakIsPricedPerStep(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerLevel level = helper.getLevel();
@@ -508,8 +498,7 @@ public final class ClientClockGameTests {
             java.util.function.BiConsumer<Script, Script> check) {
         helper.startSequence()
                 .thenWaitUntil(() -> fx.assertEntityTicking(pair.players[0], pair.players[1]))
-                .thenExecute(fx.step(() -> helper.assertValueEqual(fx.manager.activate(pair.players[0], 1),
-                        ActivationResult.ACTIVATED, "activation")))
+                .thenExecute(fx.step(() -> fx.activate(pair.players[0], 1)))
                 .thenIdle(3)
                 .thenExecute(fx.step(() -> ConnectionDriver.afterEachServerTick(() -> {
                     boolean done = true;
@@ -563,11 +552,11 @@ public final class ClientClockGameTests {
 
         boolean next() {
             if (mark == Integer.MIN_VALUE) {
-                mark = gameTicks(player);
+                mark = PlayerProbe.gameTicks(player);
             }
-            while (!done() && gameTicks(player) - mark >= steps.get(index).calls()) {
+            while (!done() && PlayerProbe.gameTicks(player) - mark >= steps.get(index).calls()) {
                 steps.get(index).action().accept(player);
-                mark = gameTicks(player);
+                mark = PlayerProbe.gameTicks(player);
                 index++;
             }
             return done();
@@ -608,12 +597,12 @@ public final class ClientClockGameTests {
 
         /** One step of the run, between two server ticks; true when done. */
         boolean next(ServerLevel level) {
-            int calls = gameTicks(player) - mark;
+            int calls = PlayerProbe.gameTicks(player) - mark;
             switch (stage) {
                 case 0 -> {
                     player.setOnGround(true);
                     action(player, blocks[0], ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
-                    mark = gameTicks(player);
+                    mark = PlayerProbe.gameTicks(player);
                     stage = 1;
                 }
                 case 1 -> {
@@ -637,7 +626,7 @@ public final class ClientClockGameTests {
                         action(player, blocks[1], ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
                         action(player, blocks[1], ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
                         refusedB = level.getBlockState(blocks[1]).is(Blocks.DIRT);
-                        mark = gameTicks(player);
+                        mark = PlayerProbe.gameTicks(player);
                         stage = 4;
                     }
                 }
@@ -654,14 +643,14 @@ public final class ClientClockGameTests {
                         damageAfterB = player.getMainHandItem().getDamageValue();
                         player.setOnGround(true);
                         action(player, blocks[2], ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
-                        mark = gameTicks(player);
+                        mark = PlayerProbe.gameTicks(player);
                         stage = 6;
                     }
                 }
                 case 6 -> {
                     if (calls == 2) {
                         action(player, blocks[2], ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK);
-                        mark = gameTicks(player);
+                        mark = PlayerProbe.gameTicks(player);
                         stage = 7;
                     }
                 }
@@ -689,17 +678,6 @@ public final class ClientClockGameTests {
         }
     }
 
-    /** The mining clock ({@code ServerPlayerGameMode.gameTicks}): one per run of its {@code tick()}. */
-    private static int gameTicks(ServerPlayer p) {
-        try {
-            java.lang.reflect.Field f = ServerPlayerGameMode.class.getDeclaredField("gameTicks");
-            f.setAccessible(true);
-            return f.getInt(p.gameMode);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("ServerPlayerGameMode.gameTicks", e);
-        }
-    }
-
     private static void action(ServerPlayer p, BlockPos pos, ServerboundPlayerActionPacket.Action action) {
         p.gameMode.handleBlockBreakAction(pos, action, Direction.UP, p.level().getMaxBuildHeight(), 0);
     }
@@ -716,12 +694,10 @@ public final class ClientClockGameTests {
      */
     private static ServerPlayer survivalPlayer(TestFixture fx, String name, boolean operator, BlockPos feet) {
         ServerLevel level = fx.level();
-        CommonListenerCookie cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), name), false);
-        ServerPlayer player = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation());
-        Connection connection = new Connection(PacketFlow.SERVERBOUND);
-        new EmbeddedChannel(connection);
-        level.getServer().getPlayerList().placeNewPlayer(connection, player, cookie);
-        fx.adopt(player, operator);
+        CommonListenerCookie cookie = TestFixture.cookie(name);
+        ServerPlayer player = fx.join(
+                new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation()), cookie,
+                operator);
         player.setGameMode(GameType.SURVIVAL);
         Vec3 at = Vec3.atBottomCenterOf(feet);
         player.teleportTo(level, at.x, at.y, at.z, 0.0F, 0.0F);

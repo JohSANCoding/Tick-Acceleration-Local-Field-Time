@@ -65,15 +65,15 @@ public final class EntityStepGameTests {
     public static void quarterSpeedTakesTwentyStepsInEighty(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[2];
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    e[0] = pig(fx, c.add(2, 3, 0));
-                    e[1] = pig(fx, c.add(ServerConfig.radius() + 6, 3, 0));
+                    Vec3 c = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c.add(2, 3, 0));
+                    e[1] = fx.stillPig(c.add(ServerConfig.radius() + 6, 3, 0));
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> s[0] = Samples.start(fx, 80, e)))
@@ -105,15 +105,15 @@ public final class EntityStepGameTests {
     public static void fourTimesTakesThreeHundredTwentyStepsInEighty(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[2];
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    e[0] = pig(fx, c.add(2, 3, 0));
-                    e[1] = pig(fx, c.add(ServerConfig.radius() + 6, 3, 0));
+                    Vec3 c = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c.add(2, 3, 0));
+                    e[1] = fx.stillPig(c.add(ServerConfig.radius() + 6, 3, 0));
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> s[0] = Samples.start(fx, 80, e)))
@@ -141,14 +141,14 @@ public final class EntityStepGameTests {
     public static void boundaryIsExactInEveryDirection(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[4];
         Samples[] s = new Samples[1];
         double eps = 0.05;
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
                     double h = 3.0; // height above the owner's feet, so the horizontal pair is in the air
                     double flat = Math.sqrt(r * r - h * h);
@@ -181,16 +181,16 @@ public final class EntityStepGameTests {
     public static void roundsInterleaveInVanillaOrder(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[3];
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    e[0] = pig(fx, c.add(2, 3, 0));
-                    e[1] = pig(fx, c.add(-2, 3, 0));
-                    e[2] = pig(fx, c.add(0, 3, 2));
+                    Vec3 c = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c.add(2, 3, 0));
+                    e[1] = fx.stillPig(c.add(-2, 3, 0));
+                    e[2] = fx.stillPig(c.add(0, 3, 2));
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> s[0] = Samples.start(fx, 3, e)))
@@ -224,14 +224,14 @@ public final class EntityStepGameTests {
     public static void fuseAndItemAgeRunOnLocalTime(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         PrimedTnt[] tnt = new PrimedTnt[2];
         ItemEntity[] items = new ItemEntity[2];
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(10);
                     double out = ServerConfig.radius() + 6;
                     tnt[0] = tnt(fx, c.add(3, 3, 0), 200);
                     tnt[1] = tnt(fx, c.add(out, 3, 0), 200);
@@ -262,7 +262,7 @@ public final class EntityStepGameTests {
     public static void leavingOrTurningOffRestoresOneStepPerTick(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, HALF), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, HALF);
         Entity[] e = new Entity[2];
         Samples[] s = new Samples[4];
         Vec3[] c = new Vec3[1];
@@ -270,9 +270,9 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    c[0] = centre(fx);
-                    e[0] = pig(fx, c[0].add(2, 3, 0));
-                    e[1] = pig(fx, c[0].add(-2, 3, 0));
+                    c[0] = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c[0].add(2, 3, 0));
+                    e[1] = fx.stillPig(c[0].add(-2, 3, 0));
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> s[0] = Samples.start(fx, 10, e)))
@@ -330,15 +330,15 @@ public final class EntityStepGameTests {
     public static void mountedGroupStepsTogether(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[2];
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    e[0] = pig(fx, c.add(3, 3, 0));
-                    e[1] = pig(fx, c.add(3, 5, 0));
+                    Vec3 c = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c.add(3, 3, 0));
+                    e[1] = fx.stillPig(c.add(3, 5, 0));
                     helper.assertTrue(e[1].startRiding(e[0], true), "passenger should mount");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
@@ -369,18 +369,18 @@ public final class EntityStepGameTests {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         ServerPlayer rider = fx.player(false);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[5];
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    Pig bottom = pig(fx, c.add(3, 3, 0));
-                    Pig middle = pig(fx, c.add(3, 5, 0));
+                    Vec3 c = fx.fieldCentre(10);
+                    Pig bottom = fx.stillPig(c.add(3, 3, 0));
+                    Pig middle = fx.stillPig(c.add(3, 5, 0));
                     helper.assertTrue(middle.startRiding(bottom, true), "middle pig should mount");
                     helper.assertTrue(rider.startRiding(middle, true), "player should mount");
-                    Pig control = pig(fx, c.add(-3, 3, 0));
+                    Pig control = fx.stillPig(c.add(-3, 3, 0));
                     e[0] = owner;
                     e[1] = bottom;
                     e[2] = middle;
@@ -416,7 +416,7 @@ public final class EntityStepGameTests {
     public static void newEntityWaitsUntilTheNextTick(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[2];
         int[] seen = {-1, -1, -1, -1};
         int[] calls = new int[1];
@@ -424,9 +424,9 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(10);
                     spot[0] = c.add(2, 3, 0);
-                    e[1] = pig(fx, c.add(-2, 3, 0)); // an old entity, for comparison
+                    e[1] = fx.stillPig(c.add(-2, 3, 0)); // an old entity, for comparison
                 }))
                 .thenWaitUntil(() -> {
                     fx.assertEntityTicking(e[1]);
@@ -435,7 +435,7 @@ public final class EntityStepGameTests {
                 .thenExecute(fx.step(() -> {
                     // At the start of the next level tick, after the snapshot and before the entity loop.
                     TickProbe.everyLevelTick(fx.level(), false, () -> {
-                        e[0] = pig(fx, spot[0]);
+                        e[0] = fx.stillPig(spot[0]);
                         seen[0] = e[1].tickCount;
                         return true;
                     });
@@ -470,7 +470,7 @@ public final class EntityStepGameTests {
     public static void frozenEntityNeitherStepsNorAccumulatesPhase(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[1];
         int[] before = new int[2];
         int[] after = {-1, -1};
@@ -479,7 +479,7 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
-                .thenExecute(fx.step(() -> e[0] = pig(fx, centre(fx).add(2, 3, 0))))
+                .thenExecute(fx.step(() -> e[0] = fx.stillPig(fx.fieldCentre(10).add(2, 3, 0))))
                 // Wait for a tick that leaves the pig at a non-zero phase, so that accumulation would show.
                 .thenWaitUntil(() -> {
                     fx.assertEntityTicking(e);
@@ -529,7 +529,7 @@ public final class EntityStepGameTests {
     public static void rateIsAssignedAtTheSnapshotWhateverTheOrder(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[5]; // vanilla's order (order of joining): A1, B1, C, B2, A2
         int[] seen = {-1, -1, -1};
         Samples[] s = new Samples[1];
@@ -537,13 +537,13 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    c[0] = centre(fx);
+                    c[0] = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
-                    e[0] = pig(fx, c[0].add(2, 3, 0)); // A1
-                    e[1] = pig(fx, c[0].add(-2, 3, 0)); // B1: inside, after A1
-                    e[2] = pig(fx, c[0].add(r + 3, 3, 3)); // C: outside, after A1
-                    e[3] = pig(fx, c[0].add(0, 3, 2)); // B2: inside, before A2
-                    e[4] = pig(fx, c[0].add(0, 3, -2)); // A2
+                    e[0] = fx.stillPig(c[0].add(2, 3, 0)); // A1
+                    e[1] = fx.stillPig(c[0].add(-2, 3, 0)); // B1: inside, after A1
+                    e[2] = fx.stillPig(c[0].add(r + 3, 3, 3)); // C: outside, after A1
+                    e[3] = fx.stillPig(c[0].add(0, 3, 2)); // B2: inside, before A2
+                    e[4] = fx.stillPig(c[0].add(0, 3, -2)); // A2
                     FieldIndex index = fx.index();
                     helper.assertTrue(index.resolve(e[2].getX(), e[2].getY(), e[2].getZ()) == null, "C starts outside");
                 }))
@@ -611,7 +611,7 @@ public final class EntityStepGameTests {
     public static void vehiclePickingUpAPassengerNeverGivesItAnExtraStep(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[4]; // P, V, V2 (vanilla's order), then N, which joins during the window
         Vec3[] spot = new Vec3[1];
         int[] seen = {-1, -1};
@@ -621,10 +621,10 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    e[0] = pig(fx, c.add(2, 3, 0)); // P
-                    e[1] = pig(fx, c.add(-2, 3, 0)); // V
-                    e[2] = pig(fx, c.add(0, 3, 3)); // V2
+                    Vec3 c = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c.add(2, 3, 0)); // P
+                    e[1] = fx.stillPig(c.add(-2, 3, 0)); // V
+                    e[2] = fx.stillPig(c.add(0, 3, 3)); // V2
                     spot[0] = c.add(0, 3, -3); // N
                 }))
                 .thenWaitUntil(() -> {
@@ -636,7 +636,7 @@ public final class EntityStepGameTests {
                         int p0 = e[0].tickCount;
                         // Start of the window's first tick, after its snapshot: N joins inside the field.
                         TickProbe.everyLevelTick(fx.level(), false, () -> {
-                            e[3] = pig(fx, spot[0]);
+                            e[3] = fx.stillPig(spot[0]);
                             return true;
                         });
                         int[] vTicks = {0};
@@ -692,7 +692,7 @@ public final class EntityStepGameTests {
     public static void phaseIsClearedWhenAnEntityLeavesAsAPassenger(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[2]; // E, V
         Vec3[] c = new Vec3[1];
         int[] phaseBefore = {-1};
@@ -703,9 +703,9 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    c[0] = centre(fx);
-                    e[0] = pig(fx, c[0].add(2, 3, 0));
-                    e[1] = pig(fx, c[0].add(-2, 3, 0));
+                    c[0] = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c[0].add(2, 3, 0));
+                    e[1] = fx.stillPig(c[0].add(-2, 3, 0));
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> TickProbe.everyLevelTick(fx.level(), true, () -> {
@@ -765,15 +765,15 @@ public final class EntityStepGameTests {
     public static void passengerOfARootOutsideTheTickListAdvancesNoClock(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[2]; // P, R
         int[] phases = {-1, -1, -1, -1, -1, -1, -1, -1, -1};
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    e[0] = pig(fx, c.add(2, 3, 0));
+                    Vec3 c = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c.add(2, 3, 0));
                     Pig root = EntityType.PIG.create(fx.level());
                     helper.assertTrue(root != null, "could not create a pig");
                     root.moveTo(c.x + 2, c.y + 3, c.z, 0.0F, 0.0F);
@@ -815,7 +815,7 @@ public final class EntityStepGameTests {
     public static void parkedRootThatLeftEveryFieldLosesItsPhase(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[1];
         Vec3[] c = new Vec3[1];
         Vec3[] far = new Vec3[2]; // in the forced chunk, in its non-entity-ticking neighbour
@@ -826,8 +826,8 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    c[0] = centre(fx);
-                    e[0] = pig(fx, c[0].add(2, 3, 0));
+                    c[0] = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c[0].add(2, 3, 0));
                     loadFarChunks(fx, c[0], far);
                 }))
                 .thenWaitUntil(() -> assertFarChunksReady(fx, far))
@@ -890,7 +890,7 @@ public final class EntityStepGameTests {
     public static void parkedRootStillCoveredKeepsItsPhase(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[1];
         Vec3[] c = new Vec3[1];
         Vec3[] home = new Vec3[1];
@@ -902,9 +902,9 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    c[0] = centre(fx);
+                    c[0] = fx.fieldCentre(10);
                     home[0] = owner.position();
-                    e[0] = pig(fx, c[0].add(2, 3, 0));
+                    e[0] = fx.stillPig(c[0].add(2, 3, 0));
                     loadFarChunks(fx, c[0], far);
                 }))
                 .thenWaitUntil(() -> assertFarChunksReady(fx, far))
@@ -968,7 +968,7 @@ public final class EntityStepGameTests {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         ServerPlayer rider = fx.player(false);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[1];
         int[] phase = {-1, -1};
         int[] during = {-1};
@@ -976,7 +976,7 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
-                .thenExecute(fx.step(() -> e[0] = pig(fx, centre(fx).add(3, 3, 0))))
+                .thenExecute(fx.step(() -> e[0] = fx.stillPig(fx.fieldCentre(10).add(3, 3, 0))))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> TickProbe.everyLevelTick(fx.level(), true, () -> {
                     int p = LevelStepper.phaseOf(fx.level(), e[0]);
@@ -1027,7 +1027,7 @@ public final class EntityStepGameTests {
     public static void committedZeroIsKeptWhenAVehicleLaterPicksItUp(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[5]; // vanilla's order (order of joining): P1, A, V1, V2, P2
         Vec3[] c = new Vec3[1];
         int[] stage = {0};
@@ -1039,13 +1039,13 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    c[0] = centre(fx);
+                    c[0] = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
-                    e[0] = pig(fx, c[0].add(2, 3, 0)); // P1
-                    e[1] = pig(fx, c[0].add(r + 4, 3, 0)); // A, outside the field: one vanilla step every tick
-                    e[2] = pig(fx, c[0].add(-2, 3, 0)); // V1
-                    e[3] = pig(fx, c[0].add(0, 3, 2)); // V2
-                    e[4] = pig(fx, c[0].add(0, 3, -2)); // P2
+                    e[0] = fx.stillPig(c[0].add(2, 3, 0)); // P1
+                    e[1] = fx.stillPig(c[0].add(r + 4, 3, 0)); // A, outside the field: one vanilla step every tick
+                    e[2] = fx.stillPig(c[0].add(-2, 3, 0)); // V1
+                    e[3] = fx.stillPig(c[0].add(0, 3, 2)); // V2
+                    e[4] = fx.stillPig(c[0].add(0, 3, -2)); // P2
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> TickProbe.everyLevelTick(fx.level(), true, () -> {
@@ -1130,7 +1130,7 @@ public final class EntityStepGameTests {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         ServerPlayer rider = fx.player(false);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[6]; // vanilla's order: P1, A1, V1, P2, A2, V2
         Vec3[] c = new Vec3[1];
         Vec3[] far = new Vec3[2];
@@ -1143,14 +1143,14 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    c[0] = centre(fx);
+                    c[0] = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
-                    e[0] = pig(fx, c[0].add(2, 5, 0)); // P1
-                    e[1] = pig(fx, c[0].add(r + 4, 3, 0)); // A1
-                    e[2] = pig(fx, c[0].add(2, 3, 0)); // V1
-                    e[3] = pig(fx, c[0].add(-2, 5, 0)); // P2
-                    e[4] = pig(fx, c[0].add(r + 4, 3, 3)); // A2
-                    e[5] = pig(fx, c[0].add(-2, 3, 0)); // V2
+                    e[0] = fx.stillPig(c[0].add(2, 5, 0)); // P1
+                    e[1] = fx.stillPig(c[0].add(r + 4, 3, 0)); // A1
+                    e[2] = fx.stillPig(c[0].add(2, 3, 0)); // V1
+                    e[3] = fx.stillPig(c[0].add(-2, 5, 0)); // P2
+                    e[4] = fx.stillPig(c[0].add(r + 4, 3, 3)); // A2
+                    e[5] = fx.stillPig(c[0].add(-2, 3, 0)); // V2
                     helper.assertTrue(e[0].startRiding(e[2], true), "P1 should mount V1");
                     helper.assertTrue(e[3].startRiding(e[5], true), "P2 should mount V2");
                     loadFarChunks(fx, c[0], far);
@@ -1227,7 +1227,7 @@ public final class EntityStepGameTests {
     public static void riderDismountedBeforeItsSlotStillTakesItsLaterRounds(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[3]; // vanilla's order: V, A, P
         Vec3[] spot = new Vec3[1];
         int[] p = {-1, -1, -1};
@@ -1237,11 +1237,11 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    e[0] = pig(fx, c.add(-2, 3, 0)); // V
-                    e[1] = pig(fx, c.add(0, 3, 2)); // A
+                    Vec3 c = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c.add(-2, 3, 0)); // V
+                    e[1] = fx.stillPig(c.add(0, 3, 2)); // A
                     spot[0] = c.add(2, 3, 0);
-                    e[2] = pig(fx, spot[0]); // P
+                    e[2] = fx.stillPig(spot[0]); // P
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> {
@@ -1305,7 +1305,7 @@ public final class EntityStepGameTests {
     public static void snapshotPassengerDismountedDuringTheExtraRoundsKeepsItsSteps(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[2]; // vanilla's order: V, P
         Vec3[] spot = new Vec3[1];
         int[] p = {-1};
@@ -1315,10 +1315,10 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    e[0] = pig(fx, c.add(-2, 3, 0)); // V
+                    Vec3 c = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c.add(-2, 3, 0)); // V
                     spot[0] = c.add(2, 3, 0);
-                    e[1] = pig(fx, c.add(-2, 5, 0)); // P
+                    e[1] = fx.stillPig(c.add(-2, 5, 0)); // P
                     helper.assertTrue(e[1].startRiding(e[0], true), "P should mount V");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
@@ -1367,7 +1367,7 @@ public final class EntityStepGameTests {
     public static void dismountInsideTheDespawnCheckNeverStepsTwiceInARound(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[4]; // vanilla's order: V1, P1, V2, P2
         Vec3[] spot = new Vec3[2];
         int[] before = {-1, -1};
@@ -1379,11 +1379,11 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    e[0] = pig(fx, c.add(-2, 3, 0)); // V1
-                    e[1] = pig(fx, c.add(-2, 5, 0)); // P1
-                    e[2] = pig(fx, c.add(2, 3, 0)); // V2
-                    e[3] = pig(fx, c.add(2, 5, 0)); // P2
+                    Vec3 c = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c.add(-2, 3, 0)); // V1
+                    e[1] = fx.stillPig(c.add(-2, 5, 0)); // P1
+                    e[2] = fx.stillPig(c.add(2, 3, 0)); // V2
+                    e[3] = fx.stillPig(c.add(2, 5, 0)); // P2
                     spot[0] = c.add(-2, 3, 3);
                     spot[1] = c.add(2, 3, 3);
                     helper.assertTrue(e[1].startRiding(e[0], true), "P1 should mount V1");
@@ -1457,7 +1457,7 @@ public final class EntityStepGameTests {
     public static void mountInsideTheDespawnCheckKeepsTheStep(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[4]; // vanilla's order: R1, W1, R2, W2
         int[] before = {-1, -1};
         boolean[] ok = new boolean[2];
@@ -1467,11 +1467,11 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    e[0] = pig(fx, c.add(-2, 3, 3)); // R1
-                    e[1] = pig(fx, c.add(-2, 3, 0)); // W1
-                    e[2] = pig(fx, c.add(2, 3, 3)); // R2
-                    e[3] = pig(fx, c.add(2, 3, 0)); // W2
+                    Vec3 c = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c.add(-2, 3, 3)); // R1
+                    e[1] = fx.stillPig(c.add(-2, 3, 0)); // W1
+                    e[2] = fx.stillPig(c.add(2, 3, 3)); // R2
+                    e[3] = fx.stillPig(c.add(2, 3, 0)); // W2
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> {
@@ -1531,7 +1531,7 @@ public final class EntityStepGameTests {
     public static void parkedVehicleDoesNotChangeItsExPassengersAllowance(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[5]; // vanilla's order: A, V1, P1, P2, V2
         Vec3[] c = new Vec3[1];
         Vec3[] far = new Vec3[2];
@@ -1543,13 +1543,13 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    c[0] = centre(fx);
+                    c[0] = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
-                    e[0] = pig(fx, c[0].add(r + 4, 3, 0)); // A
-                    e[1] = pig(fx, c[0].add(2, 3, 0)); // V1
-                    e[2] = pig(fx, c[0].add(2, 5, 0)); // P1
-                    e[3] = pig(fx, c[0].add(-2, 5, 0)); // P2
-                    e[4] = pig(fx, c[0].add(-2, 3, 0)); // V2
+                    e[0] = fx.stillPig(c[0].add(r + 4, 3, 0)); // A
+                    e[1] = fx.stillPig(c[0].add(2, 3, 0)); // V1
+                    e[2] = fx.stillPig(c[0].add(2, 5, 0)); // P1
+                    e[3] = fx.stillPig(c[0].add(-2, 5, 0)); // P2
+                    e[4] = fx.stillPig(c[0].add(-2, 3, 0)); // V2
                     helper.assertTrue(e[2].startRiding(e[1], true), "P1 should mount V1");
                     helper.assertTrue(e[3].startRiding(e[4], true), "P2 should mount V2");
                     loadFarChunks(fx, c[0], far);
@@ -1629,7 +1629,7 @@ public final class EntityStepGameTests {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         ServerPlayer rider = fx.player(false);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[4]; // vanilla's order: A, V, Q, P
         Vec3[] c = new Vec3[1];
         int[] after = {-1};
@@ -1640,12 +1640,12 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    c[0] = centre(fx);
+                    c[0] = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
-                    e[0] = pig(fx, c[0].add(r + 4, 3, 0)); // A
-                    e[1] = pig(fx, c[0].add(2, 3, 0)); // V
-                    e[2] = pig(fx, c[0].add(2, 5, 0)); // Q
-                    e[3] = pig(fx, c[0].add(2, 6, 0)); // P
+                    e[0] = fx.stillPig(c[0].add(r + 4, 3, 0)); // A
+                    e[1] = fx.stillPig(c[0].add(2, 3, 0)); // V
+                    e[2] = fx.stillPig(c[0].add(2, 5, 0)); // Q
+                    e[3] = fx.stillPig(c[0].add(2, 6, 0)); // P
                     helper.assertTrue(e[2].startRiding(e[1], true), "Q should mount V");
                     helper.assertTrue(e[3].startRiding(e[1], true), "P should mount V");
                 }))
@@ -1736,7 +1736,7 @@ public final class EntityStepGameTests {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         ServerPlayer rider = fx.player(false);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[3]; // vanilla's order: A, V, P
         Vec3[] spot = new Vec3[1];
         int[] frozen = {-1, -1, -1}; // P's steps, P's phase at the end of the frozen tick; runsNormally then (0/1)
@@ -1747,11 +1747,11 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    e[0] = pig(fx, c.add(ServerConfig.radius() + 4, 3, 0)); // A, outside the field
-                    e[1] = pig(fx, c.add(-2, 3, 0)); // V
+                    Vec3 c = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c.add(ServerConfig.radius() + 4, 3, 0)); // A, outside the field
+                    e[1] = fx.stillPig(c.add(-2, 3, 0)); // V
                     spot[0] = c.add(2, 3, 0);
-                    e[2] = pig(fx, spot[0]); // P
+                    e[2] = fx.stillPig(spot[0]); // P
                     helper.assertTrue(rider.startRiding(e[1], true), "the player should ride V");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
@@ -1826,7 +1826,7 @@ public final class EntityStepGameTests {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         ServerPlayer rider = fx.player(false);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[2]; // V, P
         Vec3[] spot = new Vec3[1];
         boolean[] detached = new boolean[1];
@@ -1837,9 +1837,9 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
-                    e[0] = pig(fx, c.add(-2, 3, 0)); // V
-                    e[1] = pig(fx, c.add(-2, 5, 0)); // P
+                    Vec3 c = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c.add(-2, 3, 0)); // V
+                    e[1] = fx.stillPig(c.add(-2, 5, 0)); // P
                     spot[0] = c.add(2, 3, 0);
                     helper.assertTrue(e[1].startRiding(e[0], true), "P should mount V");
                 }))
@@ -1899,7 +1899,7 @@ public final class EntityStepGameTests {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         ServerPlayer rider = fx.player(false);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Entity[] e = new Entity[3]; // vanilla's order: A, V, P
         Vec3[] c = new Vec3[1];
         boolean[] done = new boolean[2];
@@ -1910,10 +1910,10 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    c[0] = centre(fx);
-                    e[0] = pig(fx, c[0].add(ServerConfig.radius() + 4, 3, 0)); // A
-                    e[1] = pig(fx, c[0].add(2, 3, 0)); // V
-                    e[2] = pig(fx, c[0].add(2, 5, 0)); // P
+                    c[0] = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c[0].add(ServerConfig.radius() + 4, 3, 0)); // A
+                    e[1] = fx.stillPig(c[0].add(2, 3, 0)); // V
+                    e[2] = fx.stillPig(c[0].add(2, 5, 0)); // P
                     helper.assertTrue(e[2].startRiding(e[1], true), "P should mount V");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
@@ -1970,7 +1970,7 @@ public final class EntityStepGameTests {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         ServerPlayer rider = fx.player(false);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Entity[] e = new Entity[3]; // vanilla's order: A, V, P
         Vec3[] c = new Vec3[1];
         boolean[] done = new boolean[3];
@@ -1980,10 +1980,10 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    c[0] = centre(fx);
-                    e[0] = pig(fx, c[0].add(ServerConfig.radius() + 4, 3, 0)); // A
-                    e[1] = pig(fx, c[0].add(2, 3, 0)); // V
-                    e[2] = pig(fx, c[0].add(2, 5, 0)); // P
+                    c[0] = fx.fieldCentre(10);
+                    e[0] = fx.stillPig(c[0].add(ServerConfig.radius() + 4, 3, 0)); // A
+                    e[1] = fx.stillPig(c[0].add(2, 3, 0)); // V
+                    e[2] = fx.stillPig(c[0].add(2, 5, 0)); // P
                     helper.assertTrue(e[2].startRiding(e[1], true), "P should mount V");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
@@ -2075,7 +2075,7 @@ public final class EntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
                     Vec3 c2 = c.add(3 * r, 0, 0);
                     spots[0] = c;
@@ -2101,7 +2101,7 @@ public final class EntityStepGameTests {
                     helper.assertTrue(index.resolve(spots[1].x, spots[1].y + 3, spots[1].z) != null, "1/4x field");
                     helper.assertTrue(index.resolve(spots[2].x, spots[2].y + 3, spots[2].z) == null, "outside");
                     for (int k = 0; k < pigs; k++) {
-                        e[k] = pig(fx, spot(spots[k < 3 ? 0 : k < 5 ? 1 : 2], rnd));
+                        e[k] = fx.stillPig(spot(spots[k < 3 ? 0 : k < 5 ? 1 : 2], rnd));
                     }
                     StepLevel sl = (StepLevel) fx.level();
                     for (int k = 0; k < pigs; k++) {
@@ -2334,34 +2334,6 @@ public final class EntityStepGameTests {
         return Arrays.toString(o);
     }
 
-    /**
-     * The centre of the test's one field in this tick's index. Also force-loads the chunks around it (out to the
-     * radius plus 10 blocks), so every test entity placed relative to it can become entity-ticking.
-     */
-    private static Vec3 centre(TestFixture fx) {
-        FieldIndex index = fx.index();
-        fx.helper.assertValueEqual(index.size(), 1, "fields in the index");
-        Field f = index.fields().get(0);
-        Vec3 c = new Vec3(f.x(), f.y(), f.z());
-        fx.forceChunksAround(c, ServerConfig.radius() + 10);
-        return c;
-    }
-
-    private static Pig pig(TestFixture fx, Vec3 at) {
-        Pig pig = EntityType.PIG.create(fx.level());
-        if (pig == null) {
-            fx.helper.fail("could not create a pig");
-            throw new IllegalStateException(); // unreachable: fail throws
-        }
-        pig.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
-        pig.setNoAi(true);
-        pig.setNoGravity(true);
-        pig.setInvulnerable(true);
-        pig.setPersistenceRequired();
-        pig.setSilent(true);
-        pig.setDeltaMovement(Vec3.ZERO);
-        return fx.add(pig);
-    }
 
     private static ItemEntity item(TestFixture fx, Vec3 at, Item item) {
         ItemEntity e = new ItemEntity(fx.level(), at.x, at.y, at.z, new ItemStack(item), 0.0, 0.0, 0.0);

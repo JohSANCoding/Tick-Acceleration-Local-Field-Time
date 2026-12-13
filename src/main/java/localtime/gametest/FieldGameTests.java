@@ -50,7 +50,7 @@ public final class FieldGameTests {
     public static void activeFieldCoversInsideAndNotOutside(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
@@ -74,7 +74,7 @@ public final class FieldGameTests {
     public static void deactivationRestoresNormal(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
@@ -156,7 +156,7 @@ public final class FieldGameTests {
     public static void revokedAuthorityDropsTheFieldAtTheNextSnapshot(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
@@ -219,7 +219,7 @@ public final class FieldGameTests {
     public static void disconnectClearsTheField(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Vec3[] where = new Vec3[1];
         helper.startSequence()
                 .thenIdle(2)
@@ -241,7 +241,7 @@ public final class FieldGameTests {
     public static void deathClearsTheField(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Vec3[] where = new Vec3[1];
         helper.startSequence()
                 .thenIdle(2)
@@ -264,7 +264,7 @@ public final class FieldGameTests {
     public static void centreFollowsTheOwner(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Vec3[] start = new Vec3[1];
         helper.startSequence()
                 .thenIdle(2)

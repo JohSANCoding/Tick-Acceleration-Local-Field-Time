@@ -6,9 +6,8 @@ import java.util.List;
 import java.util.Map;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
-import localtime.field.ActivationResult;
-import localtime.field.Field;
 import localtime.field.FieldIndex;
+import localtime.gametest.support.Reflect;
 import localtime.step.PlayerStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
@@ -68,14 +67,14 @@ public final class ItemDespawnGameTests {
     private static void despawn(GameTestHelper helper, int rate, int subjectTicks) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, rate);
         ItemEntity[] it = new ItemEntity[2];
         int ticks = Math.max(subjectTicks, STEPS_LEFT);
         Race race = new Race(fx, it, ticks);
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(10);
                     it[0] = item(fx, c.add(-3, 3, 0), Items.STICK);
                     it[1] = item(fx, c.add(ServerConfig.radius() + 6, 3, 0), Items.STICK);
                     it[0].setNeverPickUp();
@@ -162,10 +161,7 @@ public final class ItemDespawnGameTests {
         }
 
         void assertDone() {
-            Throwable e = TickProbe.takeError();
-            if (e != null) {
-                throw new GameTestAssertException("probe failed: " + e);
-            }
+            TickProbe.assertNoError();
             if (n < ticks) {
                 throw new GameTestAssertException("recorded " + n + " of " + ticks + " ticks");
             }
@@ -228,7 +224,7 @@ public final class ItemDespawnGameTests {
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, picker))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
-                    rig.activate(owner, FAST);
+                    rig.fx.activate(owner, FAST);
                     it[0] = item(rig.fx, Vec3.atBottomCenterOf(itemFeet), Items.DIAMOND);
                     it[0].setPickUpDelay(0);
                     it[1] = item(rig.fx, Vec3.atBottomCenterOf(rig.controlFeet()).add(0, 2, 0), Items.DIAMOND);
@@ -314,15 +310,6 @@ public final class ItemDespawnGameTests {
 
     // ---------------------------------------------------------------------------------------------------------------
 
-    private static Vec3 centre(TestFixture fx) {
-        FieldIndex index = fx.index();
-        fx.helper.assertValueEqual(index.size(), 1, "fields in the index");
-        Field f = index.fields().get(0);
-        Vec3 c = new Vec3(f.x(), f.y(), f.z());
-        fx.forceChunksAround(c, ServerConfig.radius() + 10);
-        return c;
-    }
-
     private static ItemEntity item(TestFixture fx, Vec3 at, Item item) {
         ItemEntity e = new ItemEntity(fx.level(), at.x, at.y, at.z, new ItemStack(item), 0.0, 0.0, 0.0);
         e.setNoGravity(true);
@@ -331,13 +318,7 @@ public final class ItemDespawnGameTests {
 
     /** {@code ItemEntity.age} has no setter (Mojang names at run time in this development environment). */
     private static void setAge(ItemEntity e, int age) {
-        try {
-            java.lang.reflect.Field f = ItemEntity.class.getDeclaredField("age");
-            f.setAccessible(true);
-            f.setInt(e, age);
-        } catch (ReflectiveOperationException ex) {
-            throw new IllegalStateException("cannot set ItemEntity.age", ex);
-        }
+        Reflect.setInt(e, ItemEntity.class, "age", age);
         if (e.getAge() != age) {
             throw new IllegalStateException("age not set: " + e.getAge());
         }

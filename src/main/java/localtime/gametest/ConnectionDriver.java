@@ -6,11 +6,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import localtime.LocalTime;
+import localtime.gametest.support.FirstError;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
 import net.minecraft.network.protocol.common.ServerboundKeepAlivePacket;
-import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -36,8 +36,8 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
  * and before {@code PlayerList.tick}; the only code between the end of the last level tick and that point is other
  * {@code LevelTickEvent.Post} listeners, so the order relative to the level path is the real one. Differences from a
  * real connection: there is no client, so no packet ever arrives (no movement, no actions unless a test calls a handler
- * itself); the driver reads every packet the server queued on the embedded channel and counts health and experience
- * packets; it answers each keepalive challenge immediately with the matching {@code ServerboundKeepAlivePacket}, as a
+ * itself); the driver reads every packet the server queued on the embedded channel and counts health packets; it
+ * answers each keepalive challenge immediately with the matching {@code ServerboundKeepAlivePacket}, as a
  * client would, so a test longer than 30 seconds is not kicked; and the real path for real clients is not exercised.
  *
  * <p>Tasks registered with {@link #afterEachServerTick} run right after the driven connection ticks, so they see the
@@ -47,7 +47,7 @@ final class ConnectionDriver {
     private static boolean registered;
     private static final List<Driven> DRIVEN = new ArrayList<>();
     private static final List<BooleanSupplier> AFTER = new ArrayList<>();
-    private static Throwable error;
+    private static final FirstError ERROR = new FirstError();
 
     private ConnectionDriver() {
     }
@@ -59,9 +59,6 @@ final class ConnectionDriver {
         Runnable beforeConnectionTick;
         /** Health packets sent in each connection tick, in order. */
         final List<Integer> healthPackets = new ArrayList<>();
-        /** Experience packets sent in each connection tick, in order. */
-        final List<Integer> experiencePackets = new ArrayList<>();
-        int connectionTicks;
 
         private Driven(ServerPlayer player) {
             this.player = player;
@@ -89,9 +86,7 @@ final class ConnectionDriver {
 
     /** The first error thrown by a task or a driven tick since the last call, or {@code null}. */
     static Throwable takeError() {
-        Throwable e = error;
-        error = null;
-        return e;
+        return ERROR.take();
     }
 
     private static void register() {
@@ -126,9 +121,7 @@ final class ConnectionDriver {
                 tick(d);
             } catch (RuntimeException | Error e) {
                 LocalTime.LOGGER.error("LocalTime GameTest connection driver failed for {}", p.getName().getString(), e);
-                if (error == null) {
-                    error = e;
-                }
+                ERROR.record(e);
                 DRIVEN.remove(d);
             }
         }
@@ -138,9 +131,7 @@ final class ConnectionDriver {
                 done = t.getAsBoolean();
             } catch (RuntimeException | Error e) {
                 LocalTime.LOGGER.error("LocalTime GameTest after-tick task failed", e);
-                if (error == null) {
-                    error = e;
-                }
+                ERROR.record(e);
                 done = true;
             }
             if (done) {
@@ -153,14 +144,11 @@ final class ConnectionDriver {
         Connection connection = d.player.connection.getConnection();
         connection.tick(); // what ServerConnectionListener.tick does for a real, connected connection
         int health = 0;
-        int experience = 0;
         if (connection.channel() instanceof EmbeddedChannel channel) {
             Object message;
             while ((message = channel.readOutbound()) != null) {
                 if (message instanceof ClientboundSetHealthPacket) {
                     health++;
-                } else if (message instanceof ClientboundSetExperiencePacket) {
-                    experience++;
                 } else if (message instanceof ClientboundKeepAlivePacket keepAlive) {
                     d.player.connection.handleKeepAlive(new ServerboundKeepAlivePacket(keepAlive.getId()));
                 } else if (!(message instanceof Packet<?>)) {
@@ -169,7 +157,5 @@ final class ConnectionDriver {
             }
         }
         d.healthPackets.add(health);
-        d.experiencePackets.add(experience);
-        d.connectionTicks++;
     }
 }

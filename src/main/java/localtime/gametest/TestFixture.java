@@ -1,8 +1,14 @@
 package localtime.gametest;
 
+import com.mojang.authlib.GameProfile;
+import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import localtime.LocalTime;
+import localtime.config.ServerConfig;
+import localtime.field.ActivationResult;
+import localtime.field.Field;
 import localtime.field.FieldIndex;
 import localtime.field.FieldManager;
 import net.minecraft.gametest.framework.GameTestAssertException;
@@ -12,13 +18,18 @@ import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
+import net.minecraft.network.Connection;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTickRateManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 
@@ -95,6 +106,60 @@ final class TestFixture {
         return player;
     }
 
+    /**
+     * Places {@code player} (made by the test from {@code cookie}) in the real {@link PlayerList} on an embedded
+     * connection, as {@code GameTestHelper.makeMockServerPlayerInLevel} does, and takes over its clean-up as
+     * {@link #adopt} does.
+     */
+    <P extends ServerPlayer> P join(P player, CommonListenerCookie cookie, boolean operator) {
+        Connection connection = new Connection(PacketFlow.SERVERBOUND);
+        new EmbeddedChannel(connection);
+        server.getPlayerList().placeNewPlayer(connection, player, cookie);
+        return adopt(player, operator);
+    }
+
+    /** The login cookie of a new mock player called {@code name} with a random UUID. */
+    static CommonListenerCookie cookie(String name) {
+        return CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), name), false);
+    }
+
+    /** Switches on {@code owner}'s field at {@code rate}; fails unless it is activated. */
+    void activate(ServerPlayer owner, int rate) {
+        helper.assertValueEqual(manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+    }
+
+    /** The test's one field in this tick's index; fails unless there is exactly one. */
+    Field onlyField() {
+        FieldIndex index = index();
+        helper.assertValueEqual(index.size(), 1, "fields in the index");
+        return index.fields().get(0);
+    }
+
+    /**
+     * The centre of the test's one field in this tick's index. Also force-loads the chunks around it, out to the
+     * radius plus {@code margin} blocks.
+     */
+    Vec3 fieldCentre(int margin) {
+        Field f = onlyField();
+        Vec3 c = new Vec3(f.x(), f.y(), f.z());
+        forceChunksAround(c, ServerConfig.radius() + margin);
+        return c;
+    }
+
+    /** A still, silent, invulnerable, persistent pig without AI or gravity at {@code at}, added as {@link #add}. */
+    Pig stillPig(Vec3 at) {
+        Pig pig = EntityType.PIG.create(level());
+        helper.assertTrue(pig != null, "could not create a pig");
+        pig.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+        pig.setNoAi(true);
+        pig.setNoGravity(true);
+        pig.setInvulnerable(true);
+        pig.setPersistenceRequired();
+        pig.setSilent(true);
+        pig.setDeltaMovement(Vec3.ZERO);
+        return add(pig);
+    }
+
     /** Runs {@code action} at the start of {@link #cleanup()}, once, on every outcome. */
     void onCleanup(Runnable action) {
         cleanupActions.add(action);
@@ -168,6 +233,21 @@ final class TestFixture {
         for (Vec3 p : positions) {
             helper.assertTrue(level().isPositionEntityTicking(BlockPos.containing(p)),
                     "waiting for test positions to be entity-ticking");
+        }
+    }
+
+    /** Fails (so a sequence wait retries) until every position exists and ticks block entities. */
+    void assertBlockTicking(BlockPos... positions) {
+        for (BlockPos p : positions) {
+            helper.assertTrue(p != null && level().shouldTickBlocksAt(p), "waiting for block-ticking positions");
+        }
+    }
+
+    /** Fails (so a sequence wait retries) until every position ticks block entities and entities. */
+    void assertChunksTicking(BlockPos... positions) {
+        for (BlockPos p : positions) {
+            helper.assertTrue(level().shouldTickBlocksAt(p) && level().isPositionEntityTicking(p),
+                    "waiting for ticking chunks at " + p);
         }
     }
 
