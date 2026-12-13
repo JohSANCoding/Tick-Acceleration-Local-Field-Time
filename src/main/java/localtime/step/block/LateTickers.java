@@ -13,13 +13,13 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 
 /**
- * Unit W4c, rule S10: tickers created (added, rebound or woken) during one level's tick do not wait for the next tick
- * when their field earns two or more steps. They step in the {@code "lateBlockEntities"} group, right after the
- * block-entity group of every round from their first round up to the field's steps. Owned by the level's
- * {@link BlockEntityStepper}. Server thread only.
+ * Tickers created (added, rebound or woken) during a tick whose field earns two or more steps: they step in the late
+ * group, right after the block-entity group, in every remaining round up to the field's steps. Without this a piston's
+ * moving block would finish local ticks after its redstone and a sticky piston would drop its block. Owned by
+ * {@link BlockEntityStepper}; server thread only.
  */
 final class LateTickers {
-    /** Unit W4c, S10: the late-ticker group's one driver target per tick. */
+    /** The late group's one driver target per tick. */
     private static final Object LATE_DRIVER = new Object() {
         @Override
         public String toString() {
@@ -31,13 +31,12 @@ final class LateTickers {
     private final RoundScheduler scheduler;
     private final TickerSlots slots;
     private final FieldClocks fieldClocks;
-    /** Unit W4c, S10: the group right after the block-entity group that steps tickers created during the tick. */
     private final RoundScheduler.Group<Object> lateGroup;
-    /** S10: tickers added or rebound during this tick at a position whose field earns two or more steps. */
+    /** Tickers added or rebound during this tick at a position whose field earns two or more steps. */
     private final ArrayList<Late> late = new ArrayList<>();
-    /** S10: whether tickers added now can be late tickers (from {@link #begin} to {@link #endTick}, while running). */
+    /** Whether tickers added now can be late tickers (from {@link #begin} to {@link #endTick}, while running). */
     private boolean lateOpen;
-    /** S10: steps taken by late tickers in extra rounds this tick; for tests and diagnostics. */
+    /** Steps taken by late tickers in extra rounds this tick; for tests and diagnostics. */
     private int lateSteps;
 
     LateTickers(ServerLevel level, RoundScheduler scheduler, TickerSlots slots, FieldClocks fieldClocks) {
@@ -63,7 +62,6 @@ final class LateTickers {
      * of {@code index} earns two or more steps ({@code running}: the level runs normally), adds this tick's driver.
      */
     void begin(FieldIndex index, boolean running) {
-        // W4c, S10: a driver for tickers created during this tick, when some field earns two or more steps.
         late.clear();
         lateSteps = 0;
         int maxSteps = 0;
@@ -78,19 +76,16 @@ final class LateTickers {
         }
     }
 
-    /** Called by {@link LevelStepper#runExtraRounds()} after the last round: tickers added from now on wait (S10). */
+    /** Called by {@link LevelStepper#runExtraRounds()} after the last round: tickers added from now on wait. */
     void endTick() {
         lateOpen = false;
         late.clear();
     }
 
     /**
-     * S10: a ticker added or rebound during round {@code r} of this tick, at a position whose governing field earns
-     * {@code N >= 2} steps, steps in the late group of every round from its first round
-     * ({@link ScheduledTickRule#lateFirstRound}) to {@code N}; in round one its step is vanilla's own call (if vanilla
-     * visits it: a ticker added during vanilla's block-entity phase waits in vanilla's pending list). Its clock starts
-     * now at the field's phase before this tick's advance, so it ends the tick in phase with the field and is planned
-     * as an ordinary ticker from the next tick on. This replaces "new tickers wait" for such positions.
+     * Plans a ticker added, rebound or woken now, if its field earns N >= 2 steps: it steps in the late group of every
+     * round from its first ({@link ScheduledTickRule#lateFirstRound}) to N, and in round one through vanilla's own call
+     * if vanilla visits it. Its clock starts at the field's phase, so it is in phase from the next tick on.
      */
     void candidate(TickingBlockEntity ticker, BlockEntity blockEntity, boolean wake, FieldIndex index) {
         if (!lateOpen || blockEntity == null || blockEntity.getLevel() != level) {
@@ -138,7 +133,7 @@ final class LateTickers {
         late.add(new Late(slot, first, n));
     }
 
-    /** S10: the late group's step in extra round {@code round}. */
+    /** The late group's step in extra round {@code round}. */
     private void stepLate(int round) {
         slots.markGroupRound(round);
         for (int i = 0; i < late.size(); i++) { // tickers added now have a later first round and are skipped
@@ -152,7 +147,7 @@ final class LateTickers {
         }
     }
 
-    /** S10: steps late tickers took in extra rounds in the current (or last) tick. */
+    /** Steps late tickers took in extra rounds in the current (or last) tick. */
     int lateSteps() {
         return lateSteps;
     }

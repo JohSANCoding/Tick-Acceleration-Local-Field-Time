@@ -8,7 +8,6 @@ import localtime.step.LevelStepper;
 import localtime.step.RoundScheduler;
 import localtime.step.StepLevel;
 import localtime.time.BlockOwnTime;
-import localtime.time.HopperClock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
@@ -17,122 +16,10 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 /**
- * The Minecraft-side bridge that steps the block entities of one {@link ServerLevel} on their local clocks
- * (Local-Time.md, page 3, and page 4, "Block entities"). It is owned by the level's {@link LevelStepper}, so it exists
- * exactly while the level's field index is non-empty, and it is the scheduler's second phase group, after entities.
- *
- * <p><b>Targets.</b> A target is one live ticking wrapper of {@code Level.blockEntityTickers} (a chunk's
- * {@code RebindableTickingBlockEntityWrapper}) together with the block entity it is bound to. Any other kind of
- * {@code TickingBlockEntity} a mod may add directly is left to vanilla: one ordinary call per tick, no clock. Every
- * block entity is a target; none is exempt (trial spawners and vaults were, under D32, until unit W4e).
- *
- * <p><b>Own time of trial spawners and vaults (unit W4e).</b> They keep deadlines as absolute times, saved with the
- * block and partly written outside their ticker, so instead of a step context they keep a persistent own-time offset
- * ({@link BlockOwnTime}): before every extra step of such a block entity that follows a call it already took this tick the
- * offset grows by one ({@link TickerSlots#extraStep}), and on a tick a slow field withholds vanilla's call it shrinks by one
- * ({@link #roundOne}). Their reads of the game time, inside and outside the ticker, see own time, which therefore
- * advances by one per ticker call at every rate. Only these two classes are affected; every other block entity pays
- * one {@code instanceof} per call decision.
- *
- * <p><b>Round one is vanilla's call.</b> {@code LevelMixin} conditions vanilla's own
- * {@code ticker.tick()} call in {@code Level.tickBlockEntities} on {@link #roundOne}, which runs after vanilla's
- * removal check, frozen check and {@code shouldTickBlocksAt} check. It decides the ticker's steps for this tick and
- * lets vanilla make the call (one or more steps) or skips it (zero steps at a slow rate). Tickers that earned two or
- * more steps join the scheduler's block-entity group in vanilla's order; {@link LevelStepper#runExtraRounds()} runs
- * rounds 2 and up after {@code tickBlockEntities()}, where every extra step calls the same live wrapper's
- * {@code tick()} (so vanilla's bound-ticker checks, its profiler scope and NeoForge's {@code TimeTracker} and
- * {@code removeErroringBlockEntities} handling all run as in round one).
- *
- * <p><b>Rate assignment.</b> Once per ticker per tick, at the centre of its block, by {@link FieldIndex#resolve} on
- * this tick's index. {@code null} is a final exit: the ticker's clock is discarded and vanilla makes its one ordinary
- * call. The clock ({@link TickerClock}: phase and local elapsed counter) is kept per wrapper and also records the
- * position and block entity it belongs to; a wrapper found bound to a different block entity or position starts a
- * new clock. Clocks are never saved. They are discarded on final exit, swept at the start of each tick once their
- * wrapper is removed (block broken or replaced, chunk unloaded) or rebound to another block entity or once no field in
- * this tick's index covers their position (even if vanilla does not visit the ticker), and dropped with this object
- * when the level's index becomes empty.
- *
- * <p><b>Field clocks.</b> Each field (by owner) also has a phase of its own ({@link FieldClocks}), advanced by the
- * field's rate once per level tick in {@link #begin} while the level runs normally, kept across rate changes and
- * dropped when the owner no longer has a field in this level's index. A ticker's clock is created (its first planned
- * tick in a field) at the governing field's phase from before this tick's advance, so at a fractional rate every
- * ticker of one field steps on the same outer ticks however far apart they were placed; hoppers in a loop then see
- * vanilla's cooldown order (finding F1). After that the phase is the ticker's own: a ticker whose governing field
- * changes (another owner's field becomes nearest) keeps it, and a ticker that misses ticks its field does not (its
- * chunk is not block-ticking, or see "Not really ticked" below) falls out of step with that field until its clock is
- * discarded.
- *
- * <p><b>Not really ticked.</b> A ticker whose chunk says it would not tick now ({@code LevelChunk.isTicking(pos)}:
- * outside the world border, or the chunk's entities are not loaded yet) gets vanilla's one call, which does nothing,
- * with no clock advance, no extra steps and no observer call, both in round one and in the recheck before every extra
- * step (finding F5). The other no-op inside vanilla's bound ticker, a block state that is not valid for the block
- * entity's type (vanilla logs it and skips the ticker), is not checked: such a ticker's clock still advances and its
- * extra steps are empty calls.
- *
- * <p><b>New tickers.</b> A wrapper added to the level ({@code Level.addBlockEntityTicker}) or rebound to a
- * different block entity during this tick takes one ordinary vanilla call this tick (if vanilla visits it); it is
- * planned from the next tick on. Unit W4c, rule S10: if its position's governing field earns two or more steps this
- * tick, it also takes a step in the {@code "lateBlockEntities"} group (right after this one) of every round from the
- * round it was created in (or the next, if that round's block-entity group had already started) up to the field's
- * steps, with a clock started at the field's phase ({@link LateTickers#candidate}). Without that a piston's moving block
- * would finish several local ticks after its redstone, and a sticky piston would leave its block behind.
- *
- * <p><b>Local time.</b> While a planned target takes a step, {@link BlockStepContext#localGameTime} answers that step's local time
- * ({@link TickerClock}); the absolute-time adapters (beacon, conduit, daylight detector) read it instead
- * of {@code Level.getGameTime()}, and the hopper adapter reads the step's round ({@link BlockStepContext#stepRound},
- * {@link BlockStepContext#stepsEarned}). The step context names the block entity being stepped, and every adapter passes the block
- * entity it is working for: only that same block entity sees the local values. Anything else ticked or touched from
- * inside the step (for example another mod's accelerator calling a neighbour's ticker directly) sees vanilla's value
- * (finding F2). Outside a planned step every adapter sees vanilla's value. {@code Level.getGameTime} itself is never
- * changed. Modded block entities that keep a private clock (a network manager, wall-clock time) are out of scope:
- * they step at their local rate but read their own clocks unchanged.
- *
- * <p><b>Other mods: an interaction that was not checked against a real mod</b> (finding F6).
- * <ul>
- * <li>Another mod's condition or redirect on the same {@code ticker.tick()} call in {@code Level.tickBlockEntities}
- * (for example a lag limiter) can skip vanilla's call after {@link #roundOne} has already advanced the ticker's clock
- * and queued its extra steps; the extra steps then still run, so the clock advances on a tick where vanilla did not
- * tick the block entity.</li>
- * </ul>
- *
- * <p><b>Sleeping block entities (Lithium 0.15.4, checked against its bytecode).</b> Lithium puts idle furnaces,
- * hoppers, brewing stands, campfires, crafters and shulker boxes to sleep by rebinding the chunk's wrapper to a
- * stand-in ticker ({@code SleepingBlockEntity}: a no-op ticker whose position is {@code null}, which its own wrap of
- * {@code shouldTickBlocksAt} in {@code tickBlockEntities} filters out, so vanilla never calls it; and
- * {@code SleepUntilTimeBlockEntityTickInvoker}, which rebinds back and ticks the block entity once the game time
- * reaches the next tick). While asleep {@link TickerViews#blockEntityOf} answers {@code null}: the block entity takes
- * no steps (it is idle; a sleeping hopper is never on cooldown), and its clock is swept at the next tick's start.
- * Waking (a rebind from the stand-in back to the block entity the wrapper last had, see
- * {@link TickerViews.Wrapper#localtime$lastBlockEntity}) is handled so the block entity follows its field from the
- * wake on:
- * <ul>
- * <li>Woken between ticks (a player's action): nothing special; it is planned from the next tick with a clock at the
- * field's phase, like any ticker entering a field.</li>
- * <li>Woken during the tick: it joins like a new ticker, except that on a tick its slow field does not step it takes
- * no call ({@link #roundOne}), and woken during extra round {@code r} it steps from round {@code r} (in the late
- * group), not {@code r + 1}. Woken during round one after vanilla's loop has passed its position, it takes rounds 2
- * and up only (one step short at a fast rate; such a ticker cannot be told from one not yet visited).</li>
- * <li>Put to sleep after a step and woken later in the same tick: the new plan replaces the old one, which is retired
- * and takes no further step, and the new plan starts after the last round the block entity already took this tick.
- * A wrapper has at most one live plan in a tick, and a block entity takes at most its field's steps in a tick, at
- * most one per round.</li>
- * <li>A stand-in ticker in a field that earns no step this tick is not called ({@link #standInWaits}), so Lithium's
- * "sleep until the next tick" wakes on the field's next step, not on the next game tick.</li>
- * <li>Lithium marks a sleeping hopper's {@code tickedGameTime} as {@code Long.MAX_VALUE}; the hopper cooldown keys
- * treat it as a mark, not a time ({@link HopperClock#marked}).</li>
- * </ul>
- * The same holds for any mod that rebinds wrappers to stand-in tickers in the same way; none other was checked.
- *
- * <p><b>Cost.</b> With no field in the level there is no stepper and none of this runs. With a field: per level tick,
- * one hash lookup per field for the field clocks and one index lookup per clock for the sweep; per ticker that a field
- * covers, one chunk lookup
- * ({@code getChunkNow}, which loads nothing) and vanilla's {@code isTicking} (a world-border test, the chunk's full
- * status and one hash lookup of the chunk's entity status); per extra step, one {@code isTicking} more (the chunk is already looked up there).
- * A ticker outside every field, in a level that has a field, still pays on each vanilla call: unwrapping the ticker,
- * the "joined this tick" lookup and one spatial query that misses. It pays none of the chunk checks above. Not
- * measured; a machine room far from the field is a case to profile in W5.
- *
- * <p>Server thread only.
+ * Steps the block entities of one level: decides in round one whether vanilla's own {@code ticker.tick()} call runs,
+ * and gives each chunk's live ticker wrapper with two or more steps its slots in the block-entity group, where every
+ * extra step calls the same wrapper. Each ticker has a {@link TickerClock}, started at its field's phase; tickers
+ * created or woken during a tick join the late group. Owned by {@link LevelStepper}; server thread only.
  */
 public final class BlockEntityStepper {
     /** Test and diagnostics hook, called once per block-entity step of a level with a stepper. Normally null. */
@@ -142,7 +29,7 @@ public final class BlockEntityStepper {
     private final RoundScheduler scheduler;
     /** The planned tickers and the block-entity group (rounds 2 and up). */
     private final TickerSlots slots;
-    /** Unit W4c, S10: tickers created during the tick, in the group right after the block-entity group. */
+    /** Tickers created during the tick, in the group right after the block-entity group. */
     private final LateTickers late;
     /** Wrappers added, rebound or woken during this tick. */
     private final TickerJoins joins = new TickerJoins();
@@ -166,12 +53,11 @@ public final class BlockEntityStepper {
         return null;
     }
 
-    /** Unit W4b: steps {@code field} earns this tick by its field clock ({@link FieldClocks#steps}). */
+    /** Steps {@code field} earns this tick by its field clock. */
     public int fieldSteps(Field field) {
         return fieldClocks.steps(field);
     }
 
-    /** Unit W4c, S11: the clocks of this level's fields. */
     public FieldClocks fieldClocks() {
         return fieldClocks;
     }
@@ -230,21 +116,16 @@ public final class BlockEntityStepper {
         }
         if (!isTickingNow(pos)) {
             // Vanilla's bound ticker would do nothing (outside the world border, or the chunk's entities are not
-            // loaded): its one call goes ahead, with no clock advance, no extra steps and no new clock (F5).
+            // loaded): its one call goes ahead, with no clock advance, no extra steps and no new clock.
             return true;
         }
         return slots.roundOne(ticker, blockEntity, pos, field);
     }
 
     /**
-     * Whether vanilla's call to {@code ticker}, a live wrapper bound to another mod's stand-in ticker (not a vanilla
-     * bound ticker), is withheld this tick: its position is in a field that earns no step this tick and its chunk
-     * would tick it. Lithium's "sleep until the next tick" ticker is such a stand-in; it wakes the block entity and
-     * ticks it in the same call, which would be a step the slow field did not grant. On a tick the field steps (or
-     * outside every field) the stand-in gets vanilla's one call. No block entity is exempt from fields any more: trial
-     * spawners and vaults, exempt under D32 until unit W4e, follow the field on their own time ({@link BlockOwnTime}).
-     * Lithium does not put them to sleep; a stand-in withheld for one would change no offset (only real calls and
-     * calls a field withholds from the block entity itself do).
+     * Whether vanilla's call to a wrapper bound to another mod's stand-in ticker is withheld: its field earns no step
+     * this tick. Lithium's "sleep until the next tick" stand-in wakes and ticks the block entity in one call, which
+     * would be a step the slow field did not grant; withheld, it wakes on the field's next step.
      */
     private boolean standInWaits(TickingBlockEntity ticker) {
         BlockPos pos = ticker.getPos();
@@ -254,7 +135,7 @@ public final class BlockEntityStepper {
         return stepsAt(pos) == 0 && isTickingNow(pos);
     }
 
-    /** Called at the head of {@code Level.tickBlockEntities}: round one's block-entity group starts (S10). */
+    /** Called at the head of {@code Level.tickBlockEntities}: round one's block-entity group starts. */
     public void beginRoundOne() {
         slots.beginRoundOne();
     }
@@ -275,9 +156,8 @@ public final class BlockEntityStepper {
 
     /**
      * Called when a chunk's live wrapper is about to be rebound from {@code previous} to {@code next}. A rebind from
-     * a ticker that is not a vanilla bound ticker (another mod's stand-in, such as Lithium's sleeping ticker) back to
-     * the block entity the wrapper had before is a wake ({@link LateTickers#candidate}, {@link #roundOne}); a rebind to
-     * a different block entity makes the wrapper new this tick.
+     * another mod's stand-in (such as Lithium's sleeping ticker) back to the wrapper's last block entity is a wake; a
+     * rebind to a different block entity makes the wrapper new this tick.
      */
     public static void onRebind(TickingBlockEntity wrapper, TickingBlockEntity previous, TickingBlockEntity next) {
         BlockEntity previousEntity = TickerViews.boundBlockEntity(previous);
@@ -297,9 +177,8 @@ public final class BlockEntityStepper {
     }
 
     /**
-     * Steps the position of {@code blockEntity} earns in the current tick of its level: its governing field's steps
-     * ({@link FieldClocks#steps}), or 1 if no field covers it or the level has no stepper.
-     * For the hopper cooldown adapters ({@link HopperClock#markedDestinationKey}). Never loads a chunk.
+     * Steps the position of {@code blockEntity} earns this tick: its governing field's steps, or 1 outside every field
+     * or without a stepper. For the hopper cooldown adapters. Never loads a chunk.
      */
     public static int stepsThisTick(BlockEntity blockEntity) {
         Level level = blockEntity.getLevel();
@@ -321,12 +200,12 @@ public final class BlockEntityStepper {
         return field == null ? 1 : fieldClocks.steps(field);
     }
 
-    /** Called by {@link LevelStepper#runExtraRounds()} after the last round: tickers added from now on wait (S10). */
+    /** Called by {@link LevelStepper#runExtraRounds()} after the last round: tickers added from now on wait. */
     public void endTick() {
         late.endTick();
     }
 
-    /** S10: steps late tickers took in extra rounds in {@code level}'s current (or last) tick. For tests. */
+    /** Steps late tickers took in extra rounds in {@code level}'s current (or last) tick. For tests. */
     public static int lateSteps(ServerLevel level) {
         BlockEntityStepper stepper = forLevel(level);
         return stepper == null ? 0 : stepper.late.lateSteps();
@@ -344,7 +223,7 @@ public final class BlockEntityStepper {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // Local time for the absolute-time adapters ({@link BlockStepContext}); kept here for tests
+    // Local time for the absolute-time adapters (BlockStepContext); kept here for tests
 
     /** As {@link BlockStepContext#localGameTime}. */
     public static long localGameTime(BlockEntity blockEntity, long vanilla) {

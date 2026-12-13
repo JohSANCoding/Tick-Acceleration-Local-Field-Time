@@ -1,23 +1,12 @@
 package localtime.step.block;
 
 import localtime.rate.StepClock;
-import localtime.step.FieldClocks;
 
 /**
- * The clock of one block-entity ticker inside a field: its quarter-step phase (Local-Time.md, page 3) plus a local
- * elapsed counter (page 4, "adapt that specific read to a local elapsed counter").
- *
- * <p><b>Local time.</b> The ticker's {@code k}-th step of an outer tick sees local time {@code base() + k - 1}. The
- * counter starts at the level's game time when the clock is created (the ticker enters a field) and then advances by
- * exactly one per simulation step, so 80 steps at 1/4x cover 80 local ticks spread over 320 outer ticks, and four
- * steps in one outer tick see four consecutive local ticks. While the ticker is outside every field it has no clock
- * and reads the game time unchanged, so outside a field local time and game time are the same value.
- *
- * <p><b>Starting phase.</b> {@link BlockEntityStepper} creates a ticker's clock at the phase its governing field had
- * before the current tick's advance ({@link FieldClocks#phaseBefore}), so tickers in one field share a phase however
- * far apart they entered it (W4a, finding F1). From then on the phase is the ticker's own.
- *
- * <p>No Minecraft or NeoForge types, so this is testable on a plain JVM. Not thread-safe.
+ * The clock of one block-entity ticker inside a field: its quarter-step phase and a local time that starts at the game
+ * time when the ticker enters a field and advances by one per step, so the k-th step of a tick sees
+ * {@code base() + k - 1}. It is created at its field's phase and then keeps its own. Not saved; outside a field there
+ * is no clock and the game time is read unchanged. Pure; not thread-safe.
  */
 public final class TickerClock {
     private int phase;

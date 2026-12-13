@@ -28,7 +28,7 @@ final class TickerSlots {
     private final FieldClocks fieldClocks;
     /** Clock of each ticker inside a field, by live wrapper. Never saved. */
     private final Reference2ObjectOpenHashMap<TickingBlockEntity, Slot> slots = new Reference2ObjectOpenHashMap<>();
-    /** S10: the highest round whose block-entity group has started this tick (1: vanilla's own phase); 0 if none. */
+    /** The highest round whose block-entity group has started this tick (1: vanilla's own phase); 0 if none. */
     private int groupRoundStarted;
     /**
      * Counts this stepper's ticks ({@link BlockEntityStepper#begin}): tells a slot's step record of this tick from an
@@ -63,17 +63,17 @@ final class TickerSlots {
         return tickSerial;
     }
 
-    /** S10: no block-entity group has started yet this tick. */
+    /** No block-entity group has started yet this tick. */
     void resetGroupRound() {
         groupRoundStarted = 0;
     }
 
-    /** S10: the highest round whose block-entity group has started this tick; 0 if none. */
+    /** The highest round whose block-entity group has started this tick; 0 if none. */
     int groupRoundStarted() {
         return groupRoundStarted;
     }
 
-    /** Called at the head of {@code Level.tickBlockEntities}: round one's block-entity group starts (S10). */
+    /** Called at the head of {@code Level.tickBlockEntities}: round one's block-entity group starts. */
     void beginRoundOne() {
         if (!scheduler.isRunning()) {
             groupRoundStarted = Math.max(groupRoundStarted, 1);
@@ -111,7 +111,6 @@ final class TickerSlots {
         }
     }
 
-    /** The slot of {@code ticker}, or {@code null}. */
     Slot get(TickingBlockEntity ticker) {
         return slots.get(ticker);
     }
@@ -135,7 +134,8 @@ final class TickerSlots {
         long packed = pos.asLong();
         Slot slot = slots.get(ticker);
         if (slot == null || slot.blockEntity != blockEntity || slot.pos != packed) {
-            // A new clock starts in phase with its governing field, as the field was before this tick's advance (F1).
+            // A new clock starts in phase with its governing field, as the field was before this tick's advance, so
+            // all tickers of a field step on the same ticks (hoppers in a loop keep vanilla's cooldown order).
             slot = new Slot(ticker, blockEntity, packed, fieldClocks.phaseBefore(field.owner()));
             Slot previous = slots.put(ticker, slot);
             if (previous != null) {
@@ -144,7 +144,7 @@ final class TickerSlots {
         }
         int steps = slot.clock.advance(field.rateQuarters(), level.getGameTime());
         if (steps == 0) {
-            BlockOwnTime.withheld(blockEntity, level); // W4e, T2: own time stands still on a tick without a call
+            BlockOwnTime.withheld(blockEntity, level); // own time stands still on a tick without a call
             return false; // slow field, no step earned this tick: not ticked at all
         }
         slot.earned = steps;
@@ -163,13 +163,13 @@ final class TickerSlots {
     // ---------------------------------------------------------------------------------------------------------------
     // Extra rounds
 
-    /** The recheck before every extra step (unit W4a, requirement 7). Never loads a chunk. */
+    /** The recheck before every extra step. Never loads a chunk. */
     boolean stillEligible(Slot slot) {
         if (scheduler.isRunning()) {
-            markGroupRound(scheduler.currentRound()); // S10: this round's block-entity group has started
+            markGroupRound(scheduler.currentRound()); // this round's block-entity group has started
         }
         if (slot.retired) {
-            return false; // replaced by a newer plan for the same wrapper ({@link LateTickers#candidate})
+            return false; // replaced by a newer plan for the same wrapper (LateTickers.candidate)
         }
         TickingBlockEntity ticker = slot.ticker;
         BlockEntity blockEntity = slot.blockEntity;
@@ -183,7 +183,7 @@ final class TickerSlots {
             return false;
         }
         // Still the live wrapper registered for this position in its chunk (getChunkNow never loads a chunk), and the
-        // chunk would really tick it now (vanilla's LevelChunk.isTicking, the check inside the bound ticker; F5).
+        // chunk would really tick it now (vanilla's LevelChunk.isTicking, the check inside the bound ticker).
         BlockPos pos = blockEntity.getBlockPos();
         LevelChunk chunk = level.getChunkSource().getChunkNow(
                 SectionPos.blockToSectionCoord(BlockPos.getX(slot.pos)),
@@ -202,7 +202,7 @@ final class TickerSlots {
         long savedTime = BlockStepContext.contextTime;
         int savedRound = BlockStepContext.contextRound;
         int savedEarned = BlockStepContext.contextEarned;
-        BlockOwnTime.extraCall(slot.blockEntity, level); // W4e, T2: one more call this tick, one more tick of own time
+        BlockOwnTime.extraCall(slot.blockEntity, level); // one more call this tick, one more tick of own time
         BlockStepContext.setContext(slot.blockEntity, slot.clock.base() + slot.taken - 1, slot.taken, slot.earned);
         try {
             BlockEntityStepper.notifyObserver(slot.blockEntity);
