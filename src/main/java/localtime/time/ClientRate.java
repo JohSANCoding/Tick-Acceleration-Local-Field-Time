@@ -42,8 +42,8 @@ public final class ClientRate {
 
     /**
      * The client's rate from the local player's state: the covering field's rate {@code fieldRate} (0 for none) if the
-     * player is {@code eligible} (alive, not a spectator, riding nothing, carrying nothing, level running normally),
-     * otherwise 4.
+     * player is {@code eligible} (alive, not a spectator, alone in its ride group and carrying nothing, level running
+     * normally), otherwise 4.
      */
     public static int decide(boolean eligible, int fieldRate) {
         return eligible && fieldRate > 0 ? fieldRate : NORMAL;
