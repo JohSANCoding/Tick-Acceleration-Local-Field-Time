@@ -9,7 +9,7 @@ import net.minecraft.server.level.ServerPlayer;
  * tick is N >= 2 steps joins it once, at its level path ({@link PlayerStepper#onLevelPath}), with N as its step count;
  * at the start of round r it runs that player's living step {@code P_(r-1)} for every player with N >= r
  * ({@link PlayerStepper#runItem}). The player's level-path item {@code L_r} of the same round runs later, from its slot
- * in the entities' group ({@link LevelStepper}), at its place in the entity order.
+ * in the entities' group ({@link EntityStepper}), at its place in the entity order.
  *
  * <p>While a {@code P_(r-1)} runs, the round its scheduled ticks are shifted for (rule S4) is r - 1, the step it belongs
  * to ({@link LevelStepper#schedulingRound}). Server thread only.

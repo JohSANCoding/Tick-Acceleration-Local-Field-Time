@@ -56,7 +56,7 @@ import net.minecraft.world.level.Level;
  * keep vanilla's timing). The field is resolved at the feet of the player's root vehicle (its own feet when unmounted;
  * Local-Time.md, page 2).
  *
- * <p><b>Mounted players (unit W3c).</b> A riding player's decision is the group's (rule R2): {@link LevelStepper} makes
+ * <p><b>Mounted players (unit W3c).</b> A riding player's decision is the group's (rule R2): {@link EntityStepper} makes
  * a plan led by the player at its snapshot and commits the player's decision at the group's first visit in round one
  * ({@link #useGroupDecision}); the root and every other member take that many steps. On a 0-step tick nothing in the
  * group ticks (rule R3). Round one is vanilla's {@code tickNonPassenger(root)}, the player's {@code rideTick} included
@@ -268,7 +268,7 @@ public final class PlayerStepper {
     /**
      * Unit W3c: the player of the group whose root vehicle is {@code root} if that group is a player group whose
      * player is eligible ({@link #eligibleGroup}) and rides (is not the root itself); otherwise {@code null}. The
-     * snapshot of {@link LevelStepper} makes a plan led by that player.
+     * snapshot of {@link EntityStepper} makes a plan led by that player.
      */
     static ServerPlayer soloRiderOf(Entity root) {
         return EntityRideGroups.soloPlayerOf(root) instanceof ServerPlayer p && p != root && eligibleGroup(p) ? p : null;
