@@ -182,6 +182,8 @@ public final class LevelStepper {
     private final RoundScheduler.Group<Member> entities;
     /** Unit W4a: the block-entity phase group, added to the scheduler after the entity group. */
     private final BlockEntityStepper blockEntities;
+    /** Unit W4b: the random-tick phase group, the scheduler's first (vanilla: random ticks before entities). */
+    private final RandomTickStepper randomTicks;
 
     /** Phase (1 to 3) of each root entity inside a field; absent means 0. Never saved. */
     private final Reference2IntOpenHashMap<Entity> phases = new Reference2IntOpenHashMap<>();
@@ -206,6 +208,7 @@ public final class LevelStepper {
     private LevelStepper(ServerLevel level) {
         this.level = level;
         this.access = (StepLevel) level;
+        this.randomTicks = new RandomTickStepper(level, scheduler); // W4b: registered first, so it runs first
         this.entities = scheduler.addGroup("entities", new RoundScheduler.Stepper<>() {
             @Override
             public boolean stillEligible(Member target) {
@@ -223,6 +226,11 @@ public final class LevelStepper {
     /** Unit W4a: this level's block-entity stepper (the scheduler's second phase group). */
     BlockEntityStepper blockEntities() {
         return blockEntities;
+    }
+
+    /** Unit W4b: this level's random-tick stepper (the scheduler's first phase group). */
+    RandomTickStepper randomTicks() {
+        return randomTicks;
     }
 
     /** Registers the game-bus listeners. Called once from the mod constructor. */
@@ -315,6 +323,7 @@ public final class LevelStepper {
         }
         dropStalePhases(planned);
         blockEntities.begin(index);
+        randomTicks.begin(index, blockEntities); // after the field clocks have advanced
     }
 
     /** Forgets this tick's plans and members; pooled records drop their entity references. */

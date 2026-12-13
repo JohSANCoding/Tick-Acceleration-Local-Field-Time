@@ -15,7 +15,8 @@
     "LocalTimeConduitMixin",
     "LocalTimeDaylightDetectorMixin",
     "ServerGamePacketListenerImplAccessor",
-    "ServerPlayerMixin"
+    "ServerPlayerMixin",
+    "ServerLevelRandomTickMixin"
   ],
   "injectors": {
     "defaultRequire": 1

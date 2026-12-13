@@ -282,6 +282,53 @@ class FieldIndexTest {
     }
 
     @Test
+    void maxOverSectionSeesExactlyTheFieldsBucketedThere() {
+        Field fast = field(LOW, 8.0, 72.0, 8.0, 8, 16);   // centre of section (0, 4, 0)
+        Field slow = field(HIGH, 30.0, 72.0, 8.0, 8, 1);  // centre in section (1, 4, 0)
+        FieldIndex index = FieldIndex.of(List.of(fast, slow));
+        assertEquals(-1, FieldIndex.EMPTY.maxOverSection(0, 4, 0, Field::rateQuarters, -1));
+        assertEquals(16, index.maxOverSection(0, 4, 0, Field::rateQuarters, -1));
+        assertEquals(16, index.maxOverSection(1, 4, 0, Field::rateQuarters, -1), "both reach (1,4,0)");
+        assertEquals(1, index.maxOverSection(2, 4, 0, Field::rateQuarters, -1), "only the slow one");
+        assertEquals(-1, index.maxOverSection(5, 4, 5, Field::rateQuarters, -1));
+        assertEquals(-1, index.maxOverSection(0, 6, 0, Field::rateQuarters, -1));
+        // Agrees with "some field covers a block of the section" on a scan of the neighbourhood.
+        for (int sx = -2; sx <= 3; sx++) {
+            for (int sy = 2; sy <= 6; sy++) {
+                for (int sz = -2; sz <= 2; sz++) {
+                    boolean covered = false;
+                    for (int x = 0; x < 16 && !covered; x++) {
+                        for (int y = 0; y < 16 && !covered; y++) {
+                            for (int z = 0; z < 16 && !covered; z++) {
+                                covered = index.resolveBlock(sx * 16 + x, sy * 16 + y, sz * 16 + z) != null;
+                            }
+                        }
+                    }
+                    if (covered) {
+                        assertTrue(index.maxOverSection(sx, sy, sz, f -> 1, 0) == 1,
+                                "a section with a covered block is touched: " + sx + "," + sy + "," + sz);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void maxOverSectionDoesNotAllocate() {
+        FieldIndex index = FieldIndex.of(List.of(field(LOW, 0, 64, 0, 8, 16), field(HIGH, 6, 64, 0, 8, 1)));
+        java.util.function.ToIntFunction<Field> rate = Field::rateQuarters;
+        long[] sink = new long[2];
+        AllocationProbe.assertAllocatesLessThan(64 * 1024, 100_000, 1_000_000, () -> {
+            long i = sink[1]++;
+            int sx = (int) (i % 20) - 10;
+            int sz = (int) ((i / 20) % 20) - 10;
+            sink[0] += index.maxOverSection(sx, 4, sz, rate, 0);   // hits and misses
+            sink[0] += FieldIndex.EMPTY.maxOverSection(sx, 4, sz, rate, 0);
+        });
+        assertTrue(sink[0] > 0);
+    }
+
+    @Test
     void queriesDoNotAllocate() {
         List<Field> fields = List.of(
                 field(LOW, 0, 64, 0, 8, 16),

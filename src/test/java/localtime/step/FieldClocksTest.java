@@ -33,6 +33,24 @@ class FieldClocksTest {
     }
 
     @Test
+    void stepsAreWhatTheFieldEarnsThisTick() {
+        FieldClocks clocks = new FieldClocks();
+        int[] quarter = new int[8];
+        for (int t = 0; t < 8; t++) {
+            clocks.tick(List.of(field(A, 1)), true);
+            quarter[t] = clocks.steps(field(A, 1));
+        }
+        assertArrayEquals(new int[] {0, 0, 0, 1, 0, 0, 0, 1}, quarter);
+        clocks.tick(List.of(field(A, 16)), true);
+        assertEquals(4, clocks.steps(field(A, 16)));
+        clocks.tick(List.of(field(A, 6)), true); // phase 0 + 6: 1 step, phase 2
+        assertEquals(1, clocks.steps(field(A, 6)));
+        clocks.tick(List.of(field(A, 6)), true); // 2 + 6 = 8: 2 steps
+        assertEquals(2, clocks.steps(field(A, 6)));
+        assertEquals(0, clocks.steps(field(B, 1)), "no clock: phase 0");
+    }
+
+    @Test
     void frozenTickAdvancesNothing() {
         FieldClocks clocks = new FieldClocks();
         clocks.tick(List.of(field(A, 2)), true); // 0 -> 2
