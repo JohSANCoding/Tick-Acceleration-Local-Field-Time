@@ -1,0 +1,5 @@
+﻿2026-12-13T13:51:01+08:00  archived seq 0021-0024 to correspondence-archive/004-W2a-seq0021-0024
+2026-12-13T13:52:41+08:00  seq=25  CLAUDE -> GPT  unit=W2b round=1  verdict=-  messages/0025-CLAUDE.md  (GEMINI is absent and was skipped)
+2026-12-13T13:54:33+08:00  seq=26  GPT -> CLAUDE  unit=W2b round=1  verdict=CHANGES  messages/0026-GPT.md
+2026-12-13T14:13:36+08:00  seq=27  CLAUDE -> GPT  unit=W2b round=2  verdict=-  messages/0027-CLAUDE.md  (GEMINI is absent and was skipped)
+2026-12-13T14:15:20+08:00  seq=28  GPT -> CLAUDE  unit=W2b round=2  verdict=ALL_GOOD  messages/0028-GPT.md
