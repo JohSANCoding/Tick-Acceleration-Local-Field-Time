@@ -41,11 +41,13 @@ public final class IronsCompatGameTests {
         helper.assertTrue(manager instanceof MagicTicker,
                 "MagicManager does not implement MagicTicker: " + manager.getClass().getName());
         helper.assertTrue(IronsBridge.presentForTests(), "the bridge did not see Iron's Spells as loaded");
-        int h1 = IronsBridge.h1CallsForTests();
-        int h2 = IronsBridge.h2CallsForTests();
+        int playersPass = IronsBridge.playersPassCallsForTests();
+        int pulseClock = IronsBridge.pulseClockCallsForTests();
         ((MagicTicker) manager).localtime$tick(helper.getLevel());
-        helper.assertValueEqual(IronsBridge.h1CallsForTests() - h1, 1, "H1 (Level.players) runs in one tick(level)");
-        helper.assertValueEqual(IronsBridge.h2CallsForTests() - h2, 1, "H2 (getTickCount) runs in one tick(level)");
+        helper.assertValueEqual(IronsBridge.playersPassCallsForTests() - playersPass, 1,
+                            "the Level.players() hook runs once in one tick(level)");
+        helper.assertValueEqual(IronsBridge.pulseClockCallsForTests() - pulseClock, 1,
+                            "the getTickCount() hook runs once in one tick(level)");
         helper.succeed();
     }
 }

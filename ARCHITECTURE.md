@@ -81,8 +81,9 @@ Who earns what:
   twice in a round and never beyond the snapshot allowance. A group carrying exactly one player follows that
   player's decision. The two guards apply to every caller, but only while this tick's plans exist (from the
   stepper's start of tick to the end of its extra rounds). While the game is not running normally at the snapshot
-  (`/tick freeze`), no plan is made and every call is vanilla's. Each root keeps its own phase across fields, so in a slow field it can step on a tick
-  on which the field's own clock (block entities, scheduled ticks, random ticks) earns nothing, and the reverse.
+  (`/tick freeze`), no plan is made and every call is vanilla's. Each root keeps its own phase across fields, so in
+  a slow field it can step on a tick on which the field's own clock (block entities, scheduled ticks, random ticks)
+  earns nothing, and the reverse.
 - **Players.** One decision per player per server tick, previewed at the snapshot and committed at first use. A
   server player's tick is split into level-path work (tick counter, mining clock, immunity timers) and the living
   step; with N steps both run N times, interleaved with the rounds, and the last living step is vanilla's own call in

@@ -51,8 +51,8 @@ public final class IronsBridge {
 
     /** Test hook: overrides {@link ServerConfig#IRONS_SPELLS_FOLLOW_FIELD} when not null. */
     private static Boolean followOverride;
-    private static int h1Calls;
-    private static int h2Calls;
+    private static int playersPassCalls;
+    private static int pulseClockCalls;
     private static int drivenSteps;
 
     private IronsBridge() {
@@ -87,7 +87,7 @@ public final class IronsBridge {
      * where, whatever order the two mods' level-tick listeners run in.
      */
     public static List<?> playersForPass(Level level, List<?> original, MagicTicker manager) {
-        h1Calls++;
+        playersPassCalls++;
         ServerPlayer s = stepping;
         if (s != null) {
             return List.of(s);
@@ -123,7 +123,7 @@ public final class IronsBridge {
 
     /** The server tick count Iron's mana pulse reads; during a driven step, the player's pulse clock. */
     public static int pulseClock(int original) {
-        h2Calls++;
+        pulseClockCalls++;
         State s = steppingState;
         return s != null ? s.pulseClock : original;
     }
@@ -201,17 +201,17 @@ public final class IronsBridge {
     public static void resetForTests() {
         STATES.clear();
         ticker = null;
-        h1Calls = 0;
-        h2Calls = 0;
+        playersPassCalls = 0;
+        pulseClockCalls = 0;
         drivenSteps = 0;
     }
 
-    public static int h1CallsForTests() {
-        return h1Calls;
+    public static int playersPassCallsForTests() {
+        return playersPassCalls;
     }
 
-    public static int h2CallsForTests() {
-        return h2Calls;
+    public static int pulseClockCallsForTests() {
+        return pulseClockCalls;
     }
 
     /** Test only: driven steps run since the last {@link #resetForTests}. */
