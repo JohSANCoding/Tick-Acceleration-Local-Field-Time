@@ -85,7 +85,8 @@ Who earns what:
   a slow field it can step on a tick on which the field's own clock (block entities, scheduled ticks, random ticks)
   earns nothing, and the reverse.
 - **Players.** One decision per player per server tick, previewed at the snapshot and committed at first use. A server
-  player's tick is split into level-path work (tick counter, mining clock, hurt-immunity timer) and the living step;
+  player's tick is split into level-path work (tick counter, mining clock, hurt-immunity timer) and the living step
+  (`Player.tick()` and the per-step work `doTick` runs right after it: container check, food tick, play statistics);
   with N steps both run N times, interleaved with the rounds, and the last living step is vanilla's own call in the
   connection tick. A preview that fails the recheck at first use (a `/ride`, spectator mode, a death or a freeze after
   the snapshot) makes the player ordinary for the whole tick and leaves its phase untouched. The decision is keyed on
@@ -95,7 +96,9 @@ Who earns what:
   `absSnapTo(firstGood…)`, so every step starts from the position vanilla's single step would have used. If the level
   path did not run this tick, all the player's living steps run on the connection path without level-path work. Vanilla
   dispatches a server player that is a root even outside entity-ticking range, so this case is left to a player whose
-  root vehicle is not dispatched.
+  root vehicle is not dispatched. Vanilla's own copy of the per-step work after its `Player.tick()` call belongs to the
+  last living step run on the connection path and is skipped when that call ran none; earlier steps get the mod's copy
+  (`PlayerItems.livingStepTail`).
 - **Mining.** Server-side mining progress is accumulated per mining-clock step, and only for a tracked break: one
   for which a START, a clock call or a STOP happened while the player was covered. A tracked break keeps its
   accumulator until it ends, even outside the field; one tracked mid-way starts from vanilla's current value; one
@@ -161,8 +164,9 @@ time and ambient block animation are kept at 20 per second. Other entities get r
   `shouldRender` at its own position, which equals `!isAttachedToEntity()`.
 - **Keys.** Presses of the mod's keys are taken at NeoForge's input event, right after vanilla counts the mapping's
   clicks (for PRESS and REPEAT alike, only with no screen open, and not when the press performed a debug action), and
-  are acted on once per rendered frame, so they do not wait for a slow client tick. Jump and sneak taps that fall
-  between two slow client ticks are latched until the next one.
+  are acted on once per rendered frame, so they do not wait for a slow client tick. The cycle key goes to the previous
+  preset when the press carries the Shift modifier, read from the input event itself; the queued action carries the
+  direction. Jump and sneak taps that fall between two slow client ticks are latched until the next one.
 
 ## 3. Time bases
 
@@ -332,6 +336,7 @@ version may move), **high** (compiled lambda name, NeoForge-specific code, or a 
 | `Entity.limitPistonMovement` | `@ModifyExpressionValue` on `getGameTime()` | one read; `pistonDeltasGameTime` only compared for equality | piston round key | med |
 | `ServerPlayer.tick` | `@Inject` HEAD, cancellable | the level path's entry | players | low |
 | `ServerPlayer.tick` | `@WrapOperation` on `ServerPlayerGameMode.tick()` and on `PUTFIELD invulnerableTime` | one each | players (level-path work) | med |
+| `ServerPlayer.doTick` | `@WrapWithCondition` on `FoodData.tick(ServerPlayer)` (one), on `awardStat(Identifier)` (six) and on `PUTFIELD partialTimeSinceRestTick` (three, NeoForge); `@Shadow` `partialTimeSinceRestTick` | the per-step work after `super.tick()`; vanilla's copy is skipped when its call ran no living step; NeoForge private field | players (living step) | high |
 | `ServerPlayer.doTick` | `@WrapOperation` on `INVOKESPECIAL Player.tick()` | the `super.tick()` call; the mixin extends `Player` to call the body | players (living step) | med |
 | `ServerPlayer.doTick` | `@WrapOperation` on `GETFIELD tickCount`, ordinal 0 | the location poll is the first read | players | med |
 | `ServerPlayerGameMode.handleBlockBreakAction` | `@Inject` at `PUTFIELD destroyProgressStart` and `PUTFIELD delayedTickStart`; `@WrapOperation` on `getDestroyProgress` ordinals 0 (START) and 1 (STOP); `@ModifyVariable` at the float `STORE` between ordinal 1 and the `0.7F` constant | branch order START before STOP; the slice | mining | high |
@@ -380,7 +385,9 @@ faster field's targets, takes its last step after that field's later rounds. A p
 later in the same server tick is ticked twice on the level path, as in vanilla. At slow rates a click is used at the
 next client tick (up to 200 ms at 1/4x) against whatever is under the crosshair then. At 8x below 16 frames per second
 the client gets fewer steps than the field allows. The client-load wait that replaced spawn invulnerability stays on
-server ticks.
+server ticks. The per-step work after the living step (`PlayerItems.livingStepTail`) is a copy of vanilla's and
+NeoForge's code in `ServerPlayer.doTick`; a NeoForge change to the time-since-rest block needs the copy updated, and
+other mods that wrap the food tick or the statistics in `doTick` see only the last step's.
 
 **Movement checks.** The server relaxes "moved too quickly" by the largest allowance of the last three ticks; slowness
 is not enforced against a modified client, and the "floating too long" counter stays on server ticks (a long horse jump
