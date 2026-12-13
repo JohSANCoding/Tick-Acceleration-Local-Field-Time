@@ -4,6 +4,7 @@ import java.util.function.LongSupplier;
 import localtime.LocalTime;
 import localtime.field.FieldIndex;
 import localtime.field.FieldManager;
+import localtime.field.TickDriver;
 import localtime.step.block.BlockEntityStepper;
 import localtime.step.entity.EntityStepper;
 import localtime.step.player.PlayerRounds;
@@ -156,11 +157,15 @@ public final class LevelStepper {
     }
 
     /**
-     * Registers the game-bus listeners and the {@link localtime.field.TickDriver} that {@link FieldManager}'s level-tick
-     * callback calls. Called once from the mod constructor.
+     * The {@link TickDriver} that {@link FieldManager}'s level-tick callback calls; handed to
+     * {@link FieldManager#registerEvents} once from the mod constructor.
      */
+    public static TickDriver tickDriver() {
+        return new StepTickDriver();
+    }
+
+    /** Registers the game-bus listeners. Called once from the mod constructor, after {@link FieldManager}'s. */
     public static void registerEvents() {
-        FieldManager.setTickDriver(new StepTickDriver());
         NeoForge.EVENT_BUS.addListener(EntityLeaveLevelEvent.class, LevelStepper::onLeave);
     }
 

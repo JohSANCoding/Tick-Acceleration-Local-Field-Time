@@ -1097,14 +1097,15 @@ public final class PerfBenchmarkGameTests {
     }
 
     /** Mod frames (as {@link #name}) whose call into game code is vanilla's own round-one body. */
-    private static final Set<String> ROUND_ONE_ENTRIES = Set.of("step.LevelStepper.roundOne",
-            "step.LevelStepper.roundOnePlayerGroup");
+    private static final Set<String> ROUND_ONE_ENTRIES = Set.of("step.entity.EntityStepper.roundOne",
+            "step.entity.EntityStepper.roundOnePlayerGroup");
     /** Mod frames whose call into game code is an extra step (rounds 2 and up). */
-    private static final Set<String> EXTRA_ENTRIES = Set.of("step.LevelStepper.extraStep",
-            "step.LevelStepper.extraStepInPlayerGroup", "step.LevelStepper.mayStepPassenger",
-            "step.BlockEntityStepper.extraStep", "ServerLevel.localtime$tickBlock", "ServerLevel.localtime$tickFluid",
-            "ServerLevel.localtime$doBlockEvent", "step.RandomTickStepper.extraDraws",
-            "ServerPlayer.localtime$livingStep", "step.PlayerStepper.levelItem", "step.PlayerStepper.runConnection");
+    private static final Set<String> EXTRA_ENTRIES = Set.of("step.entity.EntityStepper.extraStep",
+            "step.entity.EntityStepper.extraStepInPlayerGroup", "step.entity.EntityStepper.mayStepPassenger",
+            "step.block.TickerSlots.extraStep", "ServerLevel.localtime$tickBlock", "ServerLevel.localtime$tickFluid",
+            "ServerLevel.localtime$doBlockEvent", "step.world.RandomTickStepper.extraDraws",
+            "ServerPlayer.localtime$livingStep", "step.player.PlayerItems.levelItem",
+            "step.player.PlayerItems.runConnection");
 
     private static boolean isMod(RecordedFrame f) {
         String type = f.getMethod().getType().getName();
@@ -1194,7 +1195,7 @@ public final class PerfBenchmarkGameTests {
                     inclMod.merge(s, 1, Integer::sum);
                 }
                 for (int i = fr.size() - 1; i >= 2; i--) {
-                    if (name(fr.get(i)).equals("step.PlayerStepState.runLiving")) {
+                    if (name(fr.get(i)).equals("step.player.PlayerStepState.runLiving")) {
                         // What a covered player's extra living step spends its time in: two frames below the wrapper.
                         int j = i - 1;
                         while (j > 0 && isMod(fr.get(j))) {
@@ -1297,11 +1298,11 @@ public final class PerfBenchmarkGameTests {
                 vanillaUnderMod, pct(vanillaUnderMod / (double) total));
         int bookkeeping = withMod - stepRoundOne - stepExtra;
         log("split of the samples with a localtime frame (by the nearest mod frame below the top):");
-        log("  round one, vanilla's own body passed through a mod wrapper (LevelStepper.roundOne, the player's"
+        log("  round one, vanilla's own body passed through a mod wrapper (EntityStepper.roundOne, the player's"
                 + " living-simulation wrap): {} ({})", stepRoundOne, pct(stepRoundOne / (double) total));
-        log("  extra steps, game code run as an extra step (LevelStepper.extraStep, BlockEntityStepper.extraStep, "
+        log("  extra steps, game code run as an extra step (EntityStepper.extraStep, TickerSlots.extraStep, "
                 + "ServerLevel.localtime$tickBlock/tickFluid/doBlockEvent, RandomTickStepper.extraDraws, "
-                + "ServerPlayer.localtime$livingStep, PlayerStepper.levelItem/runConnection, ...): {} ({})", stepExtra,
+                + "ServerPlayer.localtime$livingStep, PlayerItems.levelItem/runConnection, ...): {} ({})", stepExtra,
                 pct(stepExtra / (double) total));
         log("  mod bookkeeping (everything else under a mod frame: mod code itself, library calls it makes, and the "
                 + "game checks it calls itself such as isInTickList or inEntityTickingRange): {} ({})", bookkeeping,

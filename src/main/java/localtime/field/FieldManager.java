@@ -58,7 +58,7 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
  */
 public final class FieldManager {
     private static volatile FieldManager current;
-    /** The stepping code's driver, registered once at mod start-up ({@link #setTickDriver}). */
+    /** The stepping code's driver, registered once at mod start-up ({@link #registerEvents}). */
     private static volatile TickDriver driver;
 
     private final MinecraftServer server;
@@ -79,8 +79,15 @@ public final class FieldManager {
         registry.setChangeListener(this::fireChanged); // W2: change notification for client sync
     }
 
-    /** Registers the game-bus listeners. Called once from the mod constructor. */
-    public static void registerEvents() {
+    /**
+     * Registers the game-bus listeners and the stepping code's {@link TickDriver}, which this manager's level-tick
+     * callback calls. Called once from the mod constructor, before any server starts.
+     *
+     * @throws NullPointerException if {@code tickDriver} is null; no listener is registered then
+     */
+    public static void registerEvents(TickDriver tickDriver) {
+        driver = Objects.requireNonNull(tickDriver,
+                "FieldManager.registerEvents needs the stepping code's TickDriver (LevelStepper.tickDriver())");
         NeoForge.EVENT_BUS.addListener(ServerAboutToStartEvent.class, FieldManager::onServerAboutToStart);
         NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, FieldManager::onServerStopping);
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, FieldManager::onServerStopped);
@@ -91,14 +98,6 @@ public final class FieldManager {
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerRespawnEvent.class, FieldManager::onPlayerEvent);
         // Lowest priority and not receiving cancelled events: a death another mod cancels is not a death.
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, LivingDeathEvent.class, FieldManager::onLivingDeath);
-    }
-
-    /**
-     * Registers the stepping code's {@link TickDriver}, which this manager's level-tick callback calls. Called once at
-     * mod start-up, before any server starts.
-     */
-    public static void setTickDriver(TickDriver tickDriver) {
-        driver = Objects.requireNonNull(tickDriver, "tickDriver");
     }
 
     /** The manager of {@code server}, or {@code null} if that server is not running (or not started yet). */

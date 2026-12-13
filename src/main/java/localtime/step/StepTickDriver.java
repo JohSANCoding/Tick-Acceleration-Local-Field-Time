@@ -9,7 +9,7 @@ import net.minecraft.server.level.ServerLevel;
 /**
  * The {@link TickDriver} of the stepping code: what {@code FieldManager} starts at each level's snapshot, the level's
  * steppers ({@link LevelStepper}) and then the players' decisions ({@link PlayerStepper}), and the overload check of
- * the level's extra rounds ({@link OverloadGuard}). Registered by {@link LevelStepper#registerEvents}.
+ * the level's extra rounds ({@link OverloadGuard}). Created by {@link LevelStepper#tickDriver}.
  */
 final class StepTickDriver implements TickDriver {
     @Override
