@@ -59,7 +59,7 @@ public abstract class LocalTimeConduitMixin {
             allow = 1)
     private static long localtime$deadlineRead(long deadline, @Local(argsOnly = true) Level level,
             @Local(argsOnly = true) ConduitBlockEntity conduit) {
-        return deadline + localtime$offset(level, conduit);
+        return deadline + BlockEntityStepper.localTimeOffset(level, conduit);
     }
 
     @WrapOperation(
@@ -69,13 +69,6 @@ public abstract class LocalTimeConduitMixin {
             allow = 1)
     private static void localtime$deadlineWrite(ConduitBlockEntity instance, long deadline, Operation<Void> original,
             @Local(argsOnly = true) Level level, @Local(argsOnly = true) ConduitBlockEntity conduit) {
-        original.call(instance, deadline - localtime$offset(level, conduit));
-    }
-
-    /** Local time minus game time for {@code conduit}'s current step: 0 unless it is taking a planned step. */
-    @Unique
-    private static long localtime$offset(Level level, ConduitBlockEntity conduit) {
-        long game = level.getGameTime();
-        return BlockEntityStepper.localGameTime(conduit, game) - game;
+        original.call(instance, deadline - BlockEntityStepper.localTimeOffset(level, conduit));
     }
 }

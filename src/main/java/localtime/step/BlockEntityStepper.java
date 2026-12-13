@@ -594,6 +594,12 @@ public final class BlockEntityStepper {
         return blockEntity != null && blockEntity == contextBlockEntity ? contextTime : vanilla;
     }
 
+    /** Local time minus game time for {@code blockEntity}'s current step: 0 unless it is taking a planned step. */
+    public static long localTimeOffset(Level level, BlockEntity blockEntity) {
+        long game = level.getGameTime();
+        return localGameTime(blockEntity, game) - game;
+    }
+
     /** Round (1-based) of the planned step {@code blockEntity} is taking now; 1 if it is not taking one. */
     public static int stepRound(BlockEntity blockEntity) {
         return blockEntity != null && blockEntity == contextBlockEntity ? contextRound : 1;
