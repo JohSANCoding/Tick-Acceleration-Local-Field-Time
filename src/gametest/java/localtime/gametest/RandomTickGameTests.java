@@ -28,25 +28,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for unit W4b: random ticks inside a field.
- *
- * <p><b>Game rule.</b> The GameTest server sets {@code randomTickSpeed} to 0. Each test sets it and restores the value
- * it found on every outcome (pass, fail, timeout), through a listener registered before anything else. Each test has
- * its own batch, so no other test runs while the rule is changed.
- *
- * <p><b>Random-ticked chunks.</b> Vanilla random-ticks a chunk only if it is block-ticking and either a non-spectator
- * player is within 128 blocks (and the distance manager counts a player within 8 chunks) or a force-ticks ticket holds it.
- * The fixture's mock player is added through {@code PlayerList.placeNewPlayer}, which registers it with the chunk map and
- * distance manager at its own position; it never moves and {@code isSpectator()} is false. The field is centred on it,
- * so every test position (all within 40 blocks of it) passes the player test. The chunks are also force-loaded, as in
- * the other tests, so they are entity- and block-ticking; each test waits until they are. Tests that need vanilla draws
- * outside the field check that some happened.
- *
- * <p><b>Markers.</b> Ice is randomly ticking and does nothing without block light (it melts only above block light 10),
- * so it fills sections with ticking blocks without changing. Lit redstone ore is randomly ticking only while lit and its
- * random tick always unlights it.
- *
- * <p>Counts come from {@link RandomTickStepper}'s observer and per-tick counters, sampled at the end of level ticks.
+ * Covers random ticks in a field. The GameTest server sets {@code randomTickSpeed} to 0, so each test sets it in its
+ * own batch and restores it on every outcome. Vanilla random-ticks only chunks near a non-spectator player, so the
+ * field's owner, a placed mock player, stands within 40 blocks of every test position. Markers: ice ticks but does
+ * nothing without block light; lit redstone ore unlights on its random tick. Counts come from the stepper's observer.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -61,8 +46,8 @@ public final class RandomTickGameTests {
     }
 
     /**
-     * At 4x, every extra draw that is accepted lies inside the field and in rounds 2 to 4, and per tick there are at
-     * most {@code randomTickSpeed x 3} per touched, randomly ticking section. No ordinary draw is rejected.
+     * At 4x every accepted extra draw lies in the field and in rounds 2 to 4, at most {@code randomTickSpeed x 3} per
+     * touched, randomly ticking section per tick.
      */
     @GameTest(template = "empty", batch = "localtime_random_fast", timeoutTicks = TIMEOUT)
     public static void fourTimesExtraDrawsOnlyInsideInRoundsTwoToFour(GameTestHelper helper) {
@@ -104,9 +89,8 @@ public final class RandomTickGameTests {
     }
 
     /**
-     * At 1/4x the field earns one step on exactly one tick in four. Ordinary draws inside the field are rejected on the
-     * three other ticks (the field is filled with ice, so some draw lands on a ticking block every tick) and never on
-     * the stepping tick; no draw outside the field (an equal block of ice) is ever rejected.
+     * At 1/4x ordinary draws in the field (filled with ice, so draws land on ticking blocks) are rejected on the three
+     * zero-step ticks of four and never on the stepping tick; draws in an equal block of ice outside never are.
      */
     @GameTest(template = "empty", batch = "localtime_random_quarter", timeoutTicks = TIMEOUT)
     public static void quarterSpeedRejectsOrdinaryDrawsOnThreeTicksOfFour(GameTestHelper helper) {
@@ -197,12 +181,9 @@ public final class RandomTickGameTests {
     }
 
     /**
-     * Lit redstone ore inside a 4x field unlights much faster than the same shape of ore outside. With
-     * {@code randomTickSpeed} 64 over 20 ticks a block outside is hit with probability {@code 1 - (63/64)^20 = 0.27}
-     * and one inside with {@code 1 - (63/64)^80 = 0.72}. The test requires the inside count to exceed the outside count
-     * by a fifth of the blocks and the estimated hit rates ({@code -ln(1 - unlit/N)}) to differ by a factor of at least
-     * 2 (expected: 4). This is a live smoke test, not a statistical fixture: vanilla's coordinate generator has
-     * correlations, so no exact margin is claimed. The seeded 99% opportunity checks of page 6 belong to W5.
+     * At speed 64 over 20 ticks an ore outside is hit with probability {@code 1 - (63/64)^20 = 0.27}, one inside with
+     * {@code 1 - (63/64)^80 = 0.72}. Inside must exceed outside by a fifth of the blocks and the estimated hit rates
+     * {@code -ln(1 - unlit/N)} differ by at least 2 (expected 4). A smoke test: vanilla's draws are correlated.
      */
     @GameTest(template = "empty", batch = "localtime_random_ore", timeoutTicks = TIMEOUT)
     public static void litOreUnlightsFasterInsideAFourTimesField(GameTestHelper helper) {
@@ -247,10 +228,7 @@ public final class RandomTickGameTests {
                 .thenSucceed();
     }
 
-    /**
-     * A 1/4x field rejects ordinary draws; once it is switched off, the next tick has no stepper, no rejection and no
-     * extra draw, and neither do the following ones.
-     */
+    /** Once a 1/4x field is switched off, no later tick has a stepper, a rejection or an extra draw. */
     @GameTest(template = "empty", batch = "localtime_random_off", timeoutTicks = TIMEOUT)
     public static void switchedOffFieldIsVanillaAtOnce(GameTestHelper helper) {
         Setup s = new Setup(helper, QUARTER);
@@ -339,9 +317,8 @@ public final class RandomTickGameTests {
     }
 
     /**
-     * Samples {@code n} consecutive level ticks, starting with the next one: at the end of each, the counters, the
-     * field's steps and whether the level has a stepper; optionally the number of touched, randomly ticking sections at
-     * the start and end of each (the larger is kept).
+     * Samples the next {@code n} level ticks at their end: counters, field steps, whether a stepper exists; optionally
+     * the larger of the touched, randomly ticking section counts at start and end.
      */
     private static final class Window {
         final int n;
@@ -390,8 +367,7 @@ public final class RandomTickGameTests {
             this.originalSpeed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
             this.log = new DrawLog(level);
             this.fx = new TestFixture(helper);
-            // Runs before the fixture's own clean-up: restores the game rule, the blocks and the observer on every
-            // outcome, including a failure outside a step or a timeout.
+            // Restores the game rule, the blocks and the observer on every outcome.
             fx.onCleanup(this::cleanupOwn);
             this.owner = fx.player(true);
             fx.activate(owner, rate);
@@ -414,17 +390,14 @@ public final class RandomTickGameTests {
             return 2 * ServerConfig.radius() + 8;
         }
 
-        /**
-         * Fails (so a sequence wait retries) until every forced chunk, the field's and the control's included, is
-         * block- and entity-ticking (vanilla's gates for random ticks).
-         */
+        /** Fails (so a wait retries) until every forced chunk is block- and entity-ticking, as random ticks need. */
         void assertRandomTicked() {
             fx.assertFootprintTicking();
         }
 
         /**
-         * Block positions {@code minDy..maxDy} above the field centre's block whose centres are at least {@code margin}
-         * inside the radius, shifted by {@code shiftX} along x. Only air positions are returned.
+         * Air positions {@code minDy..maxDy} above the field centre's block, at least {@code margin} inside the radius,
+         * shifted by {@code shiftX} along x.
          */
         List<BlockPos> cap(int minDy, int maxDy, double margin, int shiftX) {
             int r = ServerConfig.radius();

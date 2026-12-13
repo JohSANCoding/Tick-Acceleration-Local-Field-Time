@@ -29,19 +29,11 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for unit W3b's server rules. Rule V2: a client in a fast field may finish a quick block within one server
- * tick (its START and STOP arrive between the same two server ticks); the server accepts the STOP at 4x and 8x, and
- * still defers it at normal rate. A survival player with a stone shovel breaks dirt at 0.267 per step (4 steps):
- * at STOP vanilla needs {@code 0.267 * (j + 1) >= 0.7}, with {@code j = 0} here, plus up to {@code N - 1} slack steps,
- * one budget per player per server tick shared by all its STOP actions (round 2).
- *
- * <p>Rule V1 (the movement packet cap) has no GameTest: the mock players' connection driver
- * ({@link ConnectionDriver}) discards the outbound teleport that every placed player gets, so a test could not
- * acknowledge it, and until then {@code handleMovePlayer} ignores every movement packet. It is covered by
- * {@code AllowanceWindowTest}.
- *
- * <p>The players are not driven: only their level path runs, which is where the mining clock is stepped. Each test has
- * its own batch: fields are per dimension.
+ * Covers the server's mining checks for a client on a fast clock, which may START and STOP a quick block between two
+ * server ticks, and mining progress accumulated per step. Rig: a survival subject in its own field and a control 48
+ * blocks away, both with a stone shovel on dirt (0.267 per step); players are not driven, only their level path (the
+ * mining clock) runs. The movement packet cap has no GameTest: the driver discards the teleport every placed player
+ * must acknowledge first, so {@code AllowanceWindowTest} covers it.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -49,6 +41,10 @@ public final class ClientClockGameTests {
     private ClientClockGameTests() {
     }
 
+    /**
+     * At STOP vanilla needs {@code 0.267 * (j + 1) >= 0.7} with {@code j = 0} here; the server adds up to {@code N - 1}
+     * slack steps, so a fast client's STOP breaks the block and the control's is deferred.
+     */
     @GameTest(template = "empty", batch = "localtime_mining_quick_break_fast", timeoutTicks = 300)
     public static void quickBreakAcceptedAtStopAtFourTimes(GameTestHelper helper) {
         quickBreak(helper, 16);
@@ -113,10 +109,8 @@ public final class ClientClockGameTests {
     }
 
     /**
-     * Rule V2, round 2 (review point 4): the slack is one budget of {@code N - 1} steps per player per server tick. At
-     * 4x (budget 3) two adjacent dirt blocks, each with START and STOP in the same server tick: the first STOP needs 2
-     * extra steps and is accepted; the second would need 2 more but only 1 is left, so it is not accepted at STOP (it
-     * is left to vanilla's delayed destroy).
+     * The slack is one budget of {@code N - 1} steps per player per server tick. At 4x (budget 3) the first STOP needs
+     * 2 and is accepted; the second would need 2 more with 1 left, so it is left to vanilla's delayed destroy.
      */
     @GameTest(template = "empty", batch = "localtime_mining_shared_slack", timeoutTicks = 300)
     public static void miningSlackSharedAcrossBlocksInOneServerTick(GameTestHelper helper) {
@@ -165,22 +159,13 @@ public final class ClientClockGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // Unit W3d: mining progress accumulated per step
+    // Mining progress accumulated per step
 
     /**
-     * Rules M1 to M5 at 1/4x, a stone shovel on dirt (0.267 per step on the ground, a fifth of that in the air), each
-     * action between two server ticks, counted in mining-clock calls ({@code gameTicks}) of each player:
-     * <ol>
-     * <li>A: START on the ground, 2 calls on the ground, then in the air, 4 calls, STOP: three samples on the ground and
-     * four in the air (1.013) are accepted at STOP; vanilla prices all seven at the air speed (0.373) and defers it, as
-     * the control outside every field does.</li>
-     * <li>B: START and STOP at once on the ground (refused: a delayed break), 1 more call on the ground, then the air:
-     * the delayed break completes by accumulation after exactly the calls the accumulator predicts (10), the control's
-     * after vanilla's (18).</li>
-     * <li>C: START, 2 calls, ABORT; 8 calls later the block is still there.</li>
-     * </ol>
-     * Each break drops exactly one dirt and costs the shovel exactly one point of durability. The players are not
-     * driven (no living step runs), so their ground state is only what the test sets.
+     * At 1/4x (dirt 0.267 per step on the ground, a fifth in the air), counted in mining-clock calls. A: three samples
+     * on the ground and four in the air (1.013) are accepted at STOP; vanilla prices all seven in the air (0.373) and
+     * defers. B: a delayed break completes after the accumulator's 10 calls, the control's after vanilla's 18. C: ABORT
+     * leaves the block. Undriven players are on the ground only when the test says so.
      */
     @GameTest(template = "empty", batch = "localtime_mining_accumulation", timeoutTicks = 900)
     public static void miningAccumulatesPerStepAtQuarterRate(GameTestHelper helper) {
@@ -282,17 +267,9 @@ public final class ClientClockGameTests {
     }
 
     /**
-     * Review fix B at 1/4x, a stone shovel, subject and control (outside every field) doing the same actions between
-     * server ticks, counted in their own mining-clock calls:
-     * <ol>
-     * <li>START on dirt, 2 calls (0.8 accumulated on dirt), then the dirt is replaced by oak planks and STOP is sent:
-     * vanilla prices the 3 samples at the planks' speed (0.05) and refuses, so the planks must not be removed at STOP
-     * nor during the 20 calls of the delayed break that follow.</li>
-     * <li>START and STOP on dirt (refused: a delayed break), 1 call (0.533 on dirt), then the dirt is replaced by oak
-     * planks: in 30 more calls vanilla's delayed break reaches only 33 planks samples (0.55), so the planks must stand;
-     * old credit plus the planks' samples would have reached 1.0 after 28.</li>
-     * </ol>
-     * No planks and no dirt drop, and the shovel takes no damage, for either player.
+     * At 1/4x, dirt replaced by oak planks mid-break: after 0.8 earned on dirt, STOP is priced at the planks' speed
+     * (0.05) and refused, and 20 delayed calls do not break them; after 0.533 on dirt, 30 delayed calls reach only 0.55
+     * (dirt credit plus planks would reach 1.0 after 28). Nothing drops, for subject or control.
      */
     @GameTest(template = "empty", batch = "localtime_mining_progress_per_block", timeoutTicks = 900)
     public static void miningProgressBelongsToTheBlockItWasEarnedOn(GameTestHelper helper) {
@@ -346,10 +323,8 @@ public final class ClientClockGameTests {
     }
 
     /**
-     * Review fix D at 1/4x: START and STOP on dirt A (refused: a delayed break), then START on dirt B at once. Vanilla's
-     * next clock calls visit only A, which completes after 3 calls (4 samples); B's {@code gameTicks} count runs on, so
-     * B's STOP right after is priced at 4 samples (1.067) and accepted, for the control as for the subject. One dirt
-     * and one point of shovel damage per block.
+     * At 1/4x, START on B during A's delayed break: the clock calls visit only A, which completes after 3, but B's
+     * count runs on, so B's STOP is priced at 4 samples (1.067) and accepted, for the control as for the subject.
      */
     @GameTest(template = "empty", batch = "localtime_mining_overlap", timeoutTicks = 900)
     public static void breakStartedDuringADelayedBreakKeepsItsSteps(GameTestHelper helper) {
@@ -393,12 +368,8 @@ public final class ClientClockGameTests {
     }
 
     /**
-     * Review round 2, the reviewer's sequence at 1/4x: START and STOP on dirt A (refused: a delayed break), START on dirt
-     * B at once, on the ground for A's three clock calls (A completes on the third), then in the air for four calls,
-     * then STOP on B. B has earned START's sample plus 3 on the ground and 4 in the air, 4 x 0.2667 + 4 x 0.0533 =
-     * 1.28: it must be accepted at STOP. The subject is checked against these fractions, not against the control:
-     * vanilla prices the whole break at STOP's (air) speed, 8 x 0.0533 = 0.43, and refuses it, so the control is only
-     * checked to do exactly that. The subject gets one dirt and one point of shovel damage per block.
+     * As above, but B's last four calls are in the air: B earned 4 x 0.2667 + 4 x 0.0533 = 1.28 and is accepted. The
+     * subject is checked against these fractions, not the control: vanilla prices all 8 in the air (0.43) and refuses.
      */
     @GameTest(template = "empty", batch = "localtime_mining_overlap_priced_per_step", timeoutTicks = 900)
     public static void breakStartedDuringADelayedBreakIsPricedPerStep(GameTestHelper helper) {
@@ -522,8 +493,8 @@ public final class ClientClockGameTests {
     }
 
     /**
-     * One player's scripted actions, run between server ticks: each step runs once the player's mining clock has made
-     * the given number of calls since the previous step (0: at the same moment).
+     * One player's scripted actions between server ticks: each runs once the mining clock has made the given number of
+     * calls since the previous one (0: at once).
      */
     private static final class Script {
         private record Step(int calls, java.util.function.Consumer<ServerPlayer> action) {
@@ -691,10 +662,7 @@ public final class ClientClockGameTests {
         level.setBlock(key, state, Block.UPDATE_ALL);
     }
 
-    /**
-     * A survival mock player placed through the real player list (as {@code GameTestHelper.makeMockServerPlayerInLevel}
-     * does, without its creative override), standing at the centre of {@code feet}.
-     */
+    /** A survival mock player placed through the real player list, standing at the centre of {@code feet}. */
     private static ServerPlayer survivalPlayer(TestFixture fx, String name, boolean operator, BlockPos feet) {
         ServerLevel level = fx.level();
         CommonListenerCookie cookie = TestFixture.cookie(name);
