@@ -14,31 +14,10 @@ import localtime.net.ServerSettings;
 import localtime.rate.Rates;
 
 /**
- * What the server has told this client: server settings, the fields of the current dimension, the local player's own
- * field, the last reply, and the counter for outgoing request sequence numbers. Pure: no Minecraft types, so it can
- * be tested on a plain JVM. The game's instance lives in {@link ClientFields}.
- *
- * <p><b>Transitions.</b>
- * <ul>
- *   <li>{@link #onLogin}: records the local player and dimension; everything else starts empty.</li>
- *   <li>{@link #onSettings}: replaces the settings.</li>
- *   <li>{@link #onFieldStates}: replaces the field list if the message is for the current dimension (ignored
- *       otherwise), and sets the own-field state from it. Field lists ({@code FieldStates}) carry no sequence number
- *       and rely on the connection's ordered delivery.</li>
- *   <li>{@link #onReply}: records the reply and sets the own-field state from it, unless a reply with the same or a
- *       newer sequence number was already applied this session (D27 ordering); such a reply changes nothing.</li>
- *   <li>{@link #onDimension}: on a change of dimension, forgets the field list and the own-field state until the
- *       server sends the new dimension's state. Settings, the last reply and the sequence counter are kept: they
- *       belong to the connection, not the dimension.</li>
- *   <li>{@link #onLogout}: forgets everything, including the sequence counter (the server forgets its side on
- *       disconnect, see {@code SequenceTracker}).</li>
- * </ul>
- * The own-field state follows the most recent of the last reply and the last field list for the current dimension.
- * Both come over the same ordered connection and each describes the server's state when it was sent, so the later
- * one is the newer.
- *
- * <p>Methods are synchronized, so reading from a render or tick callback while a payload is applied is safe, but the
- * intended use is the client main thread.
+ * What the server has told this client: settings, the current dimension's fields, the local player's own field, the
+ * last reply and the outgoing request sequence. Pure, so it is unit-tested; the game's instance is in
+ * {@link ClientFields}. The own-field state follows whichever of the last reply and the last field list arrived later:
+ * both come over the same ordered connection. Settings, the last reply and the sequence survive a dimension change.
  */
 public final class ClientFieldState {
     /** A centre position: the feet of the owner's root vehicle. */
@@ -75,9 +54,8 @@ public final class ClientFieldState {
     private int lastAppliedReplySequence;
 
     /**
-     * Whether a message that arrived on {@code payloadConnection} belongs to the client's current session, whose
-     * connection is {@code currentConnection} ({@code null} when there is none): true only when both are the same
-     * non-null object. Each login uses a new connection object, so a message queued in an earlier session fails this.
+     * Whether a message belongs to the current session: both connections are the same non-null object. Each login
+     * uses a new connection, so a message queued in an earlier session fails this.
      */
     public static boolean isCurrentSession(Object payloadConnection, Object currentConnection) {
         return payloadConnection != null && payloadConnection == currentConnection;
@@ -146,9 +124,8 @@ public final class ClientFieldState {
     }
 
     /**
-     * Applies a reply, unless its sequence is not newer than that of the newest reply already applied this session
-     * ({@link SequenceTracker#isNewer}, D27); such a reply is ignored before anything changes. The first reply of a
-     * session is always applied. A reply to an earlier request is still applied while a later request is pending.
+     * Applies a reply unless it is not newer ({@link SequenceTracker#isNewer}) than the newest applied this session.
+     * A reply to an earlier request is still applied while a later request is pending.
      */
     public synchronized void onReply(FieldReply reply) {
         Objects.requireNonNull(reply, "reply");
@@ -176,31 +153,24 @@ public final class ClientFieldState {
         return lastSequence;
     }
 
-    /**
-     * Sets the counter as if {@code last} had been sent; whether a reply is awaited is left as it was. Unit tests only
-     * (wrap-around).
-     */
+    /** Sets the counter as if {@code last} had been sent, for wrap-around unit tests. */
     synchronized void seedSequenceForTest(int last) {
         lastSequence = last;
     }
 
     /**
-     * The sequence number of the last request sent this session, or 0 if none (0 is also a valid sequence after a
-     * wrap through -1; use {@link #isAwaitingReply} to know whether a request is outstanding).
+     * The sequence of the last request sent this session, or 0 if none. 0 is also valid after a wrap, so use
+     * {@link #isAwaitingReply} to know whether a request is outstanding.
      */
     public synchronized int lastSequence() {
         return lastSequence;
     }
 
-    /**
-     * True when a request has been sent this session and the reply with its sequence (the last one sent) has not
-     * arrived yet. Tracked explicitly, so it holds for every sequence number, 0 included.
-     */
+    /** True from sending a request until the reply with its sequence arrives. */
     public synchronized boolean isAwaitingReply() {
         return awaitingReply;
     }
 
-    /** Whether the local player's own field is on. */
     public synchronized boolean isOwnFieldActive() {
         return ownActive;
     }
@@ -210,12 +180,11 @@ public final class ClientFieldState {
         return ownRateQuarters;
     }
 
-    /** Whether the server's settings have arrived this session. */
     public synchronized boolean hasSettings() {
         return settings != null;
     }
 
-    /** The server's usable preset rates in quarter-steps, in order; empty until settings arrive, and possibly empty after. */
+    /** The server's usable preset rates in quarter-steps, in order; empty until settings arrive, possibly after. */
     public synchronized List<Integer> usableRates() {
         return settings == null ? List.of() : settings.usableRates();
     }
@@ -230,7 +199,6 @@ public final class ClientFieldState {
         return dimension;
     }
 
-    /** Whether the field list of the current dimension has arrived. */
     public synchronized boolean hasFields() {
         return fieldsKnown;
     }
@@ -240,7 +208,7 @@ public final class ClientFieldState {
         return fields;
     }
 
-    /** The last reply received this session, or {@code null}. */
+    /** The last reply applied this session, or {@code null}. */
     public synchronized FieldReply lastReply() {
         return lastReply;
     }
@@ -256,22 +224,14 @@ public final class ClientFieldState {
     }
 
     /**
-     * The field that governs the point ({@code x, y, z}) under the server's overlap rule (nearest centre, then lower
-     * UUID), or {@code null}. Pass the feet position of the local player's root vehicle to get the field the local
-     * player is in, which may be another player's.
-     *
-     * <p>For one point this scans the located fields directly ({@link FieldOverlap#nearestCovering}, the same rule
-     * {@link FieldIndex#resolve} uses) instead of building an index; for many points against one snapshot, build
-     * {@link #index} once.
+     * The field governing the point under the server's overlap rule, or {@code null}. Scans the fields directly; for
+     * many points against one snapshot, build {@link #index} once.
      */
     public Field effectiveFieldAt(double x, double y, double z, CentreLookup lookup) {
         return FieldOverlap.nearestCovering(located(lookup), x, y, z);
     }
 
-    /**
-     * The current fields whose centres {@code lookup} finds and are finite (see {@link #index}), as last sent: the
-     * local player's own entry included, as the list has it.
-     */
+    /** The current fields whose centres {@code lookup} finds and are finite, the local player's own included. */
     public List<Field> located(CentreLookup lookup) {
         List<FieldStates.Entry> snapshot;
         synchronized (this) {

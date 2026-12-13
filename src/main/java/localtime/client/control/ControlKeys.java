@@ -8,15 +8,10 @@ import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 
 /**
- * The two key mappings (G toggle, V cycle) in their own "Local Time" category, and their input handling. Client only.
- *
- * <p>Registered in {@link RegisterKeyMappingsEvent} (mod bus). Each press is decided at its input event
- * ({@link InputEvent.Key} and {@link InputEvent.MouseButton.Post}, game bus, fired on the client main thread right
- * after vanilla has added the mapping's clicks for that physical event) and queued in a {@link PressQueue}; the queue
- * is dispatched from {@code RenderFrameEvent.Pre} (game bus), which {@code Minecraft.runTick} fires once per rendered
- * frame, so the dispatch does not depend on the client's tick length, which follows the local player's clock (unit
- * W3b: 5 ticks a second at 1/4x). Going through the mappings follows rebinding, mouse bindings, menus and debug chords
- * as vanilla decides them.
+ * The two key mappings (G toggle, V cycle) and their input handling. Each press is taken at its input event, right
+ * after vanilla has counted the mapping's clicks, queued in a {@link PressQueue}, and run once per frame, so it does
+ * not wait for a slow client tick (5 a second at 1/4x). Going through the mappings follows rebinding, mouse bindings,
+ * menus and debug chords as vanilla decides them.
  */
 public final class ControlKeys {
     public static final String CATEGORY = "key.categories.localtime";

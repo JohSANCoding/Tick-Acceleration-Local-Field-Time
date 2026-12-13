@@ -10,8 +10,8 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 import net.neoforged.neoforge.common.NeoForge;
 
 /**
- * Client-only entry point. FML constructs it only on the physical client ({@code dist = Dist.CLIENT}), so nothing in
- * this package is loaded on a dedicated server; common and server code never refer to it.
+ * Client entry point. FML constructs it only on the physical client, so nothing in this package is loaded on a
+ * dedicated server; common and server code never refer to it.
  */
 @Mod(value = LocalTime.MODID, dist = Dist.CLIENT)
 public final class LocalTimeClient {

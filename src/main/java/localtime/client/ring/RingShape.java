@@ -5,7 +5,6 @@ package localtime.client.ring;
  * allocates nothing per frame. Pure.
  */
 public final class RingShape {
-    /** Number of segments of the ring. */
     public static final int SEGMENTS = 96;
 
     private static final float[] COS = new float[SEGMENTS + 1];

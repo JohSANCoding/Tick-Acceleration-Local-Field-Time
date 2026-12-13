@@ -13,22 +13,10 @@ import net.minecraft.world.entity.Entity;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 
 /**
- * The local player's clock on the client (unit W3b): decides {@link ClientRate} once at the start of every client tick
- * and keeps the client's world-time clock (rule C4). Client only, client main thread only.
- *
- * <p><b>The rate.</b> The server's rule and eligibility ({@code localtime.step.player.PlayerStepper}): a living player (not
- * removed, not dead or dying), not a spectator, in a player group (unit W3c, rule R9: carrying nothing and the only
- * player of its group, unmounted or riding; {@link EntityRideGroups}), in a level whose tick-rate manager runs
- * normally, covered by a field at the feet of its root vehicle (its own feet when unmounted;
- * {@link FieldOverlap#nearestCovering} over {@link ClientFields#locatedFields}) takes that field's rate; otherwise 4.
- * Everything in the tick reads that one value; the frame timer reads it between ticks (rule C1). A riding player's
- * root is never governed by the entity clocks ({@code EntityPresentation}), so at rate N it and its riders tick N times
- * per server tick with the rest of the client tick, and the client sends N vehicle packets.
- *
- * <p><b>World time (rule C4).</b> The client's per-tick advance of game and day time ({@code ClientLevel.tickTime}) runs
- * {@code 4 / clientRate} times per client tick on average, from a quarter-step clock of its own, so the sky and the
- * world clock keep the server's pace between its time packets. The ambient block animation ({@code animateTick}) runs
- * on the same rule from a second clock ({@link #ambientCalls}).
+ * The local player's clock: decides {@link ClientRate} once at the start of every client tick, by the server's
+ * eligibility rule (alive, not a spectator, the only player of its ride group, tick rate normal) and the field at its
+ * root vehicle's feet. Also runs world time and ambient block animation {@code 4 / clientRate} times per client tick
+ * on average, so they keep 20 a second. A riding player's vehicle ticks with the player, N times per server tick.
  */
 public final class LocalPlayerClock {
     private static final RelativeClock WORLD_TIME = new RelativeClock();
@@ -37,7 +25,7 @@ public final class LocalPlayerClock {
     private LocalPlayerClock() {
     }
 
-    /** {@code ClientTickEvent.Pre}: decides this client tick's rate. */
+    /** Decides this client tick's rate; the frame timer reads it until the next tick. */
     static void onClientTickPre(ClientTickEvent.Pre event) {
         ClientRate.set(rateNow(Minecraft.getInstance()));
     }
@@ -49,16 +37,12 @@ public final class LocalPlayerClock {
         AMBIENT.reset();
     }
 
-    /** How many times vanilla's world-time advance runs in this client tick (rule C4): 0, 1 or more. */
+    /** How many times vanilla's world-time advance runs in this client tick: 0, 1 or more. */
     public static int worldTimeCalls() {
         return WORLD_TIME.advance(ClientRate.NORMAL, ClientRate.quarters());
     }
 
-    /**
-     * How many times vanilla's ambient block animation ({@code ClientLevel.animateTick}) runs in this client tick
-     * (unit W3b round 2, review point 1): the same rule as world time (C4), {@code 4 / clientRate} per client tick on
-     * average from a quarter-step clock of its own, so it stays at 20 a second.
-     */
+    /** How many times {@code ClientLevel.animateTick} runs in this client tick, on its own clock like world time. */
     public static int ambientCalls() {
         return AMBIENT.advance(ClientRate.NORMAL, ClientRate.quarters());
     }

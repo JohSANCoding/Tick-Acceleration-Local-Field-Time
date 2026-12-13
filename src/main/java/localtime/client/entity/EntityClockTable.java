@@ -4,15 +4,9 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 /**
- * The client's clocks of governed root entities, keyed by identity (unit W6a, rule C2). A clock lives while its entity
- * is governed: {@link #govern} on each client tick it is governed, {@link #release} when it is visited and not
- * governed. A clock not governed in the previous client tick (its entity was removed, unloaded or no longer ticked) is
- * dropped by the next {@link #beginTick}, so entities do not leak. {@link #clear} forgets everything (logout, level
- * change, no fields).
- *
- * <p>No Minecraft types, so this is testable on a plain JVM. Client main thread only.
- *
- * @param <K> the entity type
+ * The client's clocks of governed root entities, keyed by identity. A clock lives while its entity is governed; one
+ * not governed in the previous client tick (entity removed, unloaded or no longer ticked) is dropped by the next
+ * {@link #beginTick}, so entities do not leak. Pure; client main thread only.
  */
 public final class EntityClockTable<K> {
     private final Map<K, EntityClock> clocks = new IdentityHashMap<>();
@@ -37,7 +31,6 @@ public final class EntityClockTable<K> {
         clocks.remove(entity);
     }
 
-    /** The entity's clock, or {@code null}. */
     public EntityClock get(K entity) {
         return clocks.isEmpty() ? null : clocks.get(entity);
     }

@@ -6,12 +6,11 @@ import localtime.config.ClientConfig;
 import localtime.rate.Rates;
 
 /**
- * The selected preset kept in the client config ({@code selectedPreset} in {@code localtime-client.toml}), so it is
- * remembered between sessions (Local-Time.md, page 2, "Lifetime": "Remember the selected preset locally"). Client
- * only; call from the client main thread.
+ * The selected preset, kept in the client config's {@code selectedPreset} so it is remembered between sessions.
+ * Client main thread only.
  */
 public final class ConfigPresetStore implements FieldControls.PresetStore {
-    /** 4x, the design's starting preset, used if the config cannot be read. */
+    /** 4x, the starting preset, used if the config cannot be read. */
     static final int DEFAULT_QUARTERS = 16;
 
     @Override
