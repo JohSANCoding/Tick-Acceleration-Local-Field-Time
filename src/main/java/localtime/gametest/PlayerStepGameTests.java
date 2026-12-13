@@ -1591,6 +1591,12 @@ public final class PlayerStepGameTests {
                     rig.fx.activate(subject, EIGHT);
                 }))
                 .thenIdle(3)
+                // A pig two blocks south can stand in the next chunk, which the wait above does not cover: sample only
+                // once both pigs tick, or the control's first sample comes a tick late and reads one use tick too many.
+                .thenWaitUntil(() -> {
+                    rig.fx.assertEntityTicking(pigs);
+                    helper.assertTrue(pigs[0].tickCount > 0 && pigs[1].tickCount > 0, "waiting for both pigs to tick");
+                })
                 .thenExecute(rig.fx.step(() -> {
                     helper.assertValueEqual(PlayerStepper.stepsThisTick(subject), 8, "subject's steps");
                     for (ServerPlayer p : both) {
