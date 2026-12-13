@@ -159,6 +159,11 @@ neoForge.ideSyncTask generateModMetadata
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation
+    // -PnoDebugInfo compiles without line numbers, so two builds that differ only in comments and blank lines give
+    // byte-identical class files. Used to prove that a comment-only change is one; never for a jar to play.
+    if (project.hasProperty('noDebugInfo')) {
+        options.compilerArgs << '-g:none'
+    }
 }
 
 idea {
