@@ -1,6 +1,8 @@
 package localtime.gametest;
 
+import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
 import java.util.List;
@@ -8,6 +10,7 @@ import java.util.OptionalInt;
 import java.util.UUID;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
+import localtime.field.EffectiveTick;
 import localtime.field.Field;
 import localtime.field.FieldIndex;
 import localtime.field.FieldManager;
@@ -25,11 +28,14 @@ import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.gametest.framework.GameTestSequence;
+import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
@@ -177,9 +183,108 @@ public final class SyncGameTests {
             fx.server.getPlayerList().remove(owner); // disconnect
             helper.assertValueEqual(FieldRequests.lastAcceptedSequence(id), OptionalInt.empty(),
                     "sequence state is forgotten on disconnect");
+
+            // Late requests from the removed player object (queued before the removal, run after it): dropped.
+            int changesBefore = fx.changes.size();
+            helper.assertFalse(FieldRequests.isLiveSession(owner), "the removed player is no live session");
+            FieldReply lateOn = FieldRequests.handle(owner, FieldRequest.on(FAST, 7));
+            helper.assertTrue(lateOn == null, "no reply to a late on");
+            helper.assertValueEqual(FieldRequests.lastAcceptedSequence(id), OptionalInt.empty(),
+                    "a late on records no sequence");
+            helper.assertTrue(fx.manager.activeField(id) == null, "a late on creates no field");
+            FieldReply lateOff = FieldRequests.handle(owner, FieldRequest.off(8));
+            helper.assertTrue(lateOff == null, "no reply to a late off");
+            helper.assertValueEqual(FieldRequests.lastAcceptedSequence(id), OptionalInt.empty(),
+                    "a late off records no sequence");
+            helper.assertTrue(fx.manager.activeField(id) == null, "still no field");
+            helper.assertValueEqual(fx.changes.size(), changesBefore, "late requests notify nothing");
+
+            // A fresh session for the same UUID starts again at sequence 1; the old object stays dead.
+            ServerPlayer again = fx.reconnect(owner.getGameProfile(), true);
+            helper.assertTrue(again != owner && again.getUUID().equals(id), "a new player object for the same UUID");
+            FieldReply first = FieldRequests.handle(again, FieldRequest.on(FAST, 1));
+            helper.assertValueEqual(first.reason(), RejectionReason.NONE, "the new session's sequence 1 is accepted");
+            helper.assertTrue(first.active(), "and activates");
+            helper.assertValueEqual(FieldRequests.lastAcceptedSequence(id), OptionalInt.of(1), "sequence of the new session");
+            helper.assertTrue(FieldRequests.handle(owner, FieldRequest.off(9)) == null,
+                    "the old object is still dropped while the new session is live");
+            helper.assertValueEqual(FieldRequests.lastAcceptedSequence(id), OptionalInt.of(1), "unchanged by the old object");
+            helper.assertTrue(fx.manager.activeField(id) != null, "the new session's field is untouched");
         }).run();
         fx.cleanup();
         helper.succeed();
+    }
+
+    @GameTest(template = "empty", batch = "localtime_sync_dead_owner")
+    public static void deadOwnerCannotTakeTheLastSlot(GameTestHelper helper) {
+        Fixture fx = new Fixture(helper);
+        int limit = ServerConfig.maxFieldsPerDimension();
+        helper.assertTrue(limit >= 1 && limit <= 16, "test expects a small maxFieldsPerDimension, got " + limit);
+        List<ServerPlayer> fillers = new ArrayList<>();
+        for (int i = 0; i < limit - 1; i++) {
+            fillers.add(fx.player(true));
+        }
+        ServerPlayer dead = fx.player(true);
+        ServerPlayer living = fx.player(true);
+        ResourceKey<Level> dim = fx.dimension();
+        fx.step(() -> {
+            for (ServerPlayer p : fillers) {
+                helper.assertValueEqual(FieldRequests.handle(p, FieldRequest.on(FAST, 1)).reason(), RejectionReason.NONE,
+                        "filler activation");
+            }
+            dead.kill();
+            helper.assertFalse(dead.isAlive(), "the owner should be dead");
+            helper.assertTrue(dead.isDeadOrDying(), "and dying");
+            helper.assertTrue(FieldRequests.isLiveSession(dead), "a dead player is still connected");
+            int changesBefore = fx.changes.size();
+
+            // Both requests arrive before the same snapshot, the dead owner's first, with one slot left.
+            FieldReply deadOn = FieldRequests.handle(dead, FieldRequest.on(FAST, 1));
+            helper.assertValueEqual(deadOn.reason(), RejectionReason.NOT_ALIVE, "dead owner's reason");
+            helper.assertFalse(deadOn.active(), "no field for the dead owner");
+            helper.assertValueEqual(deadOn.rateQuarters(), 0, "no rate");
+            helper.assertTrue(fx.manager.activeField(dead.getUUID()) == null, "the dead owner takes no slot");
+            helper.assertValueEqual(FieldRequests.lastAcceptedSequence(dead.getUUID()), OptionalInt.of(1),
+                    "the rejected request consumed its sequence");
+            helper.assertValueEqual(fx.changes.size(), changesBefore, "a rejection notifies nothing");
+
+            FieldReply livingOn = FieldRequests.handle(living, FieldRequest.on(FAST, 1));
+            helper.assertValueEqual(livingOn.reason(), RejectionReason.NONE, "living player's reason");
+            helper.assertTrue(livingOn.active(), "the living player gets the last slot");
+            helper.assertValueEqual(fx.changes, appended(fx.changes.subList(0, changesBefore), dim),
+                    "exactly one notification, for the living player's activation");
+
+            // A fresh off from the dead owner is still accepted.
+            FieldReply deadOff = FieldRequests.handle(dead, FieldRequest.off(2));
+            helper.assertValueEqual(deadOff.reason(), RejectionReason.NONE, "off from a dead owner");
+            helper.assertFalse(deadOff.active(), "still no field");
+            helper.assertValueEqual(FieldRequests.lastAcceptedSequence(dead.getUUID()), OptionalInt.of(2), "off sequence");
+            helper.assertValueEqual(fx.changes.size(), changesBefore + 1, "an off with nothing to turn off notifies nothing");
+        }).run();
+        int expectedChanges = limit; // limit - 1 fillers and the living player
+        helper.startSequence()
+                .thenWaitUntil(() -> helper.assertTrue(fx.governing(living) != null, "waiting for the next snapshot"))
+                .thenExecute(fx.step(() -> {
+                    List<UUID> owners = new ArrayList<>();
+                    for (var active : fx.manager.activeIn(dim)) {
+                        owners.add(active.owner());
+                    }
+                    List<UUID> expected = new ArrayList<>();
+                    for (ServerPlayer p : fillers) {
+                        expected.add(p.getUUID());
+                    }
+                    expected.add(living.getUUID());
+                    helper.assertValueEqual(owners, expected, "registry after the snapshot: fillers and the living player");
+                    helper.assertValueEqual(fx.changes.size(), expectedChanges, "the snapshot dropped nothing");
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    private static List<ResourceKey<Level>> appended(List<ResourceKey<Level>> list, ResourceKey<Level> last) {
+        List<ResourceKey<Level>> out = new ArrayList<>(list);
+        out.add(last);
+        return out;
     }
 
     @GameTest(template = "empty", batch = "localtime_sync_off_deopped")
@@ -316,7 +421,9 @@ public final class SyncGameTests {
             roundTrip(helper, Payloads.Request.CODEC, new Payloads.Request(FieldRequest.on(FAST, Integer.MIN_VALUE)));
             roundTrip(helper, Payloads.Request.CODEC, new Payloads.Request(FieldRequest.off(7)));
             roundTrip(helper, Payloads.Reply.CODEC, new Payloads.Reply(
-                    new FieldReply(-9, true, 2048, Long.MAX_VALUE, RejectionReason.STALE)));
+                    new FieldReply(-9, true, 2048, EffectiveTick.MAX, RejectionReason.STALE)));
+            roundTrip(helper, Payloads.Reply.CODEC, new Payloads.Reply(
+                    new FieldReply(2, false, 0, 0, RejectionReason.NOT_ALIVE)));
             roundTrip(helper, Payloads.Reply.CODEC, new Payloads.Reply(
                     new FieldReply(1, false, 0, 0, RejectionReason.DIMENSION_FULL)));
             roundTrip(helper, Payloads.Fields.CODEC, new Payloads.Fields(new FieldStates("minecraft:overworld",
@@ -410,6 +517,23 @@ public final class SyncGameTests {
             players.add(player);
             if (operator) {
                 server.getPlayerList().op(player.getGameProfile());
+            }
+            return player;
+        }
+
+        /**
+         * A new session for {@code profile}'s UUID: a new player object placed in the player list exactly as
+         * {@code GameTestHelper.makeMockServerPlayerInLevel} does, but with the given profile.
+         */
+        ServerPlayer reconnect(GameProfile profile, boolean operator) {
+            CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
+            ServerPlayer player = new ServerPlayer(server, helper.getLevel(), profile, cookie.clientInformation());
+            Connection connection = new Connection(PacketFlow.SERVERBOUND);
+            new EmbeddedChannel(connection);
+            server.getPlayerList().placeNewPlayer(connection, player, cookie);
+            players.add(player);
+            if (operator) {
+                server.getPlayerList().op(profile);
             }
             return player;
         }

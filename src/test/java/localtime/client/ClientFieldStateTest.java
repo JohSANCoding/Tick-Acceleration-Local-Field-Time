@@ -244,6 +244,59 @@ class ClientFieldStateTest {
     }
 
     @Test
+    void singlePointScanAgreesWithTheIndex() {
+        state.onLogin(ME, OVERWORLD);
+        UUID negative = new UUID(-1L, 0L); // lower than ME under the signed UUID order
+        state.onFieldStates(fields(OVERWORLD, entry(ME, 1, 16), entry(OTHER, 2, 1),
+                new FieldStates.Entry(negative, 3, 32, 32)));
+        // ME covers -8..8, OTHER -14..2, negative -20..44 (radius 32).
+        Map<Integer, ClientFieldState.Position> positions = Map.of(
+                1, new ClientFieldState.Position(0, 64, 0),
+                2, new ClientFieldState.Position(-6, 64, 0),
+                3, new ClientFieldState.Position(12, 64, 0));
+        localtime.field.FieldIndex index = state.index(at(positions));
+        double[] edges = {-20, -14, -8, -3, 2, 6, 8, 44};
+        for (double edge : edges) {
+            for (double x : new double[] {edge, Math.nextDown(edge), Math.nextUp(edge)}) {
+                assertEquals(index.resolve(x, 64, 0), state.effectiveFieldAt(x, 64, 0, at(positions)), "at x = " + x);
+            }
+        }
+        assertNull(state.effectiveFieldAt(Math.nextUp(44.0), 64, 0, at(positions)), "just outside every field");
+        assertEquals(ME, state.effectiveFieldAt(-3, 64, 0, at(positions)).owner(), "tie ME/OTHER: lower UUID");
+        assertEquals(negative, state.effectiveFieldAt(6, 64, 0, at(positions)).owner(),
+                "tie ME/negative: the signed UUID order puts negative first");
+    }
+
+    @Test
+    void sessionIdentityMustBeTheSameCurrentConnection() {
+        Object current = new Object();
+        Object previous = new Object();
+        assertTrue(ClientFieldState.isCurrentSession(current, current));
+        assertFalse(ClientFieldState.isCurrentSession(previous, current), "a callback from an earlier session");
+        assertFalse(ClientFieldState.isCurrentSession(previous, null), "after logout there is no current connection");
+        assertFalse(ClientFieldState.isCurrentSession(null, null));
+        assertFalse(ClientFieldState.isCurrentSession(null, current));
+    }
+
+    @Test
+    void sequenceZeroAfterMinusOneIsAwaitedLikeAnyOther() {
+        state.onLogin(ME, OVERWORLD);
+        state.seedSequenceForTest(-1);
+        assertFalse(state.isAwaitingReply());
+        int seq = state.nextSequence();
+        assertEquals(0, seq);
+        assertTrue(state.isAwaitingReply(), "sequence 0 was sent and its reply has not arrived");
+        state.onReply(new FieldReply(-1, false, 0, 7, RejectionReason.NONE));
+        assertTrue(state.isAwaitingReply(), "a reply to an older request does not end the wait");
+        state.onReply(new FieldReply(0, true, 16, 8, RejectionReason.NONE));
+        assertFalse(state.isAwaitingReply(), "the reply for 0 arrived");
+        state.nextSequence();
+        assertTrue(state.isAwaitingReply());
+        state.onLogout();
+        assertFalse(state.isAwaitingReply(), "logout forgets the outstanding request");
+    }
+
+    @Test
     void effectiveRateWithNoFieldsIsNormal() {
         state.onLogin(ME, OVERWORLD);
         assertEquals(4, state.effectiveRateAt(0, 0, 0, e -> {

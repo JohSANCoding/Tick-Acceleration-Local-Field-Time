@@ -13,7 +13,8 @@ class ProtocolTest {
     void versionAndBounds() {
         assertEquals("1", Protocol.VERSION);
         assertEquals(2048, Protocol.MAX_RATE_QUARTERS);
-        assertEquals(1024, Protocol.MAX_RADIUS);
+        assertEquals(32, Protocol.MAX_RADIUS);
+        assertEquals(localtime.config.ServerConfig.MAX_RADIUS, Protocol.MAX_RADIUS, "one shared constant");
     }
 
     @ParameterizedTest
@@ -44,8 +45,9 @@ class ProtocolTest {
         assertFalse(Protocol.isFieldRate(0));
         assertFalse(Protocol.isFieldRate(2049));
         assertTrue(Protocol.isRadius(1));
-        assertTrue(Protocol.isRadius(1024));
+        assertTrue(Protocol.isRadius(32));
         assertFalse(Protocol.isRadius(0));
-        assertFalse(Protocol.isRadius(1025));
+        assertFalse(Protocol.isRadius(33));
+        assertFalse(Protocol.isRadius(1024));
     }
 }
