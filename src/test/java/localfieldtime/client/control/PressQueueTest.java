@@ -1,6 +1,7 @@
 package localfieldtime.client.control;
 
 import static localfieldtime.client.control.PressQueue.Action.CYCLE;
+import static localfieldtime.client.control.PressQueue.Action.CYCLE_BACK;
 import static localfieldtime.client.control.PressQueue.Action.TOGGLE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -78,6 +79,7 @@ class PressQueueTest {
             switch (a) {
                 case TOGGLE -> controls.toggle();
                 case CYCLE -> controls.cycle();
+                case CYCLE_BACK -> controls.cycleBack();
             }
         });
     }
@@ -227,6 +229,38 @@ class PressQueueTest {
         poll();
         assertEquals(List.of(TOGGLE, CYCLE, TOGGLE), dispatched);
         assertEquals(List.of(new Sent(true, 16, 1), new Sent(true, 32, 2), new Sent(false, 0, 3)), sent);
+    }
+
+    @Test
+    void shiftInTheEventsModifiersSelectsTheBackwardCycle() {
+        assertEquals(CYCLE, PressQueue.cycleAction(0));
+        assertEquals(CYCLE_BACK, PressQueue.cycleAction(PressQueue.MOD_SHIFT));
+        assertEquals(CYCLE_BACK, PressQueue.cycleAction(PressQueue.MOD_SHIFT | 2 | 4)); // with Ctrl and Alt
+        assertEquals(CYCLE, PressQueue.cycleAction(2 | 4 | 0x10)); // Ctrl, Alt, Caps Lock: no Shift
+    }
+
+    @Test
+    void bothCycleDirectionsKeepTheirOrderWithinOneTick() {
+        press(PressQueue.cycleAction(0), 1); // V: 4x -> 8x
+        release(CYCLE);
+        press(PressQueue.cycleAction(PressQueue.MOD_SHIFT), 1); // Shift+V: 8x -> 4x
+        release(CYCLE);
+        press(PressQueue.cycleAction(PressQueue.MOD_SHIFT), 1); // Shift+V: 4x -> 2x
+        poll();
+        assertEquals(List.of(CYCLE, CYCLE_BACK, CYCLE_BACK), dispatched);
+        assertEquals(8, selected);
+    }
+
+    @Test
+    void heldShiftCycleWithRepeatsDeliversExactlyOneAction() {
+        press(CYCLE_BACK, 1);
+        repeat(CYCLE_BACK, 1);
+        repeat(CYCLE_BACK, 1);
+        poll();
+        repeat(CYCLE_BACK, 1);
+        poll();
+        assertEquals(List.of(CYCLE_BACK), dispatched);
+        assertEquals(8, selected);
     }
 
     @Test

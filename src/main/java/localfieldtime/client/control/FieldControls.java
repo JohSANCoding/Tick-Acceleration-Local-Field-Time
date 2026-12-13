@@ -87,6 +87,15 @@ public final class FieldControls {
      * rate, asks for the new rate.
      */
     public void cycle() {
+        cycle(true);
+    }
+
+    /** Shift+V: as {@link #cycle()}, but the previous preset; a selection not in the list goes to the last entry. */
+    public void cycleBack() {
+        cycle(false);
+    }
+
+    private void cycle(boolean forward) {
         if (!state.hasSettings()) {
             feedback.show(Message.of(UNAVAILABLE));
             return;
@@ -97,7 +106,7 @@ public final class FieldControls {
             return;
         }
         int selected = store.selectedQuarters();
-        int next = next(usable, selected);
+        int next = forward ? next(usable, selected) : previous(usable, selected);
         if (next != selected) {
             // Only a single usable preset that is already selected leaves the selection as it is: no config write.
             store.setSelectedQuarters(next);
@@ -142,6 +151,13 @@ public final class FieldControls {
     static int next(List<Integer> usable, int selected) {
         int i = usable.indexOf(selected);
         return usable.get(i < 0 ? 0 : (i + 1) % usable.size());
+    }
+
+    /** The entry before {@code selected} in {@code usable}, wrapping; the last entry if {@code selected} is absent. */
+    static int previous(List<Integer> usable, int selected) {
+        int i = usable.indexOf(selected);
+        int n = usable.size();
+        return usable.get(i < 0 ? n - 1 : (i + n - 1) % n);
     }
 
     static Message rejectionMessage(RejectionReason reason) {
