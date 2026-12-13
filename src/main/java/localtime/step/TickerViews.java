@@ -25,12 +25,16 @@ public final class TickerViews {
         TickingBlockEntity localtime$bound();
 
         /**
-         * The block entity this wrapper was last bound to through a vanilla bound ticker, kept while it is bound to any
-         * other ticker (another mod's stand-in, such as Lithium's sleeping ticker); {@code null} if never bound.
+         * While this wrapper is bound to a ticker that is not a vanilla bound ticker (another mod's stand-in, such as
+         * Lithium's sleeping ticker): the block entity of the vanilla bound ticker it had before. {@code null} while
+         * bound to a vanilla bound ticker (set and cleared by {@link BlockEntityStepper#onRebind}).
          */
         BlockEntity localtime$lastBlockEntity();
 
         void localtime$setLastBlockEntity(BlockEntity blockEntity);
+
+        /** Vanilla's {@code rebind}: binds this wrapper to {@code next}. For GameTests that stand in for a mod. */
+        void localtime$rebind(TickingBlockEntity next);
     }
 
     /** Implemented by {@code LevelChunk.BoundTickingBlockEntity}: one block entity with its ticker. */

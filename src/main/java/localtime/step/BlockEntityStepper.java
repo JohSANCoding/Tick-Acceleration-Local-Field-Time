@@ -104,8 +104,12 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * field's phase, like any ticker entering a field.</li>
  * <li>Woken during the tick: it joins like a new ticker, except that on a tick its slow field does not step it takes
  * no call ({@link #roundOne}), and woken during extra round {@code r} it steps from round {@code r} (in the late
- * group), not {@code r + 1}. Woken during round one after vanilla's loop has passed it, it takes rounds 2 and up
- * only (one step short at a fast rate; such a ticker cannot be told from one not yet visited).</li>
+ * group), not {@code r + 1}. Woken during round one after vanilla's loop has passed its position, it takes rounds 2
+ * and up only (one step short at a fast rate; such a ticker cannot be told from one not yet visited).</li>
+ * <li>Put to sleep after a step and woken later in the same tick: the new plan replaces the old one, which is retired
+ * and takes no further step, and the new plan starts after the last round the block entity already took this tick.
+ * A wrapper has at most one live plan in a tick, and a block entity takes at most its field's steps in a tick, at
+ * most one per round.</li>
  * <li>A stand-in ticker in a field that earns no step this tick is not called ({@link #standInWaits}), so Lithium's
  * "sleep until the next tick" wakes on the field's next step, not on the next game tick.</li>
  * <li>Lithium marks a sleeping hopper's {@code tickedGameTime} as {@code Long.MAX_VALUE}; the hopper cooldown keys
@@ -164,6 +168,8 @@ public final class BlockEntityStepper {
     /** The phase of each field of this level, by owner. Never saved. */
     private final FieldClocks fieldClocks = new FieldClocks();
     private FieldIndex index = FieldIndex.EMPTY;
+    /** Counts this stepper's ticks ({@link #begin}): tells a slot's step record of this tick from an older one. */
+    private int tickSerial;
 
     BlockEntityStepper(ServerLevel level, RoundScheduler scheduler) {
         this.level = level;
@@ -214,6 +220,7 @@ public final class BlockEntityStepper {
     /** Starts this level's tick with its new index. Called from {@link LevelStepper}'s own begin. */
     void begin(FieldIndex index) {
         this.index = index;
+        tickSerial++;
         joined.clear();
         woken.clear();
         clearContext();
@@ -298,7 +305,10 @@ public final class BlockEntityStepper {
         if (slot == null || slot.blockEntity != blockEntity || slot.pos != packed) {
             // A new clock starts in phase with its governing field, as the field was before this tick's advance (F1).
             slot = new Slot(ticker, blockEntity, packed, fieldClocks.phaseBefore(field.owner()));
-            slots.put(ticker, slot);
+            Slot previous = slots.put(ticker, slot);
+            if (previous != null) {
+                previous.retired = true;
+            }
         }
         int steps = slot.clock.advance(field.rateQuarters(), level.getGameTime());
         if (steps == 0) {
@@ -306,6 +316,8 @@ public final class BlockEntityStepper {
         }
         slot.earned = steps;
         slot.taken = 1;
+        slot.steppedTick = tickSerial;
+        slot.steppedRound = 1;
         setContext(blockEntity, slot.clock.base(), 1, steps);
         notifyObserver(blockEntity);
         if (steps >= 2) {
@@ -376,15 +388,22 @@ public final class BlockEntityStepper {
      */
     public static void onRebind(TickingBlockEntity wrapper, TickingBlockEntity previous, TickingBlockEntity next) {
         BlockEntity previousEntity = TickerViews.boundBlockEntity(previous);
-        TickerViews.Wrapper view = wrapper instanceof TickerViews.Wrapper w ? w : null;
-        if (previousEntity != null && view != null) {
-            view.localtime$setLastBlockEntity(previousEntity); // kept while a stand-in ticker replaces it
-        }
         BlockEntity nextEntity = TickerViews.boundBlockEntity(next);
+        boolean wake = false;
+        if (wrapper instanceof TickerViews.Wrapper view) {
+            if (nextEntity == null) {
+                if (previousEntity != null) {
+                    // Bound to a stand-in: remember the block entity (kept from one stand-in to the next).
+                    view.localtime$setLastBlockEntity(previousEntity);
+                }
+            } else {
+                wake = previousEntity == null && view.localtime$lastBlockEntity() == nextEntity;
+                view.localtime$setLastBlockEntity(null); // bound again: hold no replaced block entity
+            }
+        }
         if (nextEntity == null || previousEntity == nextEntity) {
             return; // unbound (removal or a stand-in), or the same block entity (a state change such as lit)
         }
-        boolean wake = previousEntity == null && view != null && view.localtime$lastBlockEntity() == nextEntity;
         BlockEntityStepper stepper = forLevel(nextEntity.getLevel());
         if (stepper != null) {
             stepper.joined.add(wrapper); // it has no plan for this tick: vanilla's one call, or none (a wake)
@@ -454,6 +473,14 @@ public final class BlockEntityStepper {
         // A woken ticker is an existing member of vanilla's list that took no step while asleep: in an extra round it
         // also takes this round's step, in the late group after the block-entity group (a new ticker waits a round).
         int first = wake && round >= 2 ? round : ScheduledTickRule.lateFirstRound(round, groupRoundStarted >= round);
+        // The same block entity may already have stepped this tick under its previous plan (it went to sleep after a
+        // step and was woken later in the tick): never again in a round it has taken.
+        Slot previous = slots.get(ticker);
+        boolean steppedThisTick = previous != null && previous.blockEntity == blockEntity
+                && previous.steppedTick == tickSerial;
+        if (steppedThisTick) {
+            first = Math.max(first, previous.steppedRound + 1);
+        }
         if (first > n) {
             return; // nothing left this tick; planned as usual from the next tick
         }
@@ -461,6 +488,13 @@ public final class BlockEntityStepper {
         slot.clock.advance(field.rateQuarters(), level.getGameTime());
         slot.earned = n;
         slot.taken = 1;
+        if (steppedThisTick) {
+            slot.steppedTick = tickSerial;
+            slot.steppedRound = previous.steppedRound;
+        }
+        if (previous != null) {
+            previous.retired = true; // one live plan per wrapper: the old one takes no further step
+        }
         slots.put(ticker, slot);
         late.add(new Late(slot, first, n));
     }
@@ -502,6 +536,9 @@ public final class BlockEntityStepper {
         if (scheduler.isRunning()) {
             markGroupRound(scheduler.currentRound()); // S10: this round's block-entity group has started
         }
+        if (slot.retired) {
+            return false; // replaced by a newer plan for the same wrapper ({@link #lateCandidate})
+        }
         TickingBlockEntity ticker = slot.ticker;
         BlockEntity blockEntity = slot.blockEntity;
         if (!level.tickRateManager().runsNormally()
@@ -538,6 +575,8 @@ public final class BlockEntityStepper {
     /** One extra step: the live wrapper's own {@code tick()}, exactly as vanilla's loop calls it. */
     private void extraStep(Slot slot) {
         slot.taken++;
+        slot.steppedTick = tickSerial;
+        slot.steppedRound = scheduler.currentRound();
         BlockEntity savedBlockEntity = contextBlockEntity;
         long savedTime = contextTime;
         int savedRound = contextRound;
@@ -642,6 +681,14 @@ public final class BlockEntityStepper {
         /** Steps earned this tick and steps taken so far (the round of the last step). */
         int earned;
         int taken;
+        /** The tick ({@link #tickSerial}) and round of the last step this block entity took under any of its plans. */
+        int steppedTick;
+        int steppedRound;
+        /**
+         * Replaced in {@link #slots} by a newer plan for the same wrapper (a wake after a sleep, or a rebind): takes no
+         * further extra step, so a wrapper has at most one live plan in a tick.
+         */
+        boolean retired;
 
         Slot(TickingBlockEntity ticker, BlockEntity blockEntity, long pos, int startPhase) {
             this.ticker = ticker;
