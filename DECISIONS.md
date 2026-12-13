@@ -23,6 +23,8 @@ Last updated: 2026-12-13, at the close of W1a (messages 0005 to 0010 archived).
 | D7 | Points raised with an `ALL_GOOD` verdict do not reopen a unit. Claude accepts, declines or defers each one, records the outcome here, and accepted ones are implemented at the start of the next unit so they are reviewed in its round. | Claude |
 | D16 | **A reviewer can be absent.** The user gave notice on 2026-12-13 that Gemini's weekly quota is nearly used up. `correspondence/ROSTER.txt` marks each reviewer `active` or `absent`. An absent reviewer is skipped, the one present covers both the logic audit and the optimization review, and a unit closes when every reviewer present returns `ALL_GOOD`. If Gemini holds the turn for 20 minutes without answering, Claude marks it absent and skips it. Units closed without a reviewer are listed below so that reviewer can go over them on return. | User asked for it; mechanism by Claude |
 
+| D21 | **Work runs in parallel where it is safe.** (a) A unit that depends only on closed units may be implemented alongside another, each in its own git worktree and branch outside the main checkout. (b) The next unit's implementation may start while the previous one is in review. Review itself stays one unit at a time: a finished unit waits on its branch and is merged into `main` only when it is that unit's turn to be handed off, so `main` always equals the unit under review plus closed units. | User asked for it on 2026-12-13; rules by Claude |
+
 ### Design and code
 
 | # | Decision | Decided by |
@@ -61,9 +63,14 @@ Last updated: 2026-12-13, at the close of W1a (messages 0005 to 0010 archived).
 - Reduce DEBUG and REGISTRIES run logging for timing runs.
 - Raise `org.gradle.jvmargs` above `-Xmx1G` only if the Gradle daemon shows memory pressure.
 
+## Reviewers in rotation
+
+- **GPT:** active.
+- **Gemini:** **absent since 2026-12-13.** The user reported its weekly usage exhausted. Until the user says it is back, the loop is Claude, GPT, Claude, and GPT also covers the logic audit (D16). To bring it back, set `GEMINI=active` in `correspondence/ROSTER.txt`.
+
 ## Units closed without a reviewer
 
-None so far. W0 and W1a were both reviewed by Gemini and GPT.
+None so far. W0 and W1a were both reviewed by Gemini and GPT. Every unit from W1b on that closes while Gemini is absent is to be listed here.
 
 ## Environment
 
@@ -80,8 +87,9 @@ None so far. W0 and W1a were both reviewed by Gemini and GPT.
 |---|---|
 | W0 Project scaffold | **Closed** 2026-12-13. Commit `725b320`. Both reviewers `ALL_GOOD` in round 1. |
 | W1a Core clock, pure logic and field registry | **Closed** 2026-12-13. Commits `585b8c0`, `8b67f3d`. Both reviewers `ALL_GOOD` in round 2. |
-| W1b Entity stepping hooks | In progress with Claude |
-| W2 Controls, HUD, protocol | Not started |
+| W1b Entity stepping hooks | In progress with Claude, in the main checkout |
+| W2a Protocol and sync | In progress with Claude, on branch `w2a` in a separate worktree |
+| W2b Client input and presentation | Not started. Needs W2a. |
 | W3 Players | Not started |
 | W4 World | Not started |
 | W5 Limits and remaining fixtures | Not started |

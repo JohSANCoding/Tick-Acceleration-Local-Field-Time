@@ -138,8 +138,11 @@ correspondence.
       SimulationBridge hooked into the server's
       entity tick for non-player entities,
       interleaved rounds, GameTests
-  W2  Controls, HUD, radius ring, request and        p2, p5
-      reply payloads, sync on join
+  W2a Protocol and sync: request and reply           p2, p5
+      payloads, field state and settings sent to
+      clients, client-side state model
+  W2b Client input and presentation: G and V         p2
+      key mappings, HUD line, radius ring
   W3  Players: air, food, effects, movement,         p5
       mining, combat
   W4  World: block entities, random ticks,           p4
