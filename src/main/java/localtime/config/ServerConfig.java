@@ -81,6 +81,14 @@ public final class ServerConfig {
                     "Whole number from 0 to 1000. Default: 30.")
             .define("overloadBudgetMs", (Number) DEFAULT_OVERLOAD_BUDGET_MS, ServerConfig::isOverloadBudgetValue);
 
+    /** Unit W7a, rule I1: whether a player's Iron's Spells magic advances per living step in a level with a field. */
+    public static final ModConfigSpec.BooleanValue IRONS_SPELLS_FOLLOW_FIELD = BUILDER
+            .comment("Has no effect unless Iron's Spells 'n Spellbooks is installed.",
+                    "When true, a player's cast time, spell cooldowns, recast windows and mana regeneration",
+                    "follow the field the player is in (faster in a fast field, slower in a slow one), like",
+                    "everything else about the player. When false they run at normal world speed. Default: true.")
+            .define("ironsSpellsFollowField", true);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     /** Usable rates in quarter-steps; empty until the config has loaded. Replaced, never mutated. */

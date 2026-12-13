@@ -36,6 +36,7 @@
   "localtime.configuration.maxFieldsPerDimension": "Fields per dimension",
   "localtime.configuration.requireOperator": "Operators only",
   "localtime.configuration.overloadBudgetMs": "Overload limit (ms/tick)",
+  "localtime.configuration.ironsSpellsFollowField": "Iron's Spells follow field",
   "localtime.configuration.showHud": "Show status above hotbar",
   "localtime.configuration.persistentOutline": "Keep radius ring visible",
   "localtime.configuration.selectedPreset": "Selected preset"
