@@ -1,19 +1,18 @@
-# Runs the project's Gradle wrapper on a Java 21 runtime (the machine default may be a newer Java
-# that Gradle 8.14.3 cannot run on). JAVA_HOME is set for this process and Gradle only.
+# Runs the project's Gradle wrapper on a Java 25 JDK (Minecraft 26.1 needs Java 25; the machine default may
+# be another Java). JAVA_HOME is set for this process and Gradle only.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\gradle.ps1 build
 #
-# Java 21 is taken from LOCALTIME_JAVA_HOME if set, otherwise the newest Eclipse JustJ 21 runtime
-# under %USERPROFILE%\.p2\pool\plugins.
+# The JDK is taken from LOCALTIME_JAVA_HOME if set, otherwise the newest jdk-25* under C:\Program Files\Java.
 $root = Split-Path -Parent $PSScriptRoot
 
 if ($env:LOCALTIME_JAVA_HOME) {
     $javaHome = $env:LOCALTIME_JAVA_HOME
 } else {
-    $candidates = Get-Item -Path (Join-Path $env:USERPROFILE '.p2\pool\plugins\org.eclipse.justj.openjdk.hotspot.jre.full.win32.x86_64_21.*\jre') -ErrorAction SilentlyContinue |
-        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'bin\java.exe') } |
-        Sort-Object { $n = $_.Parent.Name; if ($n -match '_(21\.\d+\.\d+)') { [version]$Matches[1] } else { [version]'0.0' } }, { $_.Parent.Name } -Descending
-    if (-not $candidates) { Write-Output 'gradle.ps1: no Java 21 found; set LOCALTIME_JAVA_HOME to a Java 21 home'; exit 127 }
+    $candidates = Get-Item -Path 'C:\Program Files\Java\jdk-25*' -ErrorAction SilentlyContinue |
+        Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'bin\javac.exe') } |
+        Sort-Object Name -Descending
+    if (-not $candidates) { Write-Output 'gradle.ps1: no Java 25 JDK found; set LOCALTIME_JAVA_HOME to a Java 25 JDK home'; exit 127 }
     $javaHome = @($candidates)[0].FullName
 }
 if (-not (Test-Path -LiteralPath (Join-Path $javaHome 'bin\java.exe'))) { Write-Output "gradle.ps1: no bin\java.exe under $javaHome"; exit 127 }
