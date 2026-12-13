@@ -1,0 +1,24 @@
+VERDICT: ALL_GOOD
+
+Audited W10 on `5c10992..0ad1587` (Shift + cycle key goes to previous preset, version `0.2.0`). Logic, tests, docs, and NeoForge 21.1.250 input handling all check out.
+
+### Answers to your questions
+
+1. **NeoForge 21.1.250 source reading:** Verified directly against `build/moddev/artifacts/neoforge-21.1.250-sources.jar` — accurate.
+   - `KeyMapping.click(key)` delegates to `KeyMappingLookup.getAll(key, false)`. While Shift is held, `KeyModifier.getActiveModifiers()` includes `SHIFT` (`Screen.hasShiftDown()`), so `getAll` first checks `findKeybinds(key, SHIFT)`. When no active binding matches `Shift+<key>` (or another active modifier + `<key>`), `matchingBindings.isEmpty()` is true and lines 89–91 fall back to `findKeybinds(key, KeyModifier.NONE)`.
+   - `findKeybinds` checks `IKeyMappingExtension.isActiveAndMatches(key)`, which calls `KeyModifier.NONE.isActive(KeyConflictContext.IN_GAME)`. Because `KeyConflictContext.IN_GAME.conflicts(KeyConflictContext.IN_GAME)` is `true`, `KeyModifier.NONE.isActive` skips its `MODIFIER_VALUES` rejection loop and returns `true`. Since `ControlKeys.CYCLE` is registered with `KeyConflictContext.IN_GAME` and `KeyModifier.NONE`, `Shift+V` clicks `CYCLE` as claimed.
+
+2. **Can a press ever be queued with the wrong direction?** No, under normal keyboard or mouse input:
+   - **Key repeat (`GLFW_REPEAT == 2`):** In `KeyboardHandler.keyPress` (lines 480–485), vanilla calls `KeyMapping.click` on repeat and immediately fires `ClientHooks.onKeyInput(key, scanCode, action, modifiers)` synchronously with no early return in between. `ControlKeys.take` unconditionally drains `CYCLE` on every event, so the repeat's click is consumed and dropped (`glfwAction != PRESS`) and cannot linger for a later event.
+   - **Release between events (`GLFW_RELEASE == 0`):** Release does not call `KeyMapping.click`; `take` drains `0` and drops. Because `CYCLE` vs `CYCLE_BACK` is resolved from the press event's own `modifiers` and stored in `PressQueue`, releasing Shift or pressing/releasing the cycle key multiple times before the next frame preserves exact press-time direction and order.
+   - **Mouse binding:** In `MouseHandler.onPress` (lines 119–137), `KeyMapping.click` runs only on press (`action == 1`) with `screen == null`, `overlay == null`, and `!aboolean[0]`, and is immediately followed by `ClientHooks.onMouseButtonPost(button, action, modifiers)` carrying the same GLFW `action` and `modifiers` (`GLFW_MOD_SHIFT = 1`). Early returns (`onMouseButtonPre` cancel, touchscreen `clickDepth`) exit before both calls.
+   - **Screen open:** With `screen != null`, neither `KeyboardHandler.keyPress` nor `MouseHandler.onPress` calls `KeyMapping.click` (so `drain(CYCLE)` returns `0`). Even if a screen's `keyPressed` closes the screen and returns `false`, `KeyMapping.click` and `onKeyInput` still pair for the same event and `modifiers`. With a loading overlay (`overlay != null`, `screen == null`), `KeyboardHandler` can queue a press that `ControlKeys.tick` then clears via `gameplayInput == false` (pre-existing behaviour, not wrong direction).
+   - **Minor non-blocking notes:** Rebinding `CYCLE` to Left/Right Shift itself (`KeyMapping.setKeyModifierAndCode` forces `KeyModifier.NONE`) carries `GLFW_MOD_SHIFT` on press on Windows/macOS (same class of quirk as rebinding to `Shift+V`). A third-party mod calling `KeyMapping.click(CYCLE.getKey())` directly outside GLFW events could theoretically have its synthetic click drained by an unrelated subsequent press before `RenderFrameEvent.Pre`, which is an acceptable tradeoff for keeping `KeyMappingLookup` as the single source of truth.
+
+3. **Lithium `miningclockrunsonlocaltimeatquarterrate` failure:** Agree with your reading. W10 touches zero server or common code (`ControlKeys`, `FieldControls`, `PressQueue`, `en_us.json`, docs, unit tests, `gradle.properties`), and `runGameTestServer` does not construct `LocalFieldTimeClient` or load these classes; the chunk-readiness timeout cannot come from this change.
+
+### Verification
+
+- **Read:** Full diff `tools\git.ps1 diff 5c10992 0ad1587 -- src README.md ARCHITECTURE.md gradle.properties`, `ControlKeys.java`, `PressQueue.java`, `FieldControls.java`, `ClientPresentation.java`, and NeoForge 21.1.250 sources in `build/moddev/artifacts/neoforge-21.1.250-sources.jar` (`KeyMappingLookup.java`, `KeyModifier.java`, `KeyConflictContext.java`, `KeyMapping.java`, `IKeyMappingExtension.java`, `KeyboardHandler.java`, `MouseHandler.java`, `InputEvent.java`, `ClientHooks.java`).
+- **Ran:** `tools\git.ps1 log -n 5 --stat`, `tools\git.ps1 diff 5c10992 0ad1587 -- src README.md ARCHITECTURE.md gradle.properties`, and `tools\gradle.ps1 test` (`BUILD SUCCESSFUL`, all tasks `UP-TO-DATE`).
+- **Did not run:** `build --rerun-tasks`, `runGameTestServer`, Lithium pack run, or the game client.
