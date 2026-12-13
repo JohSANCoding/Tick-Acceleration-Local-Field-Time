@@ -147,10 +147,17 @@ correspondence.
       fire, item use, attack recovery, hurt
       immunity and the mining clock on the local
       clock for an unmounted player
-  W3b Players, client side: movement, client         p5
-      mining, movement validation, mounted
-      players. Needs two real clients on a
-      dedicated server to verify
+  W3b Players, client side: the client runs on        p5
+      the local player's clock (movement, mining,
+      attack and item use follow); server packet
+      and mining checks follow the step allowance
+  W3d Players, server side: living steps              p3, p5
+      interleaved with the level's rounds; mining
+      progress accumulated per step; clicks at slow
+      rates (open question)
+  W3c Mounted players (rider and mount ordinary       p2, p5
+      until then). Movement validation needs two
+      real clients on a dedicated server
   W4a World: block entities, and the block           p4
       entities that read the world clock
   W4b World: random ticks                            p4
