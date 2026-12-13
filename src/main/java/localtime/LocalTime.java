@@ -1,0 +1,21 @@
+package localtime;
+
+import com.mojang.logging.LogUtils;
+import localtime.config.ClientConfig;
+import localtime.config.ServerConfig;
+import net.neoforged.fml.ModContainer;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
+import org.slf4j.Logger;
+
+/** LocalTime: changes the speed of everything ticking within a radius of the player. */
+@Mod(LocalTime.MODID)
+public final class LocalTime {
+    public static final String MODID = "localtime";
+    public static final Logger LOGGER = LogUtils.getLogger();
+
+    public LocalTime(ModContainer container) {
+        container.registerConfig(ModConfig.Type.SERVER, ServerConfig.SPEC);
+        container.registerConfig(ModConfig.Type.CLIENT, ClientConfig.SPEC);
+    }
+}

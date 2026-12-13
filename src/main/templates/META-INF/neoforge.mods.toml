@@ -1,0 +1,36 @@
+# Mod metadata. Placeholders are expanded from gradle.properties by the generateModMetadata task.
+# Format: TOML v0.5.0. See https://docs.neoforged.net/docs/1.21.1/gettingstarted/modfiles/
+
+modLoader="javafml" #mandatory
+
+# FML version range.
+loaderVersion="${loader_version_range}" #mandatory
+
+license="${mod_license}"
+
+[[mods]] #mandatory
+
+modId="${mod_id}" #mandatory
+
+version="${mod_version}" #mandatory
+
+displayName="${mod_name}" #mandatory
+
+authors="${mod_authors}" #optional
+
+description='''${mod_description}'''
+
+# LocalTime is installed on both the client and the server (including integrated single-player).
+[[dependencies.${mod_id}]]
+    modId="neoforge"
+    type="required"
+    versionRange="[${neo_version},)"
+    ordering="NONE"
+    side="BOTH"
+
+[[dependencies.${mod_id}]]
+    modId="minecraft"
+    type="required"
+    versionRange="${minecraft_version_range}"
+    ordering="NONE"
+    side="BOTH"
