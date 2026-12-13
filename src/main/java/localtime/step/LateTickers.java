@@ -104,7 +104,9 @@ final class LateTickers {
         int round = scheduler.isRunning() ? scheduler.currentRound() : 1;
         // A woken ticker is an existing member of vanilla's list that took no step while asleep: in an extra round it
         // also takes this round's step, in the late group after the block-entity group (a new ticker waits a round).
-        int first = wake && round >= 2 ? round : ScheduledTickRule.lateFirstRound(round, slots.groupRoundStarted() >= round);
+        int first = wake && round >= 2
+                ? round
+                : ScheduledTickRule.lateFirstRound(round, slots.groupRoundStarted() >= round);
         // The same block entity may already have stepped this tick under its previous plan (it went to sleep after a
         // step and was woken later in the tick): never again in a round it has taken.
         TickerSlots.Slot previous = slots.get(ticker);

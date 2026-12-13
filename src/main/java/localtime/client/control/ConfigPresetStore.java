@@ -23,7 +23,7 @@ public final class ConfigPresetStore implements FieldControls.PresetStore {
                 return q.getAsInt();
             }
         } catch (IllegalStateException e) {
-            LocalTime.LOGGER.warn("LocalTime: client config not loaded, using the 4x preset", e);
+            LocalTime.LOGGER.warn("Local Time: client config not loaded, using the 4x preset", e);
         }
         return DEFAULT_QUARTERS;
     }
@@ -34,7 +34,7 @@ public final class ConfigPresetStore implements FieldControls.PresetStore {
             ClientConfig.SELECTED_PRESET.set(Rates.toRate(quarters));
             ClientConfig.SELECTED_PRESET.save();
         } catch (IllegalStateException | NullPointerException e) {
-            LocalTime.LOGGER.warn("LocalTime: could not save the selected preset", e);
+            LocalTime.LOGGER.warn("Local Time: could not save the selected preset", e);
         }
     }
 }

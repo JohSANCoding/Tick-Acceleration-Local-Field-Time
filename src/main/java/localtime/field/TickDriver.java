@@ -23,7 +23,7 @@ public interface TickDriver {
     /** Starts {@code level}'s tick with {@code index}, the index just built: the level's steppers. */
     void beginLevel(ServerLevel level, FieldIndex index);
 
-    /** Decides the steps of every player in {@code level} for this tick, from {@code index}; after {@link #beginLevel}. */
+    /** Decides the steps of every player in {@code level} for this tick from {@code index}; after the level's start. */
     void beginPlayers(ServerLevel level, FieldIndex index);
 
     /** Ticks in the overload window. */

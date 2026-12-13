@@ -35,8 +35,8 @@ import net.minecraft.world.level.block.entity.BlockEntity;
  * <p>Server thread only.
  */
 public final class BlockOwnTime {
-    /** The NBT key of the offset; written only when the offset is not 0. */
-    public static final String TAG = "localtime:time_offset";
+    /** The NBT key of the offset, the one entities use too ({@link OwnTime#NBT_KEY}); written only when not 0. */
+    public static final String TAG = OwnTime.NBT_KEY;
 
     /** The offset of the trial spawner or vault whose entry point is running now; 0 when none is. */
     private static long contextOffset;

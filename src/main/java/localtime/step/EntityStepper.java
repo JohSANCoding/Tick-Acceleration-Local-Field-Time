@@ -312,8 +312,8 @@ public final class EntityStepper {
                 // Without a plan every entity is ordinary this tick.
                 resetTick();
                 planned = false;
-                LocalTime.LOGGER.error("LocalTime: level tick began inside the entity loop; no field applies this tick",
-                        e);
+                LocalTime.LOGGER.error(
+                        "Local Time: level tick began inside the entity loop; no field applies this tick", e);
             }
         }
         dropStalePhases(planned);

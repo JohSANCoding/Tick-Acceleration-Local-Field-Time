@@ -209,7 +209,7 @@ public final class IronsBridge {
     private static void announce(MinecraftServer server) {
         if (announcedFor.get() != server) {
             announcedFor = new WeakReference<>(server);
-            LocalTime.LOGGER.info("LocalTime: Iron's Spells bridge active: a player's magic in a level with a time field"
+            LocalTime.LOGGER.info("Local Time: Iron's Spells bridge active: a player's magic in a level with a time field"
                     + " advances once per living step of that player");
         }
     }

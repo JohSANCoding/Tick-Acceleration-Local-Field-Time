@@ -425,7 +425,7 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         Queue<ScheduledTick<T>> toRun = queue.localtime$toRunThisTick();
         if (!toRun.isEmpty()) {
             // Never expected: vanilla's collection is cleaned up after its own phase. Do not mix with it.
-            LocalTime.LOGGER.error("LocalTime: scheduled-tick queue busy in an extra round; {} entries put back",
+            LocalTime.LOGGER.error("Local Time: scheduled-tick queue busy in an extra round; {} entries put back",
                     candidates.size());
             for (ScheduledTick<T> t : candidates) {
                 LevelChunkTicks<T> container = queue.localtime$containers().get(ChunkPos.asLong(t.pos()));

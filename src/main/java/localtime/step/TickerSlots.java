@@ -27,7 +27,10 @@ final class TickerSlots {
     private final Reference2ObjectOpenHashMap<TickingBlockEntity, Slot> slots = new Reference2ObjectOpenHashMap<>();
     /** S10: the highest round whose block-entity group has started this tick (1: vanilla's own phase); 0 if none. */
     private int groupRoundStarted;
-    /** Counts this stepper's ticks ({@link BlockEntityStepper#begin}): tells a slot's step record of this tick from an older one. */
+    /**
+     * Counts this stepper's ticks ({@link BlockEntityStepper#begin}): tells a slot's step record of this tick from an
+     * older one.
+     */
     private int tickSerial;
 
     TickerSlots(ServerLevel level, RoundScheduler scheduler, FieldClocks fieldClocks) {

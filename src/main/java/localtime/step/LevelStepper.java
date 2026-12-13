@@ -209,7 +209,7 @@ public final class LevelStepper {
 
     private void begin(FieldIndex index) {
         if (scheduler.isRunning()) {
-            LocalTime.LOGGER.error("LocalTime: level tick began while extra rounds were running; ignored");
+            LocalTime.LOGGER.error("Local Time: level tick began while extra rounds were running; ignored");
             return;
         }
         scheduler.clear();
