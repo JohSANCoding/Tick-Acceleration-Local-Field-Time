@@ -50,7 +50,10 @@ public final class EntityClockTable<K> {
         return clocks.size();
     }
 
+    /** Forgets every clock. Does nothing when there is none (it is called on every client tick without a field). */
     public void clear() {
-        clocks.clear();
+        if (!clocks.isEmpty()) {
+            clocks.clear();
+        }
     }
 }

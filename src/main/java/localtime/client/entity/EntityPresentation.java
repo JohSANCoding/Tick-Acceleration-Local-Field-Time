@@ -8,10 +8,16 @@ import localtime.field.FieldOverlap;
 import localtime.mixin.client.AbstractArrowAccessor;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
@@ -30,6 +36,10 @@ import net.minecraft.world.phys.Vec3;
  *   <li>{@link #drawingClock}: per drawn entity and frame, from {@code LevelRenderer.renderLevel} (rule C4).</li>
  *   <li>{@link #reset}: logout and respawn or dimension change (rule C5).</li>
  * </ul>
+ *
+ * <p>An elytra boost inside a field is not adapted: a firework rocket attached to an entity is not governed (it is
+ * ticked and drawn as vanilla, and writes the flying player's velocity on every client tick), and adapting it belongs
+ * to the player-movement unit.
  */
 public final class EntityPresentation {
     private static final EntityClockTable<Entity> CLOCKS = new EntityClockTable<>();
@@ -77,7 +87,7 @@ public final class EntityPresentation {
             vanilla.accept(entity);
             return;
         }
-        Field field = carriesPlayer(entity) ? null
+        Field field = carriesPlayer(entity) || attachedRocket(entity) ? null
                 : FieldOverlap.nearestCovering(fields, entity.getX(), entity.getY(), entity.getZ());
         if (field == null) {
             CLOCKS.release(entity);
@@ -85,7 +95,7 @@ public final class EntityPresentation {
             return;
         }
         EntityClock clock = CLOCKS.govern(entity);
-        int calls = EntityClock.calls(clock.advance(field.rateQuarters()), entity instanceof LivingEntity);
+        int calls = EntityClock.calls(clock.advance(field.rateQuarters()), mover(entity), entity.isVehicle());
         if (calls == 1) {
             vanilla.accept(entity);
         } else if (calls > 1) {
@@ -109,7 +119,8 @@ public final class EntityPresentation {
     /**
      * Runs vanilla's per-entity tick {@code calls} times, then sets the old position and rotation to the entity's
      * position and rotation before the first call (what the first call's {@code setOldPosAndRot} wrote), so a frame
-     * interpolates across the whole combined movement.
+     * interpolates across the whole combined movement. Stops early when the entity has been removed or has become a
+     * passenger (vanilla would skip the remaining calls anyway).
      */
     private static void tickRepeatedly(Entity entity, Consumer<Entity> vanilla, int calls) {
         double x = entity.getX();
@@ -118,6 +129,9 @@ public final class EntityPresentation {
         float yRot = entity.getYRot();
         float xRot = entity.getXRot();
         for (int i = 0; i < calls; i++) {
+            if (i > 0 && (entity.isRemoved() || entity.isPassenger())) {
+                break;
+            }
             vanilla.accept(entity);
         }
         entity.xo = x;
@@ -133,5 +147,36 @@ public final class EntityPresentation {
     /** A player, or anything with a player among its passengers at any depth: never governed. */
     private static boolean carriesPlayer(Entity root) {
         return root instanceof Player || (root.isVehicle() && root.countPlayerPassengers() > 0);
+    }
+
+    /**
+     * A firework rocket attached to an entity (an elytra boost): never governed. Its attachment ({@code
+     * isAttachedToEntity}) is private; the public {@code shouldRender(x, y, z)} at the rocket's own position is
+     * {@code !isAttachedToEntity()} in 1.21.1, because the rocket's {@code shouldRenderAtSqrDistance(0)} is
+     * {@code 0 < 4096 && !isAttachedToEntity()} and its {@code shouldRender} adds {@code && !isAttachedToEntity()}.
+     */
+    private static boolean attachedRocket(Entity root) {
+        return root instanceof FireworkRocketEntity rocket
+                && !rocket.shouldRender(rocket.getX(), rocket.getY(), rocket.getZ());
+    }
+
+    /** The kind of root for {@link EntityClock#calls}. */
+    private static EntityClock.Mover mover(Entity root) {
+        if (root instanceof Projectile) {
+            return EntityClock.Mover.PROJECTILE;
+        } else if (root instanceof ItemEntity) {
+            return EntityClock.Mover.ITEM;
+        } else if (root instanceof ExperienceOrb) {
+            return EntityClock.Mover.EXPERIENCE_ORB;
+        } else if (root instanceof FallingBlockEntity) {
+            return EntityClock.Mover.FALLING_BLOCK;
+        } else if (root instanceof PrimedTnt) {
+            return EntityClock.Mover.PRIMED_TNT;
+        } else if (root instanceof LivingEntity) {
+            return EntityClock.Mover.LIVING;
+        } else if (root instanceof VehicleEntity) {
+            return EntityClock.Mover.VEHICLE;
+        }
+        return EntityClock.Mover.OTHER;
     }
 }

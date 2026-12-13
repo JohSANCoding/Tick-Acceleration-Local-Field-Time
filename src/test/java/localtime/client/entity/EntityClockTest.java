@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import localtime.clock.StepClock;
 import org.junit.jupiter.api.Test;
@@ -62,15 +63,33 @@ class EntityClockTest {
         assertEquals(1, clock.phase());
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {4, 8})
+    void repeatedTicksOnlyForSelfMovingRootsWithoutPassengers(int n) {
+        EntityClock.Mover[] selfMoving = {EntityClock.Mover.PROJECTILE, EntityClock.Mover.ITEM,
+            EntityClock.Mover.EXPERIENCE_ORB, EntityClock.Mover.FALLING_BLOCK, EntityClock.Mover.PRIMED_TNT};
+        for (EntityClock.Mover mover : selfMoving) {
+            assertTrue(mover.selfMoving(), mover.name());
+            assertEquals(n, EntityClock.calls(n, mover, false), mover + " alone");
+            assertEquals(1, EntityClock.calls(n, mover, true), mover + " with a passenger");
+        }
+        for (EntityClock.Mover mover : new EntityClock.Mover[] {
+            EntityClock.Mover.LIVING, EntityClock.Mover.VEHICLE, EntityClock.Mover.OTHER}) {
+            assertFalse(mover.selfMoving(), mover.name());
+            assertEquals(1, EntityClock.calls(n, mover, false), mover + " alone");
+            assertEquals(1, EntityClock.calls(n, mover, true), mover + " with a passenger");
+        }
+        assertEquals(EntityClock.Mover.values().length, selfMoving.length + 3, "every kind checked");
+    }
+
     @Test
-    void repeatedTicksOnlyForEntitiesThatAreNotLiving() {
-        assertEquals(2, EntityClock.calls(2, false));
-        assertEquals(8, EntityClock.calls(8, false));
-        assertEquals(1, EntityClock.calls(2, true));
-        assertEquals(1, EntityClock.calls(8, true));
-        assertEquals(1, EntityClock.calls(1, true));
-        assertEquals(0, EntityClock.calls(0, true));
-        assertEquals(0, EntityClock.calls(0, false));
+    void zeroAndOneStepTicksAreUnchangedForEveryKind() {
+        for (EntityClock.Mover mover : EntityClock.Mover.values()) {
+            for (boolean passengers : new boolean[] {false, true}) {
+                assertEquals(0, EntityClock.calls(0, mover, passengers), mover + " waits");
+                assertEquals(1, EntityClock.calls(1, mover, passengers), mover + " one step");
+            }
+        }
     }
 
     // ---- table ----
@@ -136,7 +155,7 @@ class EntityClockTest {
         double pos = 0.0;
         List<double[]> samples = new ArrayList<>(); // {tick, pt, drawn, partial, steps, pos}
         for (int tick = 0; tick < ticks; tick++) {
-            int steps = EntityClock.calls(clock.advance(rate), false);
+            int steps = EntityClock.calls(clock.advance(rate), EntityClock.Mover.PROJECTILE, false);
             if (steps > 0) {
                 double before = pos;
                 for (int i = 0; i < steps; i++) {
@@ -275,6 +294,134 @@ class EntityClockTest {
             }
         }
         assertEquals(40 / ticksPerStep - 1, reachedOne, "every interval but the last (cut off) reached 1");
+    }
+
+    // ---- drawing: rate changes ----
+
+    /**
+     * A self-moving entity on a straight path at 1 block per step, through a sequence of rates (quarters per tick),
+     * drawn as a projectile (lead) or not (lag). Rows per tick: drawn coordinate at pt = 0, 1/F, ..., 1; plus, per
+     * tick, its rate and its position after the tick. As in the game: a tick with no call leaves the old position and
+     * the position alone; a tick with calls sets the old position to the position before the first call.
+     */
+    private static double[][] simulateRates(int[] rates, boolean projectile, double[] posAfter) {
+        EntityClock clock = new EntityClock();
+        EntityClock.Mover mover = projectile ? EntityClock.Mover.PROJECTILE : EntityClock.Mover.ITEM;
+        double v = 1.0;
+        double old = -1.0;
+        double pos = 0.0;
+        double[][] drawn = new double[rates.length][F + 1];
+        for (int tick = 0; tick < rates.length; tick++) {
+            int calls = EntityClock.calls(clock.advance(rates[tick]), mover, false);
+            if (calls > 0) {
+                old = pos;
+                pos += calls * v;
+            }
+            clock.classify(projectile, false, v, 0.0, 0.0);
+            for (int k = 0; k <= F; k++) {
+                float pt = (float) k / F;
+                drawn[tick][k] = old + clock.partialTick(pt) * (pos - old) + v * clock.shiftFraction(pt);
+            }
+            posAfter[tick] = pos;
+        }
+        return drawn;
+    }
+
+    private static int[] rates(int first, int slow, int count) {
+        int[] rates = new int[count + 1];
+        rates[0] = first;
+        Arrays.fill(rates, 1, rates.length, slow);
+        return rates;
+    }
+
+    /**
+     * Into a slow rate from a fast or normal one: the drawn progress never goes backwards (so movement already shown
+     * is never shown again), stays within the movement simulated so far plus, for a lead, the next step, moves at most
+     * {@code rate / 4} of a step per tick while slow, and, in lag mode, is at the entity's position at the end of
+     * every slow tick whose next tick steps.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"32,1", "16,1", "8,2", "4,1", "6,1", "5,2", "7,1", "32,2"})
+    void noReplayWhenARateDropsToSlow(String spec) {
+        String[] parts = spec.split(",");
+        int[] rates = rates(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), 12);
+        for (boolean projectile : new boolean[] {false, true}) {
+            String what = (projectile ? "lead " : "lag ") + spec;
+            double[] posAfter = new double[rates.length];
+            double[][] drawn = simulateRates(rates, projectile, posAfter);
+            double max = drawn[0][0];
+            for (int tick = 0; tick < rates.length; tick++) {
+                boolean slow = DrawRule.slow(rates[tick]);
+                for (int k = 0; k <= F; k++) {
+                    double d = drawn[tick][k];
+                    String at = what + " tick " + tick + " pt " + k + ": " + d + " after " + max;
+                    assertTrue(d >= max - EPS, "never backwards, never replayed: " + at);
+                    assertTrue(d <= posAfter[tick] + (projectile ? 1.0 : 0.0) + EPS, "not past the motion: " + at);
+                    if (slow && k > 0) {
+                        assertTrue(d - drawn[tick][k - 1] <= rates[tick] / 4.0 / F + EPS, "slow pace: " + at);
+                    }
+                    max = Math.max(max, d);
+                }
+            }
+            if (projectile) {
+                continue;
+            }
+            // Lag: every slow interval, held or spread, has reached the position when the next step is due.
+            int phase = StepClock.nextPhase(StepClock.nextPhase(0, rates[0]), rates[1]);
+            for (int tick = 1; tick + 1 < rates.length; tick++) {
+                if (StepClock.steps(phase, rates[tick + 1]) > 0) {
+                    assertEquals(posAfter[tick], drawn[tick][F], EPS,
+                            what + ": at the position when the next step is due, tick " + tick);
+                }
+                phase = StepClock.nextPhase(phase, rates[tick + 1]);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"32,1", "16,1", "4,1", "32,2", "8,2"})
+    void fromAWholeStepPhaseTheDrawingIsContinuous(String spec) {
+        String[] parts = spec.split(",");
+        int[] rates = rates(Integer.parseInt(parts[0]), Integer.parseInt(parts[1]), 12);
+        for (boolean projectile : new boolean[] {false, true}) {
+            double[][] drawn = simulateRates(rates, projectile, new double[rates.length]);
+            for (int tick = 1; tick < rates.length; tick++) {
+                assertEquals(drawn[tick - 1][F], drawn[tick][0], EPS,
+                        (projectile ? "lead " : "lag ") + spec + ": no jump into tick " + tick);
+            }
+        }
+    }
+
+    @Test
+    void lagHoldsAfterAFastTickUntilTheFirstSlowStep() {
+        EntityClock clock = new EntityClock();
+        clock.advance(1);
+        clock.advance(1);
+        clock.advance(1);
+        assertEquals(1, clock.advance(1), "a slow step");
+        assertTrue(clock.slowStepTaken());
+        assertEquals(8, clock.advance(32), "phase 0 kept: eight steps");
+        assertFalse(clock.slowStepTaken(), "the fast tick's movement is not spread");
+        clock.classify(false, false, 0.0, 0.0, 0.0);
+        for (int i = 0; i < 3; i++) {
+            assertEquals(0, clock.advance(1));
+            assertEquals(1.0F, clock.partialTick(0.0F), "held, wait " + i);
+            assertEquals(1.0F, clock.partialTick(0.5F), "held, wait " + i);
+        }
+        assertEquals(1, clock.advance(1));
+        assertEquals(0.0F, clock.partialTick(0.0F), "the slow step is spread from its start");
+        assertEquals(0.125F, clock.partialTick(0.5F), 1e-6F);
+
+        EntityClock kept = new EntityClock();
+        kept.advance(6);
+        assertEquals(2, kept.phase(), "phase kept from 6/4");
+        kept.classify(false, false, 0.0, 0.0, 0.0);
+        assertEquals(0, kept.advance(1));
+        assertEquals(1.0F, kept.partialTick(0.0F), "held, not 3/4 back into the last step");
+        assertEquals(1, kept.advance(1));
+        assertEquals(0.0F, kept.partialTick(0.0F));
+        kept.advance(4);
+        assertFalse(kept.slowStepTaken(), "a normal-rate tick also ends the slow interval");
     }
 
     // ---- drawing: normal and fast rates ----

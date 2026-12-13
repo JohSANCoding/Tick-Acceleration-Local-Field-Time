@@ -11,11 +11,15 @@ import localtime.clock.StepClock;
  * <ul>
  *   <li><b>Lag mode</b> (every governed entity that is not a projectile): partial
  *       {@code min(1, (phaseAfter + rate * pt) / 4)}, so the last step taken is spread over the ticks until the next
- *       one; partial 1 until the entity has taken its first step under the clock.</li>
+ *       one; partial 1 until the entity has taken its first step at a slow rate, counted from its first governed tick and
+ *       again from every tick at a normal or fast rate (whose movement the old-position fields span and which must
+ *       not be drawn again). The phase is kept across these changes.</li>
  *   <li><b>Lead mode</b> (a moving projectile): {@code g = (phaseBefore + rate * pt) / 4}. On a tick with no step the
  *       partial is 1 and the drawn position is shifted by {@code velocity * min(g, limit)}, where {@code limit} is the
  *       fraction of the next step that is free of blocks. On a tick with a step the partial is {@code min(1, g)} and
- *       there is no shift.</li>
+ *       there is no shift. Lead mode never interpolates across more than one slow step (a slow tick earns at most one),
+ *       so it cannot replay a fast tick's movement; with a phase kept from a fast rate it starts ahead by
+ *       {@code phase / 4} of a step, never behind.</li>
  *   <li><b>Still projectile</b> (stuck in the ground or without velocity): partial 1 on a tick with no step, as lead
  *       mode on a tick with a step, never shifted.</li>
  *   <li>At {@code rate >= 4} the partial is {@code pt} and nothing is shifted.</li>
@@ -32,12 +36,15 @@ public final class DrawRule {
         return rate < StepClock.QUARTERS_PER_STEP;
     }
 
-    /** Lag mode's partial tick. */
-    public static float lagPartial(int phaseAfter, int rate, boolean steppedYet, float pt) {
+    /**
+     * Lag mode's partial tick. {@code slowStepTaken}: whether the entity has taken a step at a slow rate since it was
+     * first governed or last at a normal or fast rate; until then the partial is 1.
+     */
+    public static float lagPartial(int phaseAfter, int rate, boolean slowStepTaken, float pt) {
         if (!slow(rate)) {
             return pt;
         }
-        if (!steppedYet) {
+        if (!slowStepTaken) {
             return 1.0F;
         }
         return Math.min(1.0F, (phaseAfter + rate * pt) / StepClock.QUARTERS_PER_STEP);

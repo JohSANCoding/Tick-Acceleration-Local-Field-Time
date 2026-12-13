@@ -25,11 +25,44 @@ public final class EntityClock {
         STILL
     }
 
+    /**
+     * What kind of entity a governed root is, for {@link #calls}: the kinds the client moves by itself (it runs their
+     * physics every client tick and the server only corrects them now and then) and the rest.
+     */
+    public enum Mover {
+        PROJECTILE(true),
+        ITEM(true),
+        EXPERIENCE_ORB(true),
+        FALLING_BLOCK(true),
+        PRIMED_TNT(true),
+        /** A living entity: its combined movement comes from the server. */
+        LIVING(false),
+        /** A boat or minecart: moved by packet interpolation, and it moves its passengers. */
+        VEHICLE(false),
+        OTHER(false);
+
+        private final boolean selfMoving;
+
+        Mover(boolean selfMoving) {
+            this.selfMoving = selfMoving;
+        }
+
+        /** Whether the client moves this kind by itself. */
+        public boolean selfMoving() {
+            return selfMoving;
+        }
+    }
+
     private int phase;
     private int phaseBefore;
     private int steps;
     private int rate = StepClock.QUARTERS_PER_STEP;
-    private boolean steppedYet;
+    /**
+     * Whether a step has been taken at a slow rate since the clock was created or last advanced at a normal or fast
+     * rate. Only such a step may be spread by lag drawing: after a normal or fast tick the old-position fields hold the
+     * start of that tick's whole movement (rule C3), which must not be drawn again.
+     */
+    private boolean slowStepTaken;
 
     private Kind kind = Kind.LAG;
     private double vx;
@@ -49,18 +82,22 @@ public final class EntityClock {
         steps = StepClock.steps(phase, rateQuarters);
         phase = StepClock.nextPhase(phase, rateQuarters);
         rate = rateQuarters;
-        if (steps > 0) {
-            steppedYet = true;
+        if (!DrawRule.slow(rateQuarters)) {
+            slowStepTaken = false;
+        } else if (steps > 0) {
+            slowStepTaken = true;
         }
         return steps;
     }
 
     /**
-     * How many times vanilla's per-entity tick runs for {@code steps} earned (rule C3): {@code steps} for an entity
-     * that is not living; at most 1 for a living entity, whose combined movement the server already sends.
+     * How many times vanilla's per-entity tick runs for {@code steps} earned (rule C3): {@code steps} only for a root
+     * the client moves by itself and that carries no passenger; at most 1 for every other root (a living entity, whose
+     * combined movement the server already sends; a boat or minecart, whose packet interpolation and passengers a
+     * repeated tick would run ahead; anything carrying a passenger, whose passengers vanilla ticks on every call).
      */
-    public static int calls(int steps, boolean living) {
-        return living ? Math.min(steps, 1) : steps;
+    public static int calls(int steps, Mover mover, boolean hasPassengers) {
+        return mover.selfMoving() && !hasPassengers ? steps : Math.min(steps, 1);
     }
 
     /**
@@ -102,7 +139,7 @@ public final class EntityClock {
     /** The partial tick to draw the entity (and, for a root, its passengers) with, given the frame's {@code pt}. */
     public float partialTick(float pt) {
         return kind == Kind.LAG
-                ? DrawRule.lagPartial(phase, rate, steppedYet, pt)
+                ? DrawRule.lagPartial(phase, rate, slowStepTaken, pt)
                 : DrawRule.leadPartial(phaseBefore, rate, steps, pt);
     }
 
@@ -143,8 +180,8 @@ public final class EntityClock {
         return rate;
     }
 
-    public boolean steppedYet() {
-        return steppedYet;
+    public boolean slowStepTaken() {
+        return slowStepTaken;
     }
 
     public Kind kind() {
