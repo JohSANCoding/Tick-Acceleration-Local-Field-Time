@@ -57,8 +57,8 @@ import net.minecraft.world.level.Level;
  * and their phase is kept while a field still covers them, and dropped as soon as none does (as for entities).
  * {@code /tick sprint} only runs more server ticks, each of them normal.
  *
- * <p><b>2. The living simulation</b> (trace hook S1). The single {@code Player.tick()} call inside
- * {@code ServerPlayer.doTick} runs once per earned step (0 to N times). Everything else in {@code doTick} (map item
+ * <p><b>2. The living simulation</b> (trace hook S1). The player's {@code Player.tick()} runs once per earned step (0 to
+ * N times) in each server tick. Everything else in {@code doTick} (map item
  * packets, health, food and experience packets, scoreboard criteria, the flying fix, the LOCATION trigger) runs exactly
  * once per server tick, also on a 0-step tick. Nothing else is replayed: not {@code doTick}, not
  * {@code ServerPlayer.tick}, not the level's {@code tickNonPassenger}, not the connection tick or any packet handler;
@@ -68,20 +68,36 @@ import net.minecraft.world.level.Level;
  *
  * <p>Vanilla does three pieces of per-step work for a server player on the level path, just before
  * {@code ServerPlayer.tick}, instead of inside {@code Player.tick}: {@code tickCount++} (in
- * {@code ServerLevel.tickNonPassenger}), {@code spawnInvulnerableTime--} and {@code invulnerableTime--} (in
- * {@code ServerPlayer.tick}; {@code LivingEntity.baseTick} skips the latter for server players). They follow the local
- * clock: on a 0-step tick the level path undoes the {@code tickCount} increment and skips both decrements; on an N-step
- * tick the level path does them once (vanilla) and the connection path does the timers once more before each extra
- * step, in vanilla's order (counter and timers, then the step). If the level path did not run this tick (the player is
- * not in entity-ticking range, so vanilla skips {@code ServerPlayer.tick} too, or another mod cancelled
- * {@code EntityTickEvent.Pre}) the extra steps do not do the timers either. Spawn invulnerability following local time
- * is a design decision of this unit.
+ * {@code ServerLevel.tickNonPassenger}), then in {@code ServerPlayer.tick} one mining-clock call
+ * ({@code ServerPlayerGameMode.tick()}), {@code spawnInvulnerableTime--} and {@code invulnerableTime--}
+ * ({@code LivingEntity.baseTick} skips the latter for server players). Call these four the level-path item
+ * {@code L_k} of step k, and the living step {@code P_k}; vanilla's order is {@code L_1, [rest of the level tick], P_1,
+ * L_2, [level tick], P_2, ...}. They follow the local clock: on a 0-step tick the level path undoes the
+ * {@code tickCount} increment and skips the mining clock and both decrements.
+ *
+ * <p><b>Interleaving (unit W3d).</b> On an N-step tick (N >= 2) the level path does {@code L_1} (vanilla's own) and
+ * gives the player a slot in the first phase group of its level's extra rounds ({@link PlayerRounds}): at the very
+ * start of round r (2 to N), before every other group, it runs {@code P_(r-1)} then {@code L_r}. {@code P_N} is
+ * vanilla's own {@code Player.tick()} call in {@code doTick}. So the entities of round r see a player that has taken
+ * r - 1 living steps and r level-path items, as vanilla's entities do in the r-th tick. The living step run in a round
+ * is the {@code Player.tick()} body ({@link StepPlayer#localtime$livingStep}), wrapped as the connection tick wraps
+ * {@code doTick}: {@code resetPosition()} (the connection's {@code firstGood} becomes the player's current position;
+ * during the level tick it would still be the previous connection tick's), the old position set to the current one,
+ * the step, then {@code absMoveTo(firstGood..., yRot, xRot)}. The bookkeeping of which items have run is in
+ * {@link PlayerStepState} ({@code runRound}, {@code runConnection}): the connection path runs whatever is left, in
+ * vanilla's order ({@code L_k} before {@code P_k}), with the same repositioning before each step after the first as
+ * before. If the level path did not run this tick (the player is not in entity-ticking range, so vanilla skips
+ * {@code ServerPlayer.tick} too, or another mod cancelled {@code EntityTickEvent.Pre}) the rounds do nothing for it and
+ * all N living steps run on the connection path without any {@code L} item. A level path reached a second time in the
+ * same server tick after a living step already ran in a round (a dimension change inside that step, into a level that
+ * ticks later) is cancelled ({@link #onLevelPath}). Spawn invulnerability following local time is a design decision
+ * of unit W3a.
  *
  * <p><b>The tick counter.</b> {@code Entity.tickCount} of a stepped player therefore counts local steps. The
  * connection path is authoritative for it: {@link #beginTick} records the counter at the snapshot (S), and if
  * vanilla's level path advanced it this tick (the level path ran, or the counter is S + 1 because the entity loop
- * incremented it but {@code ServerPlayer.tick} was cancelled) the connection path sets it to S + k before step k and
- * leaves it at S plus the steps taken (S on a 0-step tick). If vanilla did not advance it at all (the player was not
+ * incremented it but {@code ServerPlayer.tick} was cancelled) every {@code L_k} and {@code P_k} sees S + k (a round
+ * sets it before each item) and the connection path leaves it at S plus the steps taken (S on a 0-step tick). If vanilla did not advance it at all (the player was not
  * ticked on the level path) it is left alone, as vanilla leaves it. Between the snapshot and the connection tick the
  * only writers of a player's counter in vanilla and NeoForge are {@code ServerLevel.tickNonPassenger} and
  * {@code tickPassenger}. The undo at the head of {@code ServerPlayer.tick} stays, so the level path itself sees the
@@ -100,21 +116,27 @@ import net.minecraft.world.level.Level;
  * <p><b>Position between steps.</b> A server player's {@code Player.tick} moves the player
  * ({@code LivingEntity.aiStep} → {@code travel} → {@code move}, since {@code isControlledByLocalInstance} is true on
  * the server); the connection tick discards that move afterwards with
- * {@code absMoveTo(firstGoodX, firstGoodY, firstGoodZ, yRot, xRot)}. Before each extra step the player is put back
- * exactly there, the same call with the connection's current {@code firstGood} values, so each step's fluid, fire,
- * portal, powder snow and suffocation checks see the position vanilla's single step would have seen. Velocity and
- * flags are left as the previous step set them, as vanilla leaves them between ticks. Extra steps stop if the player
- * was removed, died (or is dying) or changed level during an earlier step; the mining clock loop on the level path
- * likewise stops after a call that left the player dead or dying. Vanilla's own death processing inside the step that
- * killed the player, and everything that runs once per tick outside the loops, are unchanged. A loop cut short by a
- * removal or level change has already had the mining clock (on the level path) and the phase (at the first use of the
- * decision) advanced for all N steps; the tick counter counts only the steps taken.
+ * {@code absMoveTo(firstGoodX, firstGoodY, firstGoodZ, yRot, xRot)}. Every living step starts from the position
+ * vanilla's single step would have started from (see Interleaving for the steps in rounds; on the connection path the
+ * player is put back with that same call before each step after the first), so each step's fluid, fire, portal,
+ * powder snow and suffocation checks see the position vanilla's step would have seen, and the entities of each round
+ * see the player where vanilla's entities would. Velocity and flags are left as the previous step set them, as vanilla
+ * leaves them between ticks.
  *
- * <p><b>3. The mining clock</b> (trace hook S2). {@code ServerPlayerGameMode.tick()}, called from
- * {@code ServerPlayer.tick} on the level path, runs once per earned step (N times, or not at all). Its
+ * <p><b>Stops.</b> If the player was removed, died (or began dying) or changed level during any item, no further item
+ * of that tick runs, in the rounds or on the connection path; the connection path then runs vanilla's own call only
+ * if no living step has run yet in the tick (as before W3d, where the first step always ran). Vanilla's own death
+ * processing inside the step that killed the player, and everything that runs once per tick outside the items, are
+ * unchanged. The phase was advanced for all N steps at the first use of the decision; the tick counter counts only the
+ * steps taken.
+ *
+ * <p><b>3. The mining clock</b> (trace hook S2). {@code ServerPlayerGameMode.tick()} runs once per earned step (N
+ * times, or not at all): once on the level path ({@code L_1}) and once in each further {@code L_k}. Its
  * {@code gameTicks} decides when a started break completes; a completion clears the delayed-destroy flag before
- * destroying, so repeating the call cannot break a block twice. Client-side mining progress is not changed by this unit,
- * so the crack animation a client predicts may disagree with the server for now.
+ * destroying, so repeating the call cannot break a block twice. While a covered decision exists, the progress of a
+ * break is accumulated per call ({@link MiningProgress}, unit W3d) instead of priced from {@code gameTicks} at the
+ * current speed. Client-side mining progress is not changed, so the crack animation a client predicts may disagree
+ * with the server.
  *
  * <p>Server thread only.
  */
@@ -260,14 +282,196 @@ public final class PlayerStepper {
     }
 
     /**
-     * Head of {@code ServerPlayer.tick} (the level path), for a player with a state: records that the level path ran,
-     * makes this tick's decision final ({@link #useDecision}) and, on a 0-step tick, undoes the {@code tickCount++} that {@code ServerLevel.tickNonPassenger} (or
-     * {@code tickPassenger}) has just done.
+     * Head of {@code ServerPlayer.tick} (the level path), for a player with a state: makes this tick's decision final
+     * ({@link #useDecision}), records that the level path ran, on a 0-step tick undoes the {@code tickCount++} that
+     * {@code ServerLevel.tickNonPassenger} (or {@code tickPassenger}) has just done, and on an N-step tick (N >= 2)
+     * gives the player its slot in the level's extra rounds (rule P7).
+     *
+     * <p>Returns false if {@code ServerPlayer.tick} must not run: a second level path in the same server tick after a
+     * living step already ran in a round (the player changed level during that step, into a level that ticks later).
+     * Vanilla never runs a player's level path twice in a tick for that reason, because its living step runs after
+     * every level has ticked; the counter increment of that second visit is undone.
      */
-    public static void onLevelPath(ServerPlayer player, PlayerStepState s) {
-        s.markLevelPath(player.server.getTickCount());
-        if (useDecision(player, s) == 0) {
+    public static boolean onLevelPath(ServerPlayer player, PlayerStepState s) {
+        int tick = player.server.getTickCount();
+        if (s.levelPathRepeats(tick)) {
             player.tickCount--;
+            return false;
+        }
+        int steps = useDecision(player, s);
+        s.markLevelPath(tick);
+        if (steps == 0) {
+            player.tickCount--;
+        } else if (steps >= 2) {
+            LevelStepper.addPlayer(player, steps);
+        }
+        return true;
+    }
+
+    /**
+     * Whether {@code player}'s mining is tracked step by step now (unit W3d, rule M1): its state has a decision made for
+     * a covered player in the current server tick (between two ticks: in the last one).
+     */
+    public static boolean coveredThisTick(ServerPlayer player) {
+        PlayerStepState s = ((StepPlayer) player).localtime$stepState();
+        return s != null && s.coveredAt(player.server.getTickCount());
+    }
+
+    /**
+     * The players' group's recheck before round {@code round} in {@code level} (rule P6): the round is due for the
+     * player and it is alive, not dying, not removed and still in {@code level}. A player that is due but fails the
+     * second part is stopped for the rest of the tick.
+     */
+    static boolean roundDue(ServerPlayer player, ServerLevel level, int round) {
+        PlayerStepState s = ((StepPlayer) player).localtime$stepState();
+        int tick = player.server.getTickCount();
+        if (s == null || !s.roundDue(tick, round)) {
+            return false;
+        }
+        if (!isLiving(player) || player.level() != level) {
+            s.stop(tick);
+            return false;
+        }
+        return true;
+    }
+
+    /** The items of a round's slot; reused (server thread only, rounds are not re-entrant). */
+    private static final RoundItems ROUND_ITEMS = new RoundItems();
+
+    /** Round {@code round} of {@code player} in {@code level} (rule P1): {@code P_(round-1)}, then {@code L_round}. */
+    static void runRound(ServerPlayer player, ServerLevel level, int round) {
+        PlayerStepState s = ((StepPlayer) player).localtime$stepState();
+        if (s == null) {
+            return;
+        }
+        RoundItems items = ROUND_ITEMS;
+        items.player = player;
+        items.level = level;
+        items.base = s.snapshotTickCount();
+        try {
+            s.runRound(player.server.getTickCount(), round, items);
+        } finally {
+            items.player = null;
+            items.level = null;
+        }
+    }
+
+    /**
+     * The connection path's living simulation of an N-step tick (N >= 1): runs what the rounds left
+     * ({@link PlayerStepState#runConnection}), with {@code vanilla} (the wrapped {@code Player.tick()} call of
+     * {@code doTick}) as the living step. {@code counter}: whether the tick counter is set from its snapshot value.
+     *
+     * @return the living steps taken in this tick, rounds included
+     */
+    public static int runConnection(ServerPlayer player, PlayerStepState s, int steps, boolean levelPath, boolean counter,
+            Runnable vanilla) {
+        ConnectionItems items = new ConnectionItems(player, s.snapshotTickCount(), counter, vanilla);
+        return s.runConnection(player.server.getTickCount(), steps, levelPath, items);
+    }
+
+    /**
+     * {@code L_k} outside vanilla's level path (rule P5), in vanilla's order: the counter (S + k, if it is set at
+     * all), one mining-clock call ({@code ServerPlayerGameMode.tick()}), {@code spawnInvulnerableTime--} and
+     * {@code invulnerableTime--}, as {@code tickNonPassenger} and the head of {@code ServerPlayer.tick} do.
+     */
+    private static void levelItem(ServerPlayer player, int base, int k, boolean counter) {
+        if (counter) {
+            player.tickCount = base + k;
+        }
+        player.gameMode.tick();
+        ((StepPlayer) player).localtime$advanceSpawnInvulnerability();
+        if (player.invulnerableTime > 0) {
+            player.invulnerableTime--;
+        }
+    }
+
+    /** A round's items: the living step is wrapped the way the connection tick wraps {@code doTick} (rule P4). */
+    private static final class RoundItems implements PlayerStepState.Items {
+        ServerPlayer player;
+        ServerLevel level;
+        int base;
+
+        @Override
+        public boolean canContinue() {
+            return isLiving(player) && player.level() == level;
+        }
+
+        @Override
+        public void reposition() {
+            // not used in rounds: livingStep puts the player back itself
+        }
+
+        @Override
+        public void levelItem(int k) {
+            PlayerStepper.levelItem(player, base, k, true);
+        }
+
+        @Override
+        public void livingStep(int k, boolean vanillaCall) {
+            ServerPlayer p = player;
+            ServerGamePacketListenerImpl connection = p.connection;
+            // What ServerGamePacketListenerImpl.tick does around doTick: firstGood := the current position (the
+            // connection's firstGood is stale during the level tick: it is from the previous connection tick), old
+            // position := current, the step, then back to firstGood (which a dimension change inside the step resets).
+            if (connection != null) {
+                connection.resetPosition();
+            }
+            p.xo = p.getX();
+            p.yo = p.getY();
+            p.zo = p.getZ();
+            p.tickCount = base + k;
+            ((StepPlayer) p).localtime$livingStep();
+            if (connection != null) {
+                ServerGamePacketListenerImplAccessor good = (ServerGamePacketListenerImplAccessor) connection;
+                p.absMoveTo(good.localtime$firstGoodX(), good.localtime$firstGoodY(), good.localtime$firstGoodZ(),
+                        p.getYRot(), p.getXRot());
+            }
+        }
+    }
+
+    /** The connection path's items: the living step is vanilla's wrapped call. */
+    private static final class ConnectionItems implements PlayerStepState.Items {
+        private final ServerPlayer player;
+        private final Level startLevel;
+        private final int base;
+        private final boolean counter;
+        private final Runnable vanilla;
+
+        ConnectionItems(ServerPlayer player, int base, boolean counter, Runnable vanilla) {
+            this.player = player;
+            this.startLevel = player.level();
+            this.base = base;
+            this.counter = counter;
+            this.vanilla = vanilla;
+        }
+
+        @Override
+        public boolean canContinue() {
+            return isLiving(player) && player.level() == startLevel;
+        }
+
+        @Override
+        public void reposition() {
+            ServerGamePacketListenerImpl connection = player.connection;
+            if (connection != null) {
+                ServerGamePacketListenerImplAccessor good = (ServerGamePacketListenerImplAccessor) connection;
+                // The same call ServerGamePacketListenerImpl.tick makes right after doTick (it also sets xo, yo, zo).
+                player.absMoveTo(good.localtime$firstGoodX(), good.localtime$firstGoodY(), good.localtime$firstGoodZ(),
+                        player.getYRot(), player.getXRot());
+            }
+        }
+
+        @Override
+        public void levelItem(int k) {
+            PlayerStepper.levelItem(player, base, k, counter);
+        }
+
+        @Override
+        public void livingStep(int k, boolean vanillaCall) {
+            if (counter) {
+                player.tickCount = base + k;
+            }
+            vanilla.run();
         }
     }
 
@@ -287,29 +491,4 @@ public final class PlayerStepper {
         return levelPath || player.tickCount == s.snapshotTickCount() + 1;
     }
 
-    /**
-     * Prepares one extra step (the second or later of this tick) of the living simulation: puts the player where the
-     * connection tick will put it back, and, if the level path ran this tick, does the per-step timer work vanilla does
-     * on the level path (the tick counter is set by the caller). Returns false, doing nothing, if the extra step must
-     * not run: the player was removed, died (or is dying) or changed level during an earlier step.
-     */
-    public static boolean beforeExtraStep(ServerPlayer player, Level startLevel, boolean levelPath) {
-        if (!isLiving(player) || player.level() != startLevel) {
-            return false;
-        }
-        ServerGamePacketListenerImpl connection = player.connection;
-        if (connection != null) {
-            ServerGamePacketListenerImplAccessor good = (ServerGamePacketListenerImplAccessor) connection;
-            // The same call ServerGamePacketListenerImpl.tick makes right after doTick (it also sets xo, yo, zo).
-            player.absMoveTo(good.localtime$firstGoodX(), good.localtime$firstGoodY(), good.localtime$firstGoodZ(),
-                    player.getYRot(), player.getXRot());
-        }
-        if (levelPath) {
-            ((StepPlayer) player).localtime$advanceSpawnInvulnerability();
-            if (player.invulnerableTime > 0) {
-                player.invulnerableTime--;
-            }
-        }
-        return true;
-    }
 }
