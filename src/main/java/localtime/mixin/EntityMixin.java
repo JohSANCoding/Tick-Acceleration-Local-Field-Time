@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * client the read is unchanged. No allocation.
  */
 @Mixin(Entity.class)
-public abstract class EntityPistonPushMixin {
+public abstract class EntityMixin {
     @ModifyExpressionValue(
             method = "limitPistonMovement(Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getGameTime()J"),

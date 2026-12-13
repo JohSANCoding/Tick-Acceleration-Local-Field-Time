@@ -30,7 +30,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * </ol>
  */
 @Mixin(Level.class)
-public abstract class LevelBlockEntityTickMixin {
+public abstract class LevelMixin {
     @Unique
     private BlockEntityStepper localtime$roundOneStepper;
 

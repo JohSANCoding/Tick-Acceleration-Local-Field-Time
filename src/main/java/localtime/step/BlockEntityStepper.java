@@ -28,7 +28,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * advances by one per ticker call at every rate. Only these two classes are affected; every other block entity pays
  * one {@code instanceof} per call decision.
  *
- * <p><b>Round one is vanilla's call.</b> {@code LevelBlockEntityTickMixin} conditions vanilla's own
+ * <p><b>Round one is vanilla's call.</b> {@code LevelMixin} conditions vanilla's own
  * {@code ticker.tick()} call in {@code Level.tickBlockEntities} on {@link #roundOne}, which runs after vanilla's
  * removal check, frozen check and {@code shouldTickBlocksAt} check. It decides the ticker's steps for this tick and
  * lets vanilla make the call (one or more steps) or skips it (zero steps at a slow rate). Tickers that earned two or

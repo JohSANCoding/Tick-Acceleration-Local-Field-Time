@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * {@code tick} (javap: offset 354); {@code require = 1, allow = 1}.
  */
 @Mixin(BeaconBlockEntity.class)
-public abstract class LocalTimeBeaconMixin {
+public abstract class BeaconBlockEntityMixin {
     @ModifyExpressionValue(
             method = "tick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;"
                     + "Lnet/minecraft/world/level/block/state/BlockState;"

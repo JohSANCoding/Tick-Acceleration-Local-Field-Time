@@ -14,7 +14,7 @@ import org.spongepowered.asm.mixin.Shadow;
  * method). No injectors.
  */
 @Mixin(LevelChunk.class)
-public abstract class LevelChunkTickersMixin implements TickerViews.ChunkTickers {
+public abstract class LevelChunkMixin implements TickerViews.ChunkTickers {
     @Shadow
     @Final
     private Map<BlockPos, ?> tickersInLevel;

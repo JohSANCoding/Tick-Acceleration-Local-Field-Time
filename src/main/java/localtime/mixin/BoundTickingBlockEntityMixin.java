@@ -8,7 +8,7 @@ import org.spongepowered.asm.mixin.Shadow;
 
 /** Unit W4a: exposes the block entity of a chunk's bound ticker ({@link TickerViews.Bound}). No injectors. */
 @Mixin(targets = "net.minecraft.world.level.chunk.LevelChunk$BoundTickingBlockEntity")
-public abstract class BoundTickerMixin implements TickerViews.Bound {
+public abstract class BoundTickingBlockEntityMixin implements TickerViews.Bound {
     @Shadow
     @Final
     private BlockEntity blockEntity;

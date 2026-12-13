@@ -22,7 +22,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * {@code gameTime}.
  */
 @Mixin(DoNothing.class)
-public abstract class DoNothingOwnTimeMixin {
+public abstract class DoNothingMixin {
     @Shadow
     private long endTimestamp;
 

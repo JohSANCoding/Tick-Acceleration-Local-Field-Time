@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * {@code require = 1, allow = 1}.
  */
 @Mixin(MeleeAttackGoal.class)
-public abstract class MeleeAttackGoalOwnTimeMixin {
+public abstract class MeleeAttackGoalMixin {
     @Shadow
     @Final
     protected PathfinderMob mob;

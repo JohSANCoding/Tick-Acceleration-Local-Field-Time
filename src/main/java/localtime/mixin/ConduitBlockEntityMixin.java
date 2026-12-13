@@ -34,7 +34,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * adapters the identity). Each injector is {@code require = 1, allow = 1}.
  */
 @Mixin(ConduitBlockEntity.class)
-public abstract class LocalTimeConduitMixin {
+public abstract class ConduitBlockEntityMixin {
     @Unique
     private static final String SERVER_TICK = "serverTick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;"
             + "Lnet/minecraft/world/level/block/state/BlockState;"

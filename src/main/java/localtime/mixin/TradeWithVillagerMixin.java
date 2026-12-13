@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 /**
  * Unit W4d, rule E4 exception: the gossip time stamp is shared state. {@code TradeWithVillager.tick} receives its
- * owner's own time ({@link BehaviorOwnTimeMixin}) but hands it to {@code Villager.gossip}, which compares it with and
+ * owner's own time ({@link BehaviorMixin}) but hands it to {@code Villager.gossip}, which compares it with and
  * writes it to {@code lastGossipTime} on both villagers. Two villagers with different offsets would then pass each
  * other's 1200-tick throttle every tick (one via "time went backwards", the other via "elapsed"). The argument of that
  * one call is therefore the world game time; everything else in the behaviour keeps own time. With offset 0 the value
@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
  * (offset 45); the bridge {@code tick(ServerLevel, LivingEntity, long)} holds none.
  */
 @Mixin(TradeWithVillager.class)
-public abstract class TradeWithVillagerGossipMixin {
+public abstract class TradeWithVillagerMixin {
     @ModifyArg(
             method = "tick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/npc/Villager;J)V",
             at = @At(

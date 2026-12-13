@@ -21,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * (package-private in vanilla) only so GameTests can stand in for such a mod.
  */
 @Mixin(targets = "net.minecraft.world.level.chunk.LevelChunk$RebindableTickingBlockEntityWrapper")
-public abstract class RebindableTickerMixin implements TickerViews.Wrapper {
+public abstract class RebindableTickingBlockEntityWrapperMixin implements TickerViews.Wrapper {
     @Shadow
     private TickingBlockEntity ticker;
     @Unique

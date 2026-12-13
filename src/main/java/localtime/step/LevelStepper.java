@@ -133,7 +133,7 @@ public final class LevelStepper {
     /**
      * The extra round {@code level} is running now (2 or more), from any step of it (entity, block entity, scheduled
      * tick, ...); {@link RoundScheduler#NOT_RUNNING} while no extra round runs (round one) or without a stepper. Unlike
-     * {@link #schedulingRound} it is not shifted during a player's living step. Used by {@code EntityPistonPushMixin}.
+     * {@link #schedulingRound} it is not shifted during a player's living step. Used by {@code EntityMixin}.
      */
     public static int runningRound(ServerLevel level) {
         LevelStepper stepper = ((StepLevel) level).localtime$stepper();

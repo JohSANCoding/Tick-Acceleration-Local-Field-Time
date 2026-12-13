@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * taking the planned step sees local time; outside its own planned step the value is vanilla's. The call occurs once in {@code tickEntity} (javap: offset 1); {@code require = 1, allow = 1}.
  */
 @Mixin(DaylightDetectorBlock.class)
-public abstract class LocalTimeDaylightDetectorMixin {
+public abstract class DaylightDetectorBlockMixin {
     @ModifyExpressionValue(
             method = "tickEntity(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;"
                     + "Lnet/minecraft/world/level/block/state/BlockState;"

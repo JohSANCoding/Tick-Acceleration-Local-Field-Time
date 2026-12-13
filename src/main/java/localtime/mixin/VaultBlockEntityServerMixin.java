@@ -34,7 +34,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * Every injector is {@code require = 1} with {@code allow} equal to the reads (or methods) it covers.
  */
 @Mixin(VaultBlockEntity.Server.class)
-public abstract class VaultServerMixin {
+public abstract class VaultBlockEntityServerMixin {
     @Unique
     private static final String GAME_TIME = "Lnet/minecraft/server/level/ServerLevel;getGameTime()J";
     @Unique

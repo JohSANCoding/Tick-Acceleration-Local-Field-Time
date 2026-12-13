@@ -30,7 +30,7 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
  * exactly once.
  */
 @Mixin(Behavior.class)
-public abstract class BehaviorOwnTimeMixin {
+public abstract class BehaviorMixin {
     @ModifyVariable(
             method = "tryStart(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;J)Z",
             at = @At("HEAD"),
