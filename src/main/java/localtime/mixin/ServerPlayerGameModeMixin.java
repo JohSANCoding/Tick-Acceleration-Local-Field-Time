@@ -175,6 +175,10 @@ public abstract class ServerPlayerGameModeMixin {
         if (!this.hasDelayedDestroy || !this.isDestroyingBlock || !progress.isTracked()) {
             return;
         }
+        if (!this.level.hasChunkAt(this.destroyPos)) {
+            progress.abandon(); // never load a chunk for this sample (the player was moved away mid-break)
+            return;
+        }
         BlockState state = this.level.getBlockState(this.destroyPos);
         if (state.isAir() || !progress.isOn(state.getBlock())) {
             progress.abandon(); // fix B; vanilla handles the air case when it next visits the break
