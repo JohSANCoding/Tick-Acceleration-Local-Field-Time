@@ -2,7 +2,7 @@ package localtime.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
-import localtime.step.BlockEntityStepper;
+import localtime.step.BlockStepContext;
 import net.minecraft.world.level.block.entity.BeaconBlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -25,6 +25,6 @@ public abstract class LocalTimeBeaconMixin {
             require = 1,
             allow = 1)
     private static long localtime$localTime(long gameTime, @Local(argsOnly = true) BeaconBlockEntity beacon) {
-        return BlockEntityStepper.localGameTime(beacon, gameTime);
+        return BlockStepContext.localGameTime(beacon, gameTime);
     }
 }
