@@ -61,8 +61,7 @@ public final class IronsBridgeGameTests {
         final Map<ServerPlayer, Counts> counts = new IdentityHashMap<>();
         final Map<ServerPlayer, Boolean> inside = new IdentityHashMap<>();
         boolean active = true;
-        /** Ordinary passes, and those in which the level had a field / the list came back unchanged. */
-        int ordinaryPasses;
+        /** Ordinary passes: whether the last one's level had a field, and whether every one got the list unchanged. */
         boolean lastPassHadField;
         boolean allSameList = true;
         /** Server tick count and game time read by the last ordinary pass (what Iron's own pass reads). */
@@ -91,7 +90,6 @@ public final class IronsBridgeGameTests {
             List<ServerPlayer> original = level.players();
             List<?> pass = IronsBridge.playersForPass(level, original, this);
             if (stepping == null) {
-                ordinaryPasses++;
                 lastPassTick = level.getServer().getTickCount();
                 lastPassGameTime = level.getGameTime();
                 lastPassHadField = !FieldManager.indexFor(level).isEmpty();
