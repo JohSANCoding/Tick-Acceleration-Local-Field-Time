@@ -92,7 +92,9 @@ final class TestFixture {
         TickProbe.takeError();
         PlayerProbe.takeError();
         ConnectionDriver.takeError();
-        helper.onEachTick(this::failOnProbeError);
+        // A sequence of its own, started before the test's: one event a tick, run first, through the last tick.
+        // (GameTestHelper.onEachTick would schedule one callback per tick up to the timeout, all scanned every tick.)
+        helper.startSequence().thenExecuteFor(helper.testInfo.getTimeoutTicks() + 1, this::failOnProbeError);
         // Every probe task registered from now on is cancelled in clean-up, so one left running by a timeout does not
         // hold this test's players and entities for the rest of the run.
         TickProbe.sendCancellationsTo(cancellations);
@@ -101,8 +103,8 @@ final class TestFixture {
     }
 
     /**
-     * Fails the test with the cause as soon as a probe task has thrown. Probe tasks run inside the server tick, and the
-     * test's per-tick tasks run before its sequences, so this sees the error before any wait could take it and retry.
+     * Fails the test with the cause as soon as a probe task has thrown. Probe tasks run inside the server tick, and
+     * this check's sequence runs before the test's own, so it sees the error before any wait could take it and retry.
      * A sampler that died therefore fails the test in the same tick, not at the timeout, and never lets a test pass
      * on the numbers of another sampler.
      */
