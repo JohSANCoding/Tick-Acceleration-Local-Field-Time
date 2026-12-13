@@ -20,16 +20,15 @@ import net.minecraft.world.level.BlockEventData;
  * and in-field events in a chunk that is not block-ticking (vanilla would requeue them), stay queued for vanilla's
  * next {@code runBlockEvents}. {@code handlingTick} is true for the duration, as in vanilla's phase.
  *
- * <p><b>Round one.</b> Vanilla's own {@code runBlockEvents} is round one. A <em>piston</em> event (its block is a
- * {@code PistonBaseBlock}, modded subclasses included) whose position is covered by a field earning zero steps this
- * tick ({@link ScheduledTickStepper#zeroStepsAt}) is put back by vanilla's own deferral branch, as for a chunk that is
- * not block-ticking ({@code ServerLevelScheduledTickMixin}): it stays queued in order, keeps vanilla's de-duplication,
- * and runs on the first later tick on which its position earns a step. Piston events queued by callbacks during the
- * drain pass the same test. Only pistons are held because a piston re-reads its neighbour signal when its event runs,
- * so a held event that absorbed a later duplicate still ends in the right state; other blocks' events carry state in
- * their parameters (chest, ender chest and shulker box lid viewer counts) that de-duplication against a held event
- * would lose, so they take vanilla's drain on every tick, zero-step or not. Positions outside every field, and
- * positions earning a step, are untouched.
+ * <p><b>Round one</b> is vanilla's own {@code runBlockEvents}, untouched: it runs every queued event in a block-ticking
+ * chunk, inside a field or not. <b>Known limit:</b> block events queued at a position in a slow field on a tick where
+ * the field earns no step are run by vanilla's drain in that tick, not at the field's next step. So a piston powered by
+ * direct player input between the field's steps starts up to {@code 4 / rateQuarters - 1} ticks early (3 at 1/4x), and
+ * the moving block it creates takes one ordinary step on that tick. Pistons driven by redstone inside the field are
+ * queued during the field's own steps and are not affected. Holding such events across ticks was tried and removed: a
+ * held event can outlive the block it was queued for (a piston broken and replaced with another facing) and is not
+ * saved; container events (chest, ender chest, shulker box) also carry viewer counts that de-duplication against a held
+ * event would lose.
  *
  * <p>Server thread only.
  */

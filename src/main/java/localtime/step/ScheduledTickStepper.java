@@ -88,6 +88,12 @@ import net.minecraft.world.ticks.ScheduledTick;
  * field, or whose field is switched off, starts a fresh count.</li>
  * <li>A command that copies scheduled ticks ({@code /clone}) while an extra round is running applies the S4 scheduling
  * shift to a trigger that is already shifted.</li>
+ * <li>Block events (rule S6) queued at a position in a slow field on a tick where the field earns no step are run by
+ * vanilla's drain in that tick, not at the field's next step. So a piston powered by direct player input between the
+ * field's steps starts up to {@code 4 / rateQuarters - 1} ticks early (3 at 1/4x), and the moving block it creates
+ * takes one ordinary step on that tick. Pistons driven by redstone inside the field are queued during the field's own
+ * steps and are not affected. Holding such events across ticks was tried and removed: a held event can outlive the
+ * block it was queued for (a piston broken and replaced with another facing) and is not saved.</li>
  * </ul>
  *
  * <p>Server thread only.
@@ -260,22 +266,6 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         return f == null ? ScheduledTickRule.NOT_COVERED : clocks.fieldSteps(f);
     }
 
-    /**
-     * S6 in vanilla's drain: whether block {@code pos} is covered by a field that earns zero steps this tick, so that
-     * vanilla's {@code runBlockEvents} puts a piston event there back in the queue instead of running it
-     * ({@code ServerLevelScheduledTickMixin}; piston events only, since other blocks' event parameters carry state that
-     * de-duplication against a held event would lose). False while the level does not run normally this tick (S7),
-     * when no field earns zero steps this tick, and for a position outside every field ({@link #stepsAt} answers
-     * {@link ScheduledTickRule#NOT_COVERED} there, which is never zero).
-     */
-    public boolean zeroStepsAt(BlockPos pos) {
-        if (!running || zeroChunks.isEmpty() || !zeroChunks.contains(
-                ChunkPos.asLong(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ())))) {
-            return false; // zeroChunks holds every chunk a zero-step field can govern (S1)
-        }
-        return ScheduledTickRule.held(stepsAt(pos));
-    }
-
     // ---------------------------------------------------------------------------------------------------------------
     // S1
 
@@ -395,7 +385,9 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
             }
             int before = candidates.size();
             container.removeIf(t -> {
-                if (ScheduledTickRule.pulled(t.triggerTick(), k, round, stepsAt(t.pos()))) {
+                // The deadline first (part of pulled), so future entries cost no field lookup.
+                if (t.triggerTick() <= horizon
+                        && ScheduledTickRule.pulled(t.triggerTick(), k, round, stepsAt(t.pos()))) {
                     candidates.add(t);
                     return true;
                 }
