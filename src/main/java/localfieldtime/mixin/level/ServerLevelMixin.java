@@ -24,7 +24,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class ServerLevelMixin implements StepLevel {
     @Shadow
     @Final
-    EntityTickList entityTickList;
+    private EntityTickList entityTickList;
 
     @Unique
     private LevelStepper localfieldtime$stepper;

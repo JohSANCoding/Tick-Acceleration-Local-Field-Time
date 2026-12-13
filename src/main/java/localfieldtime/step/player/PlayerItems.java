@@ -185,7 +185,7 @@ public final class PlayerItems {
         public void livingStep(int k, boolean vanillaCall) {
             ServerPlayer p = player;
             ServerGamePacketListenerImpl connection = p.connection;
-            // What ServerGamePacketListenerImpl.tick does around doTick: firstGood := the current position (the
+            // What ServerGamePacketListenerImpl.tickPlayer does around doTick: firstGood := the current position (the
             // connection's firstGood is stale during the level tick: it is from the previous connection tick), old
             // position := current, the step, then back to firstGood (which a dimension change inside the step resets).
             if (connection != null) {
@@ -236,7 +236,7 @@ public final class PlayerItems {
             ServerGamePacketListenerImpl connection = player.connection;
             if (connection != null) {
                 FirstGoodPosition good = (FirstGoodPosition) connection;
-                // The same call ServerGamePacketListenerImpl.tick makes right after doTick (it also sets xo, yo, zo).
+                // The call ServerGamePacketListenerImpl.tickPlayer makes right after doTick (it also sets xo, yo, zo).
                 player.absSnapTo(good.localfieldtime$firstGoodX(), good.localfieldtime$firstGoodY(),
                         good.localfieldtime$firstGoodZ(),
                         player.getYRot(), player.getXRot());
