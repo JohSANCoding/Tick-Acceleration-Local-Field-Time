@@ -1,17 +1,18 @@
 package localtime.mixin;
 
+import localtime.step.FirstGoodPosition;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 /**
  * Read access to the position {@code ServerGamePacketListenerImpl.tick} restores right after {@code doTick}
- * ({@code absMoveTo(firstGoodX, firstGoodY, firstGoodZ, ...)}), for {@link localtime.step.PlayerStepper}: each extra
+ * ({@code absMoveTo(firstGoodX, firstGoodY, firstGoodZ, ...)}), for {@link FirstGoodPosition}: each extra
  * local step of a player starts from there. The three private fields exist once each in NeoForge 21.1.250 (confirmed
  * with {@code javap}); a missing field fails at startup.
  */
 @Mixin(ServerGamePacketListenerImpl.class)
-public interface ServerGamePacketListenerImplAccessor {
+public interface ServerGamePacketListenerImplAccessor extends FirstGoodPosition {
     @Accessor("firstGoodX")
     double localtime$firstGoodX();
 

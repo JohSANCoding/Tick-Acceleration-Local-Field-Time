@@ -2,7 +2,7 @@ package localtime.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import localtime.step.BlockEntityStepper;
+import localtime.step.BlockStepContext;
 import localtime.step.HopperClock;
 import localtime.step.HopperKeys;
 import localtime.step.TickerViews;
@@ -49,7 +49,7 @@ public abstract class HopperBlockEntityMixin implements TickerViews.HopperStep {
     private static void localtime$recordStep(Level level, BlockPos pos, BlockState state, HopperBlockEntity hopper,
             CallbackInfo ci) {
         ((TickerViews.HopperStep) (Object) hopper).localtime$setStep(
-                BlockEntityStepper.stepRound(hopper), BlockEntityStepper.stepsEarned(hopper));
+                BlockStepContext.stepRound(hopper), BlockStepContext.stepsEarned(hopper));
     }
 
     @WrapOperation(

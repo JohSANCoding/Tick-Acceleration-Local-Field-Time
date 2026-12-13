@@ -5,8 +5,9 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * The arithmetic of unit W4c (rules S1 to S5 and S10 of {@code w4c-rules.md}): which scheduled-tick entries are held,
- * pulled, shifted and by how much, and in which rounds a block-entity ticker created during the tick steps.
+ * The arithmetic of unit W4c (rules S1 to S5 and S10; the model is in ARCHITECTURE.md, section 2): which scheduled-tick
+ * entries are held, pulled, shifted and by how much, and in which rounds a block-entity ticker created during the tick
+ * steps.
  *
  * <p>Every entry keeps an ordinary absolute trigger in vanilla's queues. For an entry at a position inside a field the
  * invariant is: <b>{@code trigger - k} is the entry's remaining delay counted in that field's local steps</b>, where

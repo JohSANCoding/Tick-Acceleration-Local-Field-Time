@@ -30,7 +30,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *
  * <ol>
  * <li>{@link #localtime$levelPathHead}: head of {@code tick()} (the level path), cancellable. Makes the tick's decision
- * final ({@link PlayerStepper#useDecision}: commit, or ordinary if the player is no longer eligible), records that the
+ * final ({@code PlayerDecisions.useDecision}: commit, or ordinary if the player is no longer eligible), records that the
  * level path ran this server tick, on a 0-step tick undoes the tick counter increment {@code ServerLevel} has just
  * made, and on an N-step tick (N >= 2) gives the player its slot in the level's extra rounds (unit W3d). It cancels
  * {@code tick()} only for a second level path in the same server tick after a living step already ran in a round
@@ -41,7 +41,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * {@code spawnInvulnerableTime--} and {@code invulnerableTime--} in {@code tick()}, skipped on a 0-step tick.</li>
  * <li>{@link #localtime$stepLivingSimulation}: the {@code super.tick()} call ({@code INVOKESPECIAL Player.tick()V}) in
  * {@code doTick()} (trace hook S1). It makes the decision final if the level path did not and runs what the level's
- * rounds left of this tick's steps ({@link PlayerStepper#runConnection}): normally only the last living step, which is
+ * rounds left of this tick's steps ({@code PlayerItems.runConnection}): normally only the last living step, which is
  * this call; all N steps if the level path did not run; nothing if a stop ended the tick's items after a living step.
  * If vanilla's level path advanced the tick counter this tick, it leaves the counter at the snapshot value plus the
  * steps taken (plus 0 on a 0-step tick). In a tick without a covered decision it runs the one ordinary step and then

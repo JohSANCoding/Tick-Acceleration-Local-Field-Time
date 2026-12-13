@@ -7,7 +7,7 @@ import net.minecraft.world.entity.player.Player;
  * Unit W4d, rules E1 and E3: implemented by every {@code LivingEntity} through
  * {@code localtime.mixin.LivingEntityOwnTimeMixin}. A living entity's <em>own time</em> is
  * {@code level.getGameTime() + offset}; the offset is 0 by default, so an entity that has never been inside a field reads
- * exactly the game time. The offset changes only through {@link LevelStepper} (rule E2): {@code +1} before each step
+ * exactly the game time. The offset changes only through {@link EntityStepper} (rule E2): {@code +1} before each step
  * after the first in a server tick, {@code -1} in a tick in which a slow field holds the entity (no step at all). So its
  * own time advances by exactly one per step, at every rate, and stays continuous when it leaves the field (the offset is
  * kept). Players are never adjusted (their offset stays 0).

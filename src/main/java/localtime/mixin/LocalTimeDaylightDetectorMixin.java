@@ -2,7 +2,7 @@ package localtime.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
-import localtime.step.BlockEntityStepper;
+import localtime.step.BlockStepContext;
 import net.minecraft.world.level.block.DaylightDetectorBlock;
 import net.minecraft.world.level.block.entity.DaylightDetectorBlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -25,6 +25,6 @@ public abstract class LocalTimeDaylightDetectorMixin {
             allow = 1)
     private static long localtime$localTime(long gameTime,
             @Local(argsOnly = true) DaylightDetectorBlockEntity detector) {
-        return BlockEntityStepper.localGameTime(detector, gameTime);
+        return BlockStepContext.localGameTime(detector, gameTime);
     }
 }

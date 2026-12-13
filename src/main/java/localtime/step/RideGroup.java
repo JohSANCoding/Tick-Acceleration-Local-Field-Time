@@ -9,7 +9,7 @@ import java.util.List;
  * a player group (it stays ordinary for everyone in it).
  *
  * <p>No Minecraft types, so this is testable on a plain JVM; {@link EntityRideGroups} applies it to entities on both
- * sides (server: {@link PlayerStepper}, {@link LevelStepper}; client: {@code LocalPlayerClock}). Allocates nothing.
+ * sides (server: {@link PlayerStepper}, {@link EntityStepper}; client: {@code LocalPlayerClock}). Allocates nothing.
  */
 public final class RideGroup {
     /** Marks "more than one player" during a walk. */

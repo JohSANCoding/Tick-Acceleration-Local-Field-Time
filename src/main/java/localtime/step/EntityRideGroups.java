@@ -6,7 +6,7 @@ import net.minecraft.world.entity.player.Player;
 
 /**
  * Unit W3c, rule R1 ({@link RideGroup}) applied to entities. Common code: the server ({@link PlayerStepper},
- * {@link LevelStepper}) and the client ({@code LocalPlayerClock}) read the same rule. Allocates nothing.
+ * {@link EntityStepper}) and the client ({@code LocalPlayerClock}) read the same rule. Allocates nothing.
  */
 public final class EntityRideGroups {
     private static final RideGroup.Shape<Entity> SHAPE = new RideGroup.Shape<>() {

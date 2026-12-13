@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
-import localtime.step.BlockEntityStepper;
+import localtime.step.BlockStepContext;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.ConduitBlockEntity;
 import org.objectweb.asm.Opcodes;
@@ -49,7 +49,7 @@ public abstract class LocalTimeConduitMixin {
             require = 1,
             allow = 1)
     private static long localtime$localTime(long gameTime, @Local(argsOnly = true) ConduitBlockEntity conduit) {
-        return BlockEntityStepper.localGameTime(conduit, gameTime);
+        return BlockStepContext.localGameTime(conduit, gameTime);
     }
 
     @ModifyExpressionValue(
@@ -59,7 +59,7 @@ public abstract class LocalTimeConduitMixin {
             allow = 1)
     private static long localtime$deadlineRead(long deadline, @Local(argsOnly = true) Level level,
             @Local(argsOnly = true) ConduitBlockEntity conduit) {
-        return deadline + BlockEntityStepper.localTimeOffset(level, conduit);
+        return deadline + BlockStepContext.localTimeOffset(level, conduit);
     }
 
     @WrapOperation(
@@ -69,6 +69,6 @@ public abstract class LocalTimeConduitMixin {
             allow = 1)
     private static void localtime$deadlineWrite(ConduitBlockEntity instance, long deadline, Operation<Void> original,
             @Local(argsOnly = true) Level level, @Local(argsOnly = true) ConduitBlockEntity conduit) {
-        original.call(instance, deadline - BlockEntityStepper.localTimeOffset(level, conduit));
+        original.call(instance, deadline - BlockStepContext.localTimeOffset(level, conduit));
     }
 }

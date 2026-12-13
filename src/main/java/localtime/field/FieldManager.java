@@ -10,10 +10,6 @@ import java.util.Objects;
 import java.util.UUID;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
-import localtime.step.LevelStepper;
-import localtime.step.OverloadGuard;
-import localtime.step.PlayerStepper;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -54,14 +50,16 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
  * {@link EventPriority#HIGHEST}. Rule for future code: anything that needs the current tick's index during
  * {@link LevelTickEvent.Pre} must not rely on listener order (other mods may also listen at {@code HIGHEST}). It
  * must either be invoked from this same callback after the snapshot is built, or run at a lower priority than
- * {@code HIGHEST}. Entity stepping follows the first option: {@link LevelStepper#beginTick} is called from this
- * callback right after the level's snapshot, and so does player stepping ({@link PlayerStepper#beginTick}, right after
- * it).
+ * {@code HIGHEST}. Entity stepping follows the first option: the level's steppers ({@link TickDriver#beginLevel}) are
+ * started from this callback right after the level's snapshot, and so is player stepping
+ * ({@link TickDriver#beginPlayers}, right after it).
  *
  * <p>All methods are for the server thread.
  */
 public final class FieldManager {
     private static volatile FieldManager current;
+    /** The stepping code's driver, registered once at mod start-up ({@link #setTickDriver}). */
+    private static volatile TickDriver driver;
 
     private final MinecraftServer server;
     private final FieldRegistry<ResourceKey<Level>> registry = new FieldRegistry<>();
@@ -93,6 +91,14 @@ public final class FieldManager {
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerRespawnEvent.class, FieldManager::onPlayerEvent);
         // Lowest priority and not receiving cancelled events: a death another mod cancels is not a death.
         NeoForge.EVENT_BUS.addListener(EventPriority.LOWEST, LivingDeathEvent.class, FieldManager::onLivingDeath);
+    }
+
+    /**
+     * Registers the stepping code's {@link TickDriver}, which this manager's level-tick callback calls. Called once at
+     * mod start-up, before any server starts.
+     */
+    public static void setTickDriver(TickDriver tickDriver) {
+        driver = Objects.requireNonNull(tickDriver, "tickDriver");
     }
 
     /** The manager of {@code server}, or {@code null} if that server is not running (or not started yet). */
@@ -295,24 +301,23 @@ public final class FieldManager {
     private void checkOverload(ServerLevel level) {
         int override = budgetOverrideMs;
         int budgetMs = override >= 0 ? override : ServerConfig.overloadBudgetMs();
-        long average = LevelStepper.checkOverload(level, budgetMs * 1_000_000L);
+        long average = driver.checkOverload(level, budgetMs * 1_000_000L);
         if (average < 0) {
             return;
         }
         ResourceKey<Level> dimension = level.dimension();
         List<FieldRegistry.ActiveField<ResourceKey<Level>>> fields = registry.activeIn(dimension);
-        String averageMs = OverloadGuard.millisOneDecimal(average);
+        String averageMs = driver.millisOneDecimal(average);
         String budget = Integer.toString(budgetMs);
         overloadTrips.addTo(level, 1);
         LocalTime.LOGGER.warn("Local Time: overload in {}: the fields' extra steps took {} ms per tick on average over the"
                         + " last {} ticks (limit {} ms); switching off {} field(s)",
-                dimension.location(), averageMs, OverloadGuard.WINDOW, budget, fields.size());
+                dimension.location(), averageMs, driver.overloadWindow(), budget, fields.size());
         for (FieldRegistry.ActiveField<ResourceKey<Level>> field : fields) {
             deactivate(field.owner());
             ServerPlayer owner = server.getPlayerList().getPlayer(field.owner());
             if (owner != null) {
-                owner.sendSystemMessage(Component.translatableWithFallback(OverloadGuard.MESSAGE_KEY,
-                        OverloadGuard.MESSAGE_FALLBACK, averageMs, budget));
+                owner.sendSystemMessage(driver.overloadMessage(averageMs, budget));
             }
         }
     }
@@ -363,15 +368,15 @@ public final class FieldManager {
             FieldManager m = get(level.getServer());
             FieldIndex index = FieldIndex.EMPTY;
             if (m != null) {
-                if (LevelStepper.isActive(level) && m.registry.hasAnyIn(level.dimension())) {
+                if (driver.isActive(level) && m.registry.hasAnyIn(level.dimension())) {
                     m.checkOverload(level); // W5a, rule O4: before this tick's index is built
                 }
                 m.snapshot(level);
                 index = m.index(level);
             }
             // D19: work that needs this tick's index is started here, after the snapshot, never by listener order.
-            LevelStepper.beginTick(level, index);
-            PlayerStepper.beginTick(level, index);
+            driver.beginLevel(level, index);
+            driver.beginPlayers(level, index);
         }
     }
 

@@ -70,7 +70,7 @@ public abstract class ServerLevelMixin implements StepLevel {
             allow = 1)
     private Consumer<Entity> localtime$wrapEntityLoop(Consumer<Entity> vanilla) {
         LevelStepper stepper = this.localtime$stepper;
-        return stepper == null ? vanilla : stepper.wrapEntityLoop(vanilla);
+        return stepper == null ? vanilla : stepper.entities().wrapEntityLoop(vanilla);
     }
 
     @Inject(
@@ -95,7 +95,7 @@ public abstract class ServerLevelMixin implements StepLevel {
             allow = 1)
     private void localtime$guardRoot(Entity entity, CallbackInfo ci) {
         LevelStepper stepper = this.localtime$stepper;
-        if (stepper != null && !stepper.mayTickNonPassenger(entity)) {
+        if (stepper != null && !stepper.entities().mayTickNonPassenger(entity)) {
             ci.cancel();
         }
     }
@@ -108,7 +108,7 @@ public abstract class ServerLevelMixin implements StepLevel {
             allow = 1)
     private void localtime$guardPassenger(Entity vehicle, Entity passenger, CallbackInfo ci) {
         LevelStepper stepper = this.localtime$stepper;
-        if (stepper != null && !stepper.mayStepPassenger(vehicle, passenger)) {
+        if (stepper != null && !stepper.entities().mayStepPassenger(vehicle, passenger)) {
             ci.cancel();
         }
     }
