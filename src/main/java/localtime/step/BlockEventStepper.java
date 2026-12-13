@@ -22,10 +22,14 @@ import net.minecraft.world.level.BlockEventData;
  *
  * <p><b>Round one</b> is vanilla's own {@code runBlockEvents}, untouched: it runs every queued event in a block-ticking
  * chunk, inside a field or not. <b>Known limit:</b> block events queued at a position in a slow field on a tick where
- * the field earns no step are run by vanilla's drain in that tick, not at the field's next step. So a piston powered by
- * direct player input between the field's steps starts up to {@code 4 / rateQuarters - 1} ticks early (3 at 1/4x), and
- * the moving block it creates takes one ordinary step on that tick. Pistons driven by redstone inside the field are
- * queued during the field's own steps and are not affected. Holding such events across ticks was tried and removed: a
+ * the field earns no step are run by vanilla's drain in that tick, not at the field's next step. By phase: an event
+ * queued before the drain of a stepping tick (by a scheduled tick, for example a repeater) runs on that tick and is on
+ * time; an event queued after a tick's drain (by an entity stepping on a pressure plate, a block entity, or a player's
+ * packet) runs at the next tick's drain, also when that tick earns no step. So a piston powered by direct player input,
+ * or by a mob on a pressure plate on the field's stepping tick, can start up to {@code ceil(4 / rateQuarters) - 1}
+ * ticks early (3 at 1/4x, 1 at 1/2x and 3/4x), and the moving block it creates takes one ordinary step on that tick.
+ * Pistons driven from scheduled ticks inside the field (repeaters, torches, observers) are not affected. Holding such
+ * events across ticks was tried and removed: a
  * held event can outlive the block it was queued for (a piston broken and replaced with another facing) and is not
  * saved; container events (chest, ender chest, shulker box) also carry viewer counts that de-duplication against a held
  * event would lose.

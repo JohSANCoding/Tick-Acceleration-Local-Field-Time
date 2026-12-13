@@ -89,10 +89,13 @@ import net.minecraft.world.ticks.ScheduledTick;
  * <li>A command that copies scheduled ticks ({@code /clone}) while an extra round is running applies the S4 scheduling
  * shift to a trigger that is already shifted.</li>
  * <li>Block events (rule S6) queued at a position in a slow field on a tick where the field earns no step are run by
- * vanilla's drain in that tick, not at the field's next step. So a piston powered by direct player input between the
- * field's steps starts up to {@code 4 / rateQuarters - 1} ticks early (3 at 1/4x), and the moving block it creates
- * takes one ordinary step on that tick. Pistons driven by redstone inside the field are queued during the field's own
- * steps and are not affected. Holding such events across ticks was tried and removed: a held event can outlive the
+ * vanilla's drain in that tick, not at the field's next step. An event queued before the drain of a stepping tick (by
+ * a scheduled tick, for example a repeater) is on time; one queued after a tick's drain (by an entity on a pressure
+ * plate, a block entity, or a player's packet) runs at the next tick's drain, also when that tick earns no step. So a
+ * piston powered by direct player input, or by a mob on a pressure plate, can start up to
+ * {@code ceil(4 / rateQuarters) - 1} ticks early (3 at 1/4x, 1 at 1/2x and 3/4x), and the moving block it creates
+ * takes one ordinary step on that tick. Pistons driven from scheduled ticks inside the field (repeaters, torches,
+ * observers) are not affected. Holding such events across ticks was tried and removed: a held event can outlive the
  * block it was queued for (a piston broken and replaced with another facing) and is not saved.</li>
  * </ul>
  *

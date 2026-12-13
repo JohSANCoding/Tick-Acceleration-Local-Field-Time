@@ -1,0 +1,3 @@
+﻿ARCHIVED 2026-12-13T16:58:42+08:00. Unit W4c, messages 0051 to 0058.
+This folder is kept as a record only. Do not read it for current information and do not cite it.
+Everything that still applies was carried into DECISIONS.md in the project root.
