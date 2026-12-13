@@ -4,7 +4,9 @@
   "package": "localtime.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "ServerLevelMixin"
+    "ServerLevelMixin",
+    "ServerGamePacketListenerImplAccessor",
+    "ServerPlayerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

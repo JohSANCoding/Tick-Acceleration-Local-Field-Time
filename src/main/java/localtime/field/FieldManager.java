@@ -9,6 +9,7 @@ import java.util.UUID;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
 import localtime.step.LevelStepper;
+import localtime.step.PlayerStepper;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -50,7 +51,8 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
  * {@link LevelTickEvent.Pre} must not rely on listener order (other mods may also listen at {@code HIGHEST}). It
  * must either be invoked from this same callback after the snapshot is built, or run at a lower priority than
  * {@code HIGHEST}. Entity stepping follows the first option: {@link LevelStepper#beginTick} is called from this
- * callback right after the level's snapshot.
+ * callback right after the level's snapshot, and so does player stepping ({@link PlayerStepper#beginTick}, right after
+ * it).
  *
  * <p>All methods are for the server thread.
  */
@@ -235,6 +237,7 @@ public final class FieldManager {
             }
             // D19: work that needs this tick's index is started here, after the snapshot, never by listener order.
             LevelStepper.beginTick(level, index);
+            PlayerStepper.beginTick(level, index);
         }
     }
 
