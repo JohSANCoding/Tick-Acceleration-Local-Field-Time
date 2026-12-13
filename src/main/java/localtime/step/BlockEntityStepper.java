@@ -28,7 +28,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
  *
  * <p><b>Own time of trial spawners and vaults (unit W4e).</b> They keep deadlines as absolute times, saved with the
  * block and partly written outside their ticker, so instead of a step context they keep a persistent own-time offset
- * ({@link OwnTime}): before every extra step of such a block entity that follows a call it already took this tick the
+ * ({@link BlockOwnTime}): before every extra step of such a block entity that follows a call it already took this tick the
  * offset grows by one ({@link #extraStep}), and on a tick a slow field withholds vanilla's call it shrinks by one
  * ({@link #roundOne}). Their reads of the game time, inside and outside the ticker, see own time, which therefore
  * advances by one per ticker call at every rate. Only these two classes are affected; every other block entity pays
@@ -283,10 +283,10 @@ public final class BlockEntityStepper {
         }
         if (joined.contains(ticker)) {
             if (woken.contains(ticker) && stepsAt(ticker.getPos()) == 0 && isTickingNow(ticker.getPos())) {
-                OwnTime.withheld(blockEntity, level);
+                BlockOwnTime.withheld(blockEntity, level);
                 return false; // woken on a tick its slow field does not step: no step, planned from the next tick
             }
-            OwnTime.vanillaCall(blockEntity, level.getGameTime());
+            BlockOwnTime.vanillaCall(blockEntity, level.getGameTime());
             notifyObserver(blockEntity);
             return true; // new (or woken) this tick: one ordinary call, clock untouched, planned from the next tick
         }
@@ -296,7 +296,7 @@ public final class BlockEntityStepper {
             if (!slots.isEmpty()) {
                 slots.remove(ticker); // final exit: discard the clock; never feed normal speed into it
             }
-            OwnTime.vanillaCall(blockEntity, level.getGameTime());
+            BlockOwnTime.vanillaCall(blockEntity, level.getGameTime());
             notifyObserver(blockEntity);
             return true;
         }
@@ -317,14 +317,14 @@ public final class BlockEntityStepper {
         }
         int steps = slot.clock.advance(field.rateQuarters(), level.getGameTime());
         if (steps == 0) {
-            OwnTime.withheld(blockEntity, level); // W4e, T2: own time stands still on a tick without a call
+            BlockOwnTime.withheld(blockEntity, level); // W4e, T2: own time stands still on a tick without a call
             return false; // slow field, no step earned this tick: not ticked at all
         }
         slot.earned = steps;
         slot.taken = 1;
         slot.steppedTick = tickSerial;
         slot.steppedRound = 1;
-        OwnTime.vanillaCall(blockEntity, level.getGameTime());
+        BlockOwnTime.vanillaCall(blockEntity, level.getGameTime());
         setContext(blockEntity, slot.clock.base(), 1, steps);
         notifyObserver(blockEntity);
         if (steps >= 2) {
@@ -339,7 +339,7 @@ public final class BlockEntityStepper {
      * would tick it. Lithium's "sleep until the next tick" ticker is such a stand-in; it wakes the block entity and
      * ticks it in the same call, which would be a step the slow field did not grant. On a tick the field steps (or
      * outside every field) the stand-in gets vanilla's one call. No block entity is exempt from fields any more: trial
-     * spawners and vaults, exempt under D32 until unit W4e, follow the field on their own time ({@link OwnTime}).
+     * spawners and vaults, exempt under D32 until unit W4e, follow the field on their own time ({@link BlockOwnTime}).
      * Lithium does not put them to sleep; a stand-in withheld for one would change no offset (only real calls and
      * calls a field withholds from the block entity itself do).
      */
@@ -573,7 +573,7 @@ public final class BlockEntityStepper {
         long savedTime = contextTime;
         int savedRound = contextRound;
         int savedEarned = contextEarned;
-        OwnTime.extraCall(slot.blockEntity, level); // W4e, T2: one more call this tick, one more tick of own time
+        BlockOwnTime.extraCall(slot.blockEntity, level); // W4e, T2: one more call this tick, one more tick of own time
         setContext(slot.blockEntity, slot.clock.base() + slot.taken - 1, slot.taken, slot.earned);
         try {
             notifyObserver(slot.blockEntity);

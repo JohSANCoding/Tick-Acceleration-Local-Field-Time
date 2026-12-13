@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import localtime.step.OwnClock;
-import localtime.step.OwnTime;
+import localtime.step.BlockOwnTime;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.entity.trialspawner.TrialSpawner;
@@ -23,7 +23,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * <li>{@code tickServer}: the one {@code getGameTime()} read (javap offset 38, the spawn delay restarted when a tracked
  * mob is gone) reads own time directly. {@code tickClient}'s read (client) is not touched (T5).</li>
  * <li>{@code tickServer}: the one call of {@code TrialSpawnerState.tickAndGetNext} (javap offset 58) runs inside the
- * spawner's context ({@link OwnTime#enter}), restored in a {@code finally}; the data-class reads below it
+ * spawner's context ({@link BlockOwnTime#enter}), restored in a {@code finally}; the data-class reads below it
  * ({@code TrialSpawnerData.isReadyToSpawnNextMob}, {@code isReadyToOpenShutter}, {@code isReadyToEjectItems},
  * {@code isCooldownFinished}, {@code TrialSpawnerState.timeToSpawnItemSpawner}) use that context.</li>
  * </ul>
@@ -37,7 +37,7 @@ public abstract class TrialSpawnerMixin implements OwnClock {
 
     @Override
     public long localtime$timeOffset() {
-        return OwnTime.offsetOf(this.stateAccessor);
+        return BlockOwnTime.offsetOf(this.stateAccessor);
     }
 
     @ModifyExpressionValue(
@@ -46,7 +46,7 @@ public abstract class TrialSpawnerMixin implements OwnClock {
             require = 1,
             allow = 1)
     private long localtime$ownTime(long gameTime) {
-        return OwnTime.of(this.stateAccessor, gameTime);
+        return BlockOwnTime.of(this.stateAccessor, gameTime);
     }
 
     @WrapOperation(
@@ -61,11 +61,11 @@ public abstract class TrialSpawnerMixin implements OwnClock {
             allow = 1)
     private TrialSpawnerState localtime$inOwnTime(TrialSpawnerState state, BlockPos pos, TrialSpawner spawner,
             ServerLevel level, Operation<TrialSpawnerState> original) {
-        long previous = OwnTime.enter(this.stateAccessor);
+        long previous = BlockOwnTime.enter(this.stateAccessor);
         try {
             return original.call(state, pos, spawner, level);
         } finally {
-            OwnTime.exit(previous);
+            BlockOwnTime.exit(previous);
         }
     }
 }

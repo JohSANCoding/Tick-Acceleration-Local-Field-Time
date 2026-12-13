@@ -2,7 +2,7 @@ package localtime.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
-import localtime.step.OwnTime;
+import localtime.step.BlockOwnTime;
 import net.minecraft.world.level.block.entity.trialspawner.TrialSpawner;
 import net.minecraft.world.level.block.entity.trialspawner.TrialSpawnerData;
 import org.spongepowered.asm.mixin.Mixin;
@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 
 /**
  * Unit W4e, rule T3, in {@code TrialSpawnerData}: all eight {@code getGameTime()} reads (javap, all
- * {@code ServerLevel.getGameTime}) return the owning trial spawner's own time ({@link OwnTime}).
+ * {@code ServerLevel.getGameTime}) return the owning trial spawner's own time ({@link BlockOwnTime}).
  *
  * <ul>
  * <li>Direct, from the {@code TrialSpawner} argument: {@code tryDetectPlayers} (two reads: the every-20-ticks scan
@@ -34,7 +34,7 @@ public abstract class TrialSpawnerDataMixin {
             require = 1,
             allow = 2)
     private long localtime$detectInOwnTime(long gameTime, @Local(argsOnly = true) TrialSpawner spawner) {
-        return OwnTime.of(spawner, gameTime);
+        return BlockOwnTime.of(spawner, gameTime);
     }
 
     @ModifyExpressionValue(
@@ -44,7 +44,7 @@ public abstract class TrialSpawnerDataMixin {
             require = 1,
             allow = 2)
     private long localtime$ominousInOwnTime(long gameTime, @Local(argsOnly = true) TrialSpawner spawner) {
-        return OwnTime.of(spawner, gameTime);
+        return BlockOwnTime.of(spawner, gameTime);
     }
 
     @ModifyExpressionValue(
@@ -54,7 +54,7 @@ public abstract class TrialSpawnerDataMixin {
             require = 1,
             allow = 1)
     private long localtime$spawnInOwnTime(long gameTime) {
-        return OwnTime.contextual(gameTime);
+        return BlockOwnTime.contextual(gameTime);
     }
 
     @ModifyExpressionValue(
@@ -63,7 +63,7 @@ public abstract class TrialSpawnerDataMixin {
             require = 1,
             allow = 1)
     private long localtime$shutterInOwnTime(long gameTime) {
-        return OwnTime.contextual(gameTime);
+        return BlockOwnTime.contextual(gameTime);
     }
 
     @ModifyExpressionValue(
@@ -72,7 +72,7 @@ public abstract class TrialSpawnerDataMixin {
             require = 1,
             allow = 1)
     private long localtime$ejectInOwnTime(long gameTime) {
-        return OwnTime.contextual(gameTime);
+        return BlockOwnTime.contextual(gameTime);
     }
 
     @ModifyExpressionValue(
@@ -81,6 +81,6 @@ public abstract class TrialSpawnerDataMixin {
             require = 1,
             allow = 1)
     private long localtime$cooldownInOwnTime(long gameTime) {
-        return OwnTime.contextual(gameTime);
+        return BlockOwnTime.contextual(gameTime);
     }
 }

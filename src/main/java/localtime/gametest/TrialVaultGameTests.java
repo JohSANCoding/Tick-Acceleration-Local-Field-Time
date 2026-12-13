@@ -16,7 +16,7 @@ import localtime.field.Field;
 import localtime.field.FieldIndex;
 import localtime.step.BlockEntityStepper;
 import localtime.step.OwnClock;
-import localtime.step.OwnTime;
+import localtime.step.BlockOwnTime;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
@@ -65,7 +65,7 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for unit W4e: trial spawners and vaults follow the field on their own time ({@link OwnTime}).
+ * GameTests for unit W4e: trial spawners and vaults follow the field on their own time ({@link BlockOwnTime}).
  *
  * <p>Real trial spawners and vaults (vanilla blocks and configs) are placed in the air three blocks above the field
  * owner's feet, inside the field, with an identical control outside it. Every ticker call is seen by the block-entity
@@ -182,7 +182,7 @@ public final class TrialVaultGameTests {
                         int t = k[0]++;
                         if (t <= ticks) {
                             for (int i = 0; i < 4; i++) {
-                                own[t][i] = OwnTime.ownTime(be[i]);
+                                own[t][i] = BlockOwnTime.ownTime(be[i]);
                                 calls[t][i] = counts[i];
                             }
                         }
@@ -193,8 +193,8 @@ public final class TrialVaultGameTests {
                             int j = t == ticks + 3 ? 0 : 1;
                             game[j] = level.getGameTime();
                             for (int i = 0; i < 4; i++) {
-                                off[j][i] = OwnTime.offsetOf(be[i]);
-                                after[j][i] = OwnTime.ownTime(be[i]);
+                                off[j][i] = BlockOwnTime.offsetOf(be[i]);
+                                after[j][i] = BlockOwnTime.ownTime(be[i]);
                             }
                         }
                         if (t == ticks + 8) {
@@ -423,7 +423,7 @@ public final class TrialVaultGameTests {
                     LocalTime.LOGGER.info("W4e timeline (rate {}, switch off {}): trial in {}, control {}; vault in {},"
                             + " control {}; switched at {}; subject offsets {} and {}", rate, switchOff, trialSubject,
                             trialControl, vaultSubject, vaultControl, java.util.Arrays.toString(switchedAt),
-                            OwnTime.offsetOf(be[0]), OwnTime.offsetOf(be[2]));
+                            BlockOwnTime.offsetOf(be[0]), BlockOwnTime.offsetOf(be[2]));
                     helper.assertValueEqual(vaultControl, expectedVault, "control vault's calls");
                     helper.assertValueEqual(vaultSubject, vaultControl, "vault's calls");
                     if (switchOff) {
@@ -498,7 +498,7 @@ public final class TrialVaultGameTests {
 
     /**
      * A trial spawner and a vault in a 4x field, with a non-zero offset and a pending deadline each, are saved to NBT:
-     * the offset is under {@link OwnTime#TAG}, not in the update tag, and a block entity loaded from the tag (a new one,
+     * the offset is under {@link BlockOwnTime#TAG}, not in the update tag, and a block entity loaded from the tag (a new one,
      * and the live one after its offset was cleared) has the same offset and deadlines, so the same remaining delay in
      * own time. Controls with offset 0 write no key.
      */
@@ -563,40 +563,40 @@ public final class TrialVaultGameTests {
         long game = level.getGameTime();
         for (int i = 0; i < 2; i++) {
             BlockEntity b = be[i];
-            long offset = OwnTime.offsetOf(b);
+            long offset = BlockOwnTime.offsetOf(b);
             check(wrong, offset > 0, i + ": offset in a 4x field " + offset);
             long[] deadlines = deadlines(b);
             LocalTime.LOGGER.info("W4e save: {} offset {}, deadlines minus own time {}", b.getClass().getSimpleName(),
                     offset, java.util.Arrays.toString(java.util.Arrays.stream(deadlines)
-                            .map(d -> d - OwnTime.ownTime(b)).toArray()));
+                            .map(d -> d - BlockOwnTime.ownTime(b)).toArray()));
             CompoundTag tag = b.saveWithFullMetadata(registries);
-            check(wrong, tag.contains(OwnTime.TAG) && tag.getLong(OwnTime.TAG) == offset,
-                    i + ": saved offset " + tag.get(OwnTime.TAG) + ", expected " + offset);
-            check(wrong, !b.getUpdateTag(registries).contains(OwnTime.TAG), i + ": offset in the update tag");
+            check(wrong, tag.contains(BlockOwnTime.TAG) && tag.getLong(BlockOwnTime.TAG) == offset,
+                    i + ": saved offset " + tag.get(BlockOwnTime.TAG) + ", expected " + offset);
+            check(wrong, !b.getUpdateTag(registries).contains(BlockOwnTime.TAG), i + ": offset in the update tag");
             BlockEntity copy = BlockEntity.loadStatic(p[i], level.getBlockState(p[i]), tag, registries);
-            check(wrong, copy != null && OwnTime.offsetOf(copy) == offset, i + ": loaded offset");
+            check(wrong, copy != null && BlockOwnTime.offsetOf(copy) == offset, i + ": loaded offset");
             if (copy != null) {
                 long[] loaded = deadlines(copy);
                 for (int k = 0; k < deadlines.length; k++) {
                     // Same offset and same stored deadline: the same delay remains in own time.
                     check(wrong, loaded[k] == deadlines[k], i + ": deadline " + k + " " + loaded[k] + " vs "
                             + deadlines[k]);
-                    check(wrong, loaded[k] - (game + OwnTime.offsetOf(copy)) == deadlines[k] - OwnTime.ownTime(b),
+                    check(wrong, loaded[k] - (game + BlockOwnTime.offsetOf(copy)) == deadlines[k] - BlockOwnTime.ownTime(b),
                             i + ": remaining delay " + k);
                 }
             }
             // The live block entity, its offset cleared, loads it back.
             ((OwnClock.Holder) b).localtime$setTimeOffset(0L);
             b.loadWithComponents(tag, registries);
-            check(wrong, OwnTime.offsetOf(b) == offset, i + ": offset loaded into the live block entity");
+            check(wrong, BlockOwnTime.offsetOf(b) == offset, i + ": offset loaded into the live block entity");
             long[] reloaded = deadlines(b);
             for (int k = 0; k < deadlines.length; k++) {
                 check(wrong, reloaded[k] == deadlines[k], i + ": live deadline " + k);
             }
         }
         for (int i = 2; i < 4; i++) {
-            check(wrong, OwnTime.offsetOf(be[i]) == 0L, i + ": control offset");
-            check(wrong, !be[i].saveWithFullMetadata(registries).contains(OwnTime.TAG), i + ": control wrote the key");
+            check(wrong, BlockOwnTime.offsetOf(be[i]) == 0L, i + ": control offset");
+            check(wrong, !be[i].saveWithFullMetadata(registries).contains(BlockOwnTime.TAG), i + ": control wrote the key");
         }
     }
 
@@ -659,7 +659,7 @@ public final class TrialVaultGameTests {
             List<String> wrong) {
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.TRIAL_KEY, 2));
         BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.SOUTH, pos, false);
-        long own = OwnTime.ownTime(vault);
+        long own = BlockOwnTime.ownTime(vault);
         ItemInteractionResult result = level.getBlockState(pos)
                 .useItemOn(player.getMainHandItem(), level, player, InteractionHand.MAIN_HAND, hit);
         VaultServerData data = serverData(vault);
@@ -694,7 +694,7 @@ public final class TrialVaultGameTests {
     private static Sample trialSample(BlockEntity b) {
         TrialSpawnerBlockEntity t = (TrialSpawnerBlockEntity) b;
         TrialSpawnerData data = t.getTrialSpawner().getData();
-        long own = OwnTime.ownTime(b);
+        long own = BlockOwnTime.ownTime(b);
         Set<?> detected = (Set<?>) get(data, TrialSpawnerData.class, "detectedPlayers");
         return new Sample(t.getBlockState().getValue(BlockStateProperties.TRIAL_SPAWNER_STATE),
                 (int) get(data, TrialSpawnerData.class, "totalMobsSpawned"), detected.size(),
@@ -705,7 +705,7 @@ public final class TrialVaultGameTests {
     /** The vault just before a call: state, items left to eject, state updating resumes in. */
     private static Sample vaultSample(BlockEntity b) {
         VaultBlockEntity v = (VaultBlockEntity) b;
-        long own = OwnTime.ownTime(b);
+        long own = BlockOwnTime.ownTime(b);
         return new Sample(v.getBlockState().getValue(VaultBlock.STATE), itemsToEject(v), 0,
                 getLong(serverData(v), VaultServerData.class, "stateUpdatingResumesAt") - own, 0L, own);
     }

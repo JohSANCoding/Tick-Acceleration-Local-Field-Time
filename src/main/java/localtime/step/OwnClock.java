@@ -2,7 +2,7 @@ package localtime.step;
 
 /**
  * Unit W4e, rule T1: a block entity (or an object owned by one) that keeps its own time, {@code level.getGameTime()}
- * plus a persistent offset ({@link OwnTime}). Implemented by mixins on {@code TrialSpawnerBlockEntity} and
+ * plus a persistent offset ({@link BlockOwnTime}). Implemented by mixins on {@code TrialSpawnerBlockEntity} and
  * {@code VaultBlockEntity} (the offset itself, saved with the block), and on {@code TrialSpawner} (which answers its
  * owning block entity's offset).
  */
@@ -14,7 +14,7 @@ public interface OwnClock {
     interface Holder extends OwnClock {
         void localtime$setTimeOffset(long offset);
 
-        /** The game time of the last ticker call this block entity took ({@link OwnTime}); not saved. */
+        /** The game time of the last ticker call this block entity took ({@link BlockOwnTime}); not saved. */
         long localtime$lastCallTime();
 
         void localtime$setLastCallTime(long gameTime);

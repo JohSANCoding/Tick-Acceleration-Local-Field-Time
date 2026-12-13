@@ -2,7 +2,7 @@ package localtime.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
-import localtime.step.OwnTime;
+import localtime.step.BlockOwnTime;
 import net.minecraft.world.level.block.entity.trialspawner.TrialSpawner;
 import net.minecraft.world.level.block.entity.trialspawner.TrialSpawnerState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.At;
 
 /**
  * Unit W4e, rule T3, in {@code TrialSpawnerState}: all four server-side {@code getGameTime()} reads (javap, all
- * {@code ServerLevel.getGameTime}) return the owning trial spawner's own time ({@link OwnTime}).
+ * {@code ServerLevel.getGameTime}) return the owning trial spawner's own time ({@link BlockOwnTime}).
  *
  * <ul>
  * <li>Direct, from the {@code TrialSpawner} argument: {@code tickAndGetNext} (offset 247, the reward cooldown set when
@@ -38,7 +38,7 @@ public abstract class TrialSpawnerStateMixin {
             require = 1,
             allow = 1)
     private long localtime$cooldownInOwnTime(long gameTime, @Local(argsOnly = true) TrialSpawner spawner) {
-        return OwnTime.of(spawner, gameTime);
+        return BlockOwnTime.of(spawner, gameTime);
     }
 
     @ModifyExpressionValue(
@@ -47,7 +47,7 @@ public abstract class TrialSpawnerStateMixin {
             require = 1,
             allow = 1)
     private static long localtime$spawnDelayInOwnTime(long gameTime, @Local(argsOnly = true) TrialSpawner spawner) {
-        return OwnTime.of(spawner, gameTime);
+        return BlockOwnTime.of(spawner, gameTime);
     }
 
     @ModifyExpressionValue(
@@ -56,7 +56,7 @@ public abstract class TrialSpawnerStateMixin {
             require = 1,
             allow = 1)
     private static long localtime$itemSpawnerInOwnTime(long gameTime, @Local(argsOnly = true) TrialSpawner spawner) {
-        return OwnTime.of(spawner, gameTime);
+        return BlockOwnTime.of(spawner, gameTime);
     }
 
     @ModifyExpressionValue(
@@ -66,6 +66,6 @@ public abstract class TrialSpawnerStateMixin {
             require = 1,
             allow = 1)
     private long localtime$itemSpawnerReadyInOwnTime(long gameTime) {
-        return OwnTime.contextual(gameTime);
+        return BlockOwnTime.contextual(gameTime);
     }
 }

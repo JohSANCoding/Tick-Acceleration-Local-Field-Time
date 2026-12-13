@@ -1,7 +1,7 @@
 package localtime.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import localtime.step.OwnTime;
+import localtime.step.BlockOwnTime;
 import net.minecraft.world.level.block.entity.vault.VaultState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 
 /**
  * Unit W4e, rule T3, in {@code VaultState}: all three {@code getGameTime()} reads (javap, all
- * {@code ServerLevel.getGameTime}) return the vault's own time ({@link OwnTime}) from the context of the vault's
+ * {@code ServerLevel.getGameTime}) return the vault's own time ({@link BlockOwnTime}) from the context of the vault's
  * ticker ({@code VaultBlockMixin}), the only caller of {@code tickAndGetNext}: in {@code tickAndGetNext} the pause after
  * unlocking (offset 83) and after each ejection (offset 193), and in {@code updateStateForConnectedPlayers} the
  * 20-tick pause between player checks (offset 13). These methods have the level and the position but not the block
@@ -31,7 +31,7 @@ public abstract class VaultStateMixin {
             require = 1,
             allow = 2)
     private long localtime$pauseInOwnTime(long gameTime) {
-        return OwnTime.contextual(gameTime);
+        return BlockOwnTime.contextual(gameTime);
     }
 
     @ModifyExpressionValue(
@@ -44,6 +44,6 @@ public abstract class VaultStateMixin {
             require = 1,
             allow = 1)
     private static long localtime$checkInOwnTime(long gameTime) {
-        return OwnTime.contextual(gameTime);
+        return BlockOwnTime.contextual(gameTime);
     }
 }

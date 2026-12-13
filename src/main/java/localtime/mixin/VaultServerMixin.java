@@ -3,7 +3,7 @@ package localtime.mixin;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalLongRef;
-import localtime.step.OwnTime;
+import localtime.step.BlockOwnTime;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.player.Player;
@@ -21,7 +21,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Unit W4e, rule T3, in {@code VaultBlockEntity.Server}: all five {@code getGameTime()} reads (javap, all
- * {@code ServerLevel.getGameTime}) return the vault's own time ({@link OwnTime}), from the context of the entry point
+ * {@code ServerLevel.getGameTime}) return the vault's own time ({@link BlockOwnTime}), from the context of the entry point
  * that is running:
  *
  * <ul>
@@ -59,21 +59,21 @@ public abstract class VaultServerMixin {
             require = 1,
             allow = 2)
     private static long localtime$tickInOwnTime(long gameTime) {
-        return OwnTime.contextual(gameTime);
+        return BlockOwnTime.contextual(gameTime);
     }
 
     @Inject(method = TRY_INSERT_KEY, at = @At("HEAD"), require = 1, allow = 1)
     private static void localtime$enterInsertKey(ServerLevel level, BlockPos pos, BlockState state, VaultConfig config,
             VaultServerData serverData, VaultSharedData sharedData, Player player, ItemStack stack, CallbackInfo ci,
             @Share("previous") LocalLongRef previous) {
-        previous.set(OwnTime.enter(level.getBlockEntity(pos)));
+        previous.set(BlockOwnTime.enter(level.getBlockEntity(pos)));
     }
 
     @Inject(method = TRY_INSERT_KEY, at = @At("RETURN"), require = 1)
     private static void localtime$exitInsertKey(ServerLevel level, BlockPos pos, BlockState state, VaultConfig config,
             VaultServerData serverData, VaultSharedData sharedData, Player player, ItemStack stack, CallbackInfo ci,
             @Share("previous") LocalLongRef previous) {
-        OwnTime.exit(previous.get());
+        BlockOwnTime.exit(previous.get());
     }
 
     @ModifyExpressionValue(
@@ -85,7 +85,7 @@ public abstract class VaultServerMixin {
             require = 1,
             allow = 1)
     private static long localtime$unlockInOwnTime(long gameTime) {
-        return OwnTime.contextual(gameTime);
+        return BlockOwnTime.contextual(gameTime);
     }
 
     @ModifyExpressionValue(
@@ -96,6 +96,6 @@ public abstract class VaultServerMixin {
             require = 1,
             allow = 2)
     private static long localtime$failSoundInOwnTime(long gameTime) {
-        return OwnTime.contextual(gameTime);
+        return BlockOwnTime.contextual(gameTime);
     }
 }
