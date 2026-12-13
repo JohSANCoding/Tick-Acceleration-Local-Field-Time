@@ -3,23 +3,25 @@ package localfieldtime.gametest;
 import java.util.ArrayList;
 import java.util.List;
 import localfieldtime.LocalFieldTime;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.step.player.PlayerStepper;
 import net.minecraft.core.BlockPos;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.animal.horse.Horse;
-import net.minecraft.world.entity.vehicle.AbstractMinecart;
-import net.minecraft.world.entity.vehicle.Boat;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.animal.equine.Horse;
+import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
+import net.minecraft.world.entity.vehicle.boat.Boat;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers ride groups with exactly one player, which follow that player's field. Rig ({@link PlayerStepGameTests}'s):
@@ -206,12 +208,12 @@ public final class MountedPlayerGameTests {
                             rig.set(start[i].offset(dx, -1, 0), Blocks.STONE.defaultBlockState());
                             rig.set(start[i].offset(dx, 0, 0), Blocks.RAIL.defaultBlockState());
                         }
-                        AbstractMinecart cart = EntityType.MINECART.create(rig.level());
+                        AbstractMinecart cart = EntityType.MINECART.create(rig.level(), EntitySpawnReason.COMMAND);
                         helper.assertTrue(cart != null, "minecart");
                         Vec3 at = Vec3.atBottomCenterOf(start[i]);
-                        cart.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+                        cart.snapTo(at.x, at.y, at.z, 0.0F, 0.0F);
                         carts[i] = rig.fx.add(cart);
-                        helper.assertTrue(both[i].startRiding(cart, true), "rider " + i + " should board");
+                        helper.assertTrue(both[i].startRiding(cart, true, true), "rider " + i + " should board");
                     }
                     rig.fx.activate(subject, FAST);
                 }))
@@ -297,7 +299,7 @@ public final class MountedPlayerGameTests {
                         riding.add(subject.isPassenger() ? "R" : "F");
                         int t = tick[0]++;
                         if (t == 1 || t == 5) {
-                            helper.assertTrue(subject.startRiding(horse[0], true), "boarding after tick " + t);
+                            helper.assertTrue(subject.startRiding(horse[0], true, true), "boarding after tick " + t);
                         } else if (t == 3) {
                             subject.stopRiding();
                         } else if (t == 6) {
@@ -337,14 +339,14 @@ public final class MountedPlayerGameTests {
         helper.startSequence()
                 .thenWaitUntil(() -> rig.assertReady(owner, other))
                 .thenExecute(rig.fx.step(() -> {
-                    Boat b = EntityType.BOAT.create(rig.level());
+                    Boat b = EntityType.OAK_BOAT.create(rig.level(), EntitySpawnReason.COMMAND);
                     helper.assertTrue(b != null, "boat");
                     Vec3 at = Vec3.atBottomCenterOf(rig.subjectFeet());
-                    b.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+                    b.snapTo(at.x, at.y, at.z, 0.0F, 0.0F);
                     b.setNoGravity(true);
                     boat[0] = rig.fx.add(b);
-                    helper.assertTrue(owner.startRiding(b, true), "owner boards");
-                    helper.assertTrue(other.startRiding(b, true), "second player boards");
+                    helper.assertTrue(owner.startRiding(b, true, true), "owner boards");
+                    helper.assertTrue(other.startRiding(b, true, true), "second player boards");
                     rig.fx.activate(owner, FAST);
                 }))
                 .thenIdle(2)
@@ -376,10 +378,10 @@ public final class MountedPlayerGameTests {
 
     /** A tamed, saddled, still, silent, invulnerable horse standing at {@code feet}. */
     private static Horse horse(PlayerStepGameTests.Rig rig, BlockPos feet) {
-        Horse h = EntityType.HORSE.create(rig.level());
+        Horse h = EntityType.HORSE.create(rig.level(), EntitySpawnReason.COMMAND);
         rig.helper.assertTrue(h != null, "horse");
         Vec3 at = Vec3.atBottomCenterOf(feet);
-        h.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+        h.snapTo(at.x, at.y, at.z, 0.0F, 0.0F);
         h.setNoAi(true);
         h.setNoGravity(true);
         h.setInvulnerable(true);
@@ -387,13 +389,13 @@ public final class MountedPlayerGameTests {
         h.setSilent(true);
         h.setTamed(true);
         rig.fx.add(h);
-        h.equipSaddle(new ItemStack(Items.SADDLE), null);
+        h.setItemSlot(EquipmentSlot.SADDLE, new ItemStack(Items.SADDLE));
         rig.helper.assertTrue(h.isSaddled(), "the horse is saddled");
         return h;
     }
 
     private static <E extends Entity> E mount(PlayerStepGameTests.Rig rig, ServerPlayer rider, E vehicle) {
-        rig.helper.assertTrue(rider.startRiding(vehicle, true), "rider should mount");
+        rig.helper.assertTrue(rider.startRiding(vehicle, true, true), "rider should mount");
         return vehicle;
     }
 

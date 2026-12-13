@@ -7,16 +7,19 @@ import localfieldtime.config.ServerConfig;
 import localfieldtime.field.ActivationResult;
 import localfieldtime.field.Field;
 import localfieldtime.field.FieldIndex;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.step.LevelStepper;
 import localfieldtime.step.world.RandomTickStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RedStoneOreBlock;
@@ -24,8 +27,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers random ticks in a field. The GameTest server sets {@code randomTickSpeed} to 0, so each test sets it in its
@@ -345,7 +346,8 @@ public final class RandomTickGameTests {
         void assertDone() {
             TickProbe.assertNoError();
             if (post < n) {
-                throw new net.minecraft.gametest.framework.GameTestAssertException("window " + post + " of " + n);
+                throw new net.minecraft.gametest.framework.GameTestAssertException(
+                        Component.literal("window " + post + " of " + n), 0);
             }
         }
     }
@@ -365,7 +367,7 @@ public final class RandomTickGameTests {
         Setup(GameTestHelper helper, int rate) {
             this.helper = helper;
             ServerLevel level = helper.getLevel();
-            this.originalSpeed = level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING);
+            this.originalSpeed = level.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
             this.log = new DrawLog(level);
             this.fx = new TestFixture(helper);
             // Restores the game rule, the blocks and the observer on every outcome.
@@ -456,7 +458,7 @@ public final class RandomTickGameTests {
         }
 
         void speed(int value) {
-            level().getGameRules().getRule(GameRules.RULE_RANDOMTICKING).set(value, level().getServer());
+            level().getGameRules().set(GameRules.RANDOM_TICK_SPEED, value, level().getServer());
         }
 
         /** Starts sampling the next {@code n} level ticks; {@code sections} also counts ticking touched sections. */

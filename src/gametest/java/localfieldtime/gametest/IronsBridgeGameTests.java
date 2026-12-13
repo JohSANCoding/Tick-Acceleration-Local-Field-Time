@@ -11,8 +11,10 @@ import localfieldtime.compat.irons.MagicTicker;
 import localfieldtime.field.FieldManager;
 import localfieldtime.gametest.PlayerStepGameTests.Layout;
 import localfieldtime.gametest.PlayerStepGameTests.Rig;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.step.player.PlayerStepper;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -22,8 +24,6 @@ import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers the Iron's Spells bridge without Iron's: a {@link Fake} {@code MagicManager} calls the bridge where the compat
@@ -383,8 +383,8 @@ public final class IronsBridgeGameTests {
                         ServerPlayer p = rec[0].players[i];
                         Counts c = fake[0].of(p);
                         helper.assertValueEqual(rec[0].calls.get(i), PlayerStepGameTests.repeat(1, ticks),
-                                p.getGameProfile().getName() + " calls per tick" + what);
-                        helper.assertValueEqual(c.driven, 0, p.getGameProfile().getName() + " driven calls" + what);
+                                p.getGameProfile().name() + " calls per tick" + what);
+                        helper.assertValueEqual(c.driven, 0, p.getGameProfile().name() + " driven calls" + what);
                     }
                     helper.assertValueEqual(IronsBridge.drivenStepsForTests(), 0, "driven steps" + what);
                 }))
@@ -435,7 +435,7 @@ public final class IronsBridgeGameTests {
                             expected.add(had.get(t) ? rec[0].steps.get(i).get(t) : 1);
                         }
                         helper.assertValueEqual(rec[0].calls.get(i), expected,
-                                rec[0].players[i].getGameProfile().getName()
+                                rec[0].players[i].getGameProfile().name()
                                         + " calls per tick (living steps with a field, else 1)");
                     }
                     helper.assertValueEqual(rec[0].calls.get(1), PlayerStepGameTests.repeat(1, ticks),
@@ -490,7 +490,7 @@ public final class IronsBridgeGameTests {
                     rig.fx.activate(subject, FAST);
                     target[0] = rig.fx.server.getTickCount() + 3;
                     fake[0].onDriven = p -> {
-                        int t = p.server.getTickCount();
+                        int t = p.level().getServer().getTickCount();
                         if (t != tick[0]) {
                             tick[0] = t;
                             k[0] = 0;
@@ -508,7 +508,7 @@ public final class IronsBridgeGameTests {
                     };
                     Consumer<PlayerTickEvent.Pre> nextStep = e -> {
                         if (e.getEntity() == subject && origin[0] != null && afterWrapper[0] == null
-                                && subject.server.getTickCount() == target[0]) {
+                                && subject.level().getServer().getTickCount() == target[0]) {
                             afterWrapper[0] = subject.position();
                         }
                     };

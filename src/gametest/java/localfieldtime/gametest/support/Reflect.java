@@ -53,6 +53,22 @@ public final class Reflect {
         }
     }
 
+    public static float getFloat(Object target, Class<?> owner, String name) {
+        try {
+            return field(owner, name).getFloat(target);
+        } catch (ReflectiveOperationException e) {
+            throw failure(owner, name, e);
+        }
+    }
+
+    public static void setFloat(Object target, Class<?> owner, String name, float value) {
+        try {
+            field(owner, name).setFloat(target, value);
+        } catch (ReflectiveOperationException e) {
+            throw failure(owner, name, e);
+        }
+    }
+
     private static IllegalStateException failure(Class<?> owner, String name, ReflectiveOperationException e) {
         return new IllegalStateException("cannot access " + owner.getSimpleName() + "." + name, e);
     }

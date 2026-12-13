@@ -9,6 +9,9 @@ import localfieldtime.config.ServerConfig;
 import localfieldtime.field.ActivationResult;
 import localfieldtime.field.Field;
 import localfieldtime.field.FieldIndex;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.gametest.support.Reflect;
 import localfieldtime.step.LevelStepper;
 import localfieldtime.step.block.BlockEntityStepper;
@@ -16,14 +19,14 @@ import localfieldtime.step.world.RandomTickStepper;
 import localfieldtime.step.world.ScheduledTickLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.block.Block;
@@ -39,8 +42,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers scheduled block and fluid ticks, block events and new piston block entities in a field. Rig: the same machine
@@ -315,10 +316,10 @@ public final class ScheduledTickGameTests {
                 .thenExecute(s.fx.step(() -> {
                     s.place(s.control, Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.UP));
                     s.box(s.control.offset(-1, -1, -1), s.control.offset(1, 2, 4));
-                    Pig p = EntityType.PIG.create(s.level());
+                    Pig p = EntityType.PIG.create(s.level(), EntitySpawnReason.COMMAND);
                     p.setNoAi(true);
                     p.setNoGravity(true);
-                    p.moveTo(s.control.getX() + 0.5, s.control.getY(), s.control.getZ() + 3.5, 0.0F, 0.0F);
+                    p.snapTo(s.control.getX() + 0.5, s.control.getY(), s.control.getZ() + 3.5, 0.0F, 0.0F);
                     pig[0] = s.fx.add(p);
                     helper.assertTrue(s.fx.index().resolveBlock(s.control.getX(), s.control.getY(),
                             s.control.getZ()) == null, "piston outside every field");
@@ -704,7 +705,8 @@ public final class ScheduledTickGameTests {
         void assertDone() {
             TickProbe.assertNoError();
             if (!finished) {
-                throw new GameTestAssertException("recorded " + control.size() + " of " + (length + 1));
+                throw s.helper.assertionException(
+                        Component.literal("recorded " + control.size() + " of " + (length + 1)));
             }
         }
 
@@ -719,9 +721,9 @@ public final class ScheduledTickGameTests {
                 List<BlockState> ctl = control.get(t);
                 for (int i = 0; i < in.size(); i++) {
                     if (in.get(i) != ctl.get(i)) {
-                        throw new GameTestAssertException(rig.name + " differs after " + t + " local ticks at "
-                                + rig.watched.get(i) + ": inside " + in.get(i) + ", vanilla " + ctl.get(i)
-                                + " (steps per tick " + stepsSeen + ")");
+                        throw s.helper.assertionException(Component.literal(rig.name + " differs after " + t
+                                + " local ticks at " + rig.watched.get(i) + ": inside " + in.get(i) + ", vanilla "
+                                + ctl.get(i) + " (steps per tick " + stepsSeen + ")"));
                     }
                 }
                 compared++;
