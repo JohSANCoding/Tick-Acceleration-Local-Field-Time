@@ -5,17 +5,10 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 
 /**
- * Unit W4d, rules E1 and E3: implemented by every {@code LivingEntity} through
- * {@code localtime.mixin.entity.LivingEntityOwnTimeMixin}. A living entity's <em>own time</em> is
- * {@code level.getGameTime() + offset}; the offset is 0 by default, so an entity that has never been inside a field reads
- * exactly the game time. The offset changes only through {@link EntityStepper} (rule E2): {@code +1} before each step
- * after the first in a server tick, {@code -1} in a tick in which a slow field holds the entity (no step at all). So its
- * own time advances by exactly one per step, at every rate, and stays continuous when it leaves the field (the offset is
- * kept). Players are never adjusted (their offset stays 0).
- *
- * <p>Saved in the entity's NBT under {@link #NBT_KEY} only when it is not 0.
- *
- * <p>Method names carry the {@code localtime$} prefix so they cannot collide with vanilla or other mods.
+ * A living entity's own time, {@code level.getGameTime() + offset}, implemented through
+ * {@code LivingEntityOwnTimeMixin}. Only {@link EntityStepper} changes the offset: +1 before each step after the first
+ * in a server tick, -1 on a tick a slow field holds the entity, so own time advances one per step and stays continuous
+ * after the field. Players keep offset 0. Saved under {@link #NBT_KEY} only when not 0.
  */
 public interface OwnTime {
     /** The NBT key of the offset, written only when the offset is not 0. */
@@ -35,12 +28,12 @@ public interface OwnTime {
         return ((OwnTime) entity).localtime$timeOffset();
     }
 
-    /** Whether rule E2 keeps an offset for {@code entity}: a non-player living entity. */
+    /** Whether an offset is kept for {@code entity}: a non-player living entity. */
     static boolean counts(Object entity) {
         return entity instanceof LivingEntity && !(entity instanceof Player);
     }
 
-    /** Rule E2: adds {@code delta} to the offset of {@code entity} if it {@linkplain #counts counts}. */
+    /** Adds {@code delta} to the offset of {@code entity} if it {@linkplain #counts counts}. */
     static void shift(Object entity, long delta) {
         if (counts(entity)) {
             OwnTime t = (OwnTime) entity;

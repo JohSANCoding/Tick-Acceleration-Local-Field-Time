@@ -1,39 +1,14 @@
 package localtime.time;
 
-import localtime.step.block.BlockEntityStepper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 /**
- * Unit W4e: trial spawners and vaults follow the field through their own time (rules T1 to T3).
- *
- * <p><b>Own time (T1).</b> A {@code TrialSpawnerBlockEntity} or {@code VaultBlockEntity} ({@link OwnClock.Holder})
- * has an offset, 0 by default, kept for the life of the block entity and saved in its NBT under {@link #TAG} only when
- * it is not 0. Its own time is {@code level.getGameTime() + offset}. Every timestamp the block stores (spawn delays,
- * cooldown, vault pauses) is written and compared in own time, so nothing is converted when a field ends or the world
- * is saved. The offset is not part of either block entity's update tag (both build that tag from other data), so it is
- * never sent to clients.
- *
- * <p><b>Bookkeeping (T2).</b> {@link BlockEntityStepper} calls {@link #vanillaCall} when vanilla's own ticker call of
- * such a block entity goes ahead, {@link #extraCall} before each extra step, and {@link #withheld} when a slow field
- * withholds vanilla's call. In a tick in which the block entity takes {@code n} ticker calls the offset grows by
- * {@code n - 1} (before every call after the first); in a tick a field gives it no call it shrinks by one. So own time
- * advances by exactly one per ticker call at every rate and is continuous when the field ends. A changed offset marks
- * the block entity's chunk unsaved ({@code Level.blockEntityChanged}, no neighbour or comparator update) so a save
- * never keeps an offset that does not match the stored timestamps.
- *
- * <p><b>Reads (T3).</b> Every server-side {@code getGameTime()} read in the trial spawner and vault code is adapted by
- * a mixin. Where the method has the owning block entity (or the {@code TrialSpawner}, which knows it) the read adds
- * that block entity's offset directly ({@link #of}). Where it has neither (methods of the data classes, and static
- * vault methods below an entry point) it adds the offset of the current context ({@link #contextual}), which the
- * outermost trial spawner or vault entry point sets on entry from its block entity and restores on exit
- * ({@link #enter}, {@link #exit}): the trial spawner's state update inside {@code TrialSpawner.tickServer}, the vault's
- * server ticker, and {@code VaultBlockEntity.Server.tryInsertKey} (a player inserting a key, outside the ticker). A read
- * with no context set sees the game time unchanged. Cost without fields: one static field read and an add per
- * contextual read; an {@code instanceof}, an interface call and a field read or two per direct read.
- *
- * <p>Server thread only.
+ * Own time of trial spawners and vaults: game time plus a saved offset, grown by one before each ticker call after the
+ * first in a tick and shrunk by one on a tick a slow field withholds the call, so own time advances one per call. Their
+ * stored deadlines are in own time, so nothing is converted when a field ends or on save. Reads with the block entity
+ * at hand use {@link #of}; reads below an entry point use the context set by {@link #enter}. Server thread only.
  */
 public final class BlockOwnTime {
     /** The NBT key of the offset, the one entities use too ({@link OwnTime#NBT_KEY}); written only when not 0. */
@@ -63,7 +38,10 @@ public final class BlockOwnTime {
         return gameTime + contextOffset;
     }
 
-    /** Enters the context of {@code owner}; returns the previous context for {@link #exit}. */
+    /**
+     * Enters the context of {@code owner} at an outermost entry point (the trial spawner's state update, the vault's
+     * ticker, {@code tryInsertKey}); returns the previous context for {@link #exit}.
+     */
     public static long enter(Object owner) {
         long previous = contextOffset;
         contextOffset = offsetOf(owner);
@@ -91,7 +69,10 @@ public final class BlockOwnTime {
         }
     }
 
-    /** An extra step of {@code blockEntity} is about to call its ticker: one more call in this tick. */
+    /**
+     * An extra step of {@code blockEntity} is about to call its ticker: one more call in this tick. A changed offset
+     * marks the chunk unsaved, so a save never keeps an offset that does not match the stored deadlines.
+     */
     public static void extraCall(BlockEntity blockEntity, Level level) {
         if (blockEntity instanceof OwnClock.Holder holder) {
             long now = level.getGameTime();
