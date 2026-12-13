@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
-import localtime.field.ActivationResult;
 import localtime.field.Field;
 import localtime.field.FieldIndex;
 import net.minecraft.core.BlockPos;
@@ -18,7 +17,6 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
@@ -96,7 +94,7 @@ public final class ScheduledTickSaveGameTests {
     private static void run(GameTestHelper helper, boolean fieldOff) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Run r = new Run(fx, owner, fieldOff);
         helper.startSequence()
                 .thenIdle(2)
@@ -161,9 +159,7 @@ public final class ScheduledTickSaveGameTests {
         }
 
         void origins() {
-            FieldIndex index = fx.index();
-            helper.assertValueEqual(index.size(), 1, "fields in the index");
-            Field f = index.fields().get(0);
+            Field f = fx.onlyField();
             Vec3 c = new Vec3(f.x(), f.y(), f.z());
             pos[0] = BlockPos.containing(c.x - 4, c.y + HEIGHT, c.z);
             pos[1] = pos[0].offset(2 * ServerConfig.radius() + 12, 0, 0);
@@ -172,10 +168,7 @@ public final class ScheduledTickSaveGameTests {
         }
 
         void assertTicking() {
-            for (BlockPos p : pos) {
-                helper.assertTrue(level().shouldTickBlocksAt(p) && level().isPositionEntityTicking(p),
-                        "waiting for ticking chunks at " + p);
-            }
+            fx.assertChunksTicking(pos);
         }
 
         void build() {
@@ -190,16 +183,7 @@ public final class ScheduledTickSaveGameTests {
                 placed.add(p.immutable());
                 level().setBlock(p, litLamp(), Block.UPDATE_CLIENTS);
             }
-            Pig p = EntityType.PIG.create(level());
-            helper.assertTrue(p != null, "pig");
-            Vec3 at = Vec3.atBottomCenterOf(pos[0].above(2));
-            p.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
-            p.setNoAi(true);
-            p.setNoGravity(true);
-            p.setInvulnerable(true);
-            p.setPersistenceRequired();
-            p.setSilent(true);
-            pig = fx.add(p);
+            pig = fx.stillPig(Vec3.atBottomCenterOf(pos[0].above(2)));
             helper.assertTrue(index.resolve(pig.getX(), pig.getY(), pig.getZ()) != null, "pig in the field");
         }
 
@@ -310,10 +294,7 @@ public final class ScheduledTickSaveGameTests {
         }
 
         void assertDone() {
-            Throwable e = TickProbe.takeError();
-            if (e != null) {
-                throw new GameTestAssertException("probe failed: " + e);
-            }
+            TickProbe.assertNoError();
             if (!done) {
                 throw new GameTestAssertException("recorded " + n + " of " + END + " ticks");
             }

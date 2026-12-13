@@ -366,10 +366,7 @@ public final class RandomTickGameTests {
         }
 
         void assertDone() {
-            Throwable e = TickProbe.takeError();
-            if (e != null) {
-                throw new net.minecraft.gametest.framework.GameTestAssertException("probe failed: " + e);
-            }
+            TickProbe.assertNoError();
             if (post < n) {
                 throw new net.minecraft.gametest.framework.GameTestAssertException("window " + post + " of " + n);
             }
@@ -398,7 +395,7 @@ public final class RandomTickGameTests {
             // outcome, including a failure outside a step or a timeout.
             fx.onCleanup(this::cleanupOwn);
             this.owner = fx.player(true);
-            helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+            fx.activate(owner, rate);
             RandomTickStepper.setObserver(log);
         }
 
@@ -408,9 +405,7 @@ public final class RandomTickGameTests {
 
         /** Reads the test's one field from this tick's index and force-loads the chunks around it and the control. */
         void prepare() {
-            FieldIndex index = fx.index();
-            helper.assertValueEqual(index.size(), 1, "fields in the index");
-            field = index.fields().get(0);
+            field = fx.onlyField();
             centre = new Vec3(field.x(), field.y(), field.z());
             fx.forceChunksAround(centre, controlShift() + ServerConfig.radius() + 8);
         }

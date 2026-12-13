@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Locale;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
-import localtime.field.ActivationResult;
 import localtime.field.Field;
 import localtime.field.FieldIndex;
 import localtime.step.BlockEntityStepper;
@@ -314,7 +313,7 @@ public final class PistonPushGameTests {
             // Runs before the fixture's own clean-up: removes the machines on every outcome.
             fx.onCleanup(this::cleanupOwn);
             this.owner = fx.player(true);
-            helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+            fx.activate(owner, rate);
         }
 
         ServerLevel level() {
@@ -324,8 +323,7 @@ public final class PistonPushGameTests {
         /** Chooses both origins: inside (or at the rim of) the field, and far east of it; force-loads the chunks. */
         void origins() {
             FieldIndex index = fx.index();
-            helper.assertValueEqual(index.size(), 1, "fields in the index");
-            Field f = index.fields().get(0);
+            Field f = fx.onlyField();
             Vec3 centre = new Vec3(f.x(), f.y(), f.z());
             int r = ServerConfig.radius();
             fx.forceChunksAround(centre, 2 * r + 30);
@@ -386,10 +384,7 @@ public final class PistonPushGameTests {
 
         void assertTicking() {
             for (Machine m : new Machine[] {inside, control}) {
-                for (BlockPos p : new BlockPos[] {m.min(), m.max(), m.origin}) {
-                    helper.assertTrue(level().shouldTickBlocksAt(p) && level().isPositionEntityTicking(p),
-                            "waiting for ticking chunks at " + p);
-                }
+                fx.assertChunksTicking(m.min(), m.max(), m.origin);
             }
         }
 
@@ -512,10 +507,7 @@ public final class PistonPushGameTests {
         }
 
         void assertDone() {
-            Throwable e = TickProbe.takeError();
-            if (e != null) {
-                throw new GameTestAssertException("probe task failed: " + e);
-            }
+            TickProbe.assertNoError();
             if (!ended) {
                 throw new GameTestAssertException(name + ": machines not finished");
             }

@@ -2,7 +2,6 @@ package localtime.gametest;
 
 import com.mojang.authlib.GameProfile;
 import io.netty.buffer.Unpooled;
-import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.handler.codec.DecoderException;
 import java.util.ArrayList;
 import java.util.List;
@@ -25,10 +24,8 @@ import localtime.net.ServerSettings;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
-import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -498,11 +495,8 @@ public final class SyncGameTests {
          */
         ServerPlayer reconnect(GameProfile profile, boolean operator) {
             CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
-            ServerPlayer player = new ServerPlayer(server, helper.getLevel(), profile, cookie.clientInformation());
-            Connection connection = new Connection(PacketFlow.SERVERBOUND);
-            new EmbeddedChannel(connection);
-            server.getPlayerList().placeNewPlayer(connection, player, cookie);
-            return fx.adopt(player, operator);
+            return fx.join(new ServerPlayer(server, helper.getLevel(), profile, cookie.clientInformation()), cookie,
+                    operator);
         }
 
         int nextSequence() {

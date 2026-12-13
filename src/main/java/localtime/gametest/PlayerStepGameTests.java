@@ -1,7 +1,5 @@
 package localtime.gametest;
 
-import com.mojang.authlib.GameProfile;
-import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -10,13 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import localtime.LocalTime;
 import localtime.clock.StepClock;
 import localtime.config.ServerConfig;
-import localtime.field.ActivationResult;
 import localtime.step.PlayerStepper;
 import localtime.step.StepPlayer;
 import net.minecraft.advancements.AdvancementHolder;
@@ -30,7 +26,6 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -41,7 +36,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
@@ -143,7 +137,7 @@ public final class PlayerStepGameTests {
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
-                    rig.activate(subject, rate);
+                    rig.fx.activate(subject, rate);
                     rec[0] = PerTick.start(rig, ticks, subject, control);
                     tickCount[0] = subject.tickCount;
                 }))
@@ -254,7 +248,7 @@ public final class PlayerStepGameTests {
                     rig.fx.assertPositionsTicking(Vec3.atBottomCenterOf(rig.subjectFeet()),
                             Vec3.atBottomCenterOf(rig.controlFeet()));
                 })
-                .thenExecute(rig.fx.step(() -> rig.activate(owner, rate)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(owner, rate)))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     pair[0] = rig.player("lt-subject", false, rig.subjectFeet(), Layout.FLOOR);
@@ -326,7 +320,7 @@ public final class PlayerStepGameTests {
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, p[0], p[1], p[2], p[3]))
                 .thenIdle(SPAWN_PROTECTION_WAIT)
-                .thenExecute(rig.fx.step(() -> rig.activate(owner, rate)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(owner, rate)))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     for (int i = 0; i < 4; i++) {
@@ -504,7 +498,7 @@ public final class PlayerStepGameTests {
         int[] mark = new int[2];
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
-                .thenExecute(rig.fx.step(() -> rig.activate(subject, rate)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(subject, rate)))
                 .thenIdle(10) // a few steps on the ground first: the break speed is cut while not on the ground
                 .thenExecute(rig.fx.step(() -> {
                     for (int i = 0; i < 2; i++) {
@@ -634,7 +628,7 @@ public final class PlayerStepGameTests {
         PlayerProbe.Trace[] traces = new PlayerProbe.Trace[2];
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
-                .thenExecute(rig.fx.step(() -> rig.activate(subject, rate)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(subject, rate)))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     for (ServerPlayer p : List.of(subject, control)) {
@@ -692,7 +686,7 @@ public final class PlayerStepGameTests {
                     rig.fx.assertEntityTicking(owner, b);
                     rig.fx.assertPositionsTicking(Vec3.atBottomCenterOf(outside));
                 })
-                .thenExecute(rig.fx.step(() -> rig.activate(owner, HALF)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(owner, HALF)))
                 .thenWaitUntil(() -> helper.assertValueEqual(PlayerStepper.phaseOf(b), 2, "phase of b"))
                 .thenExecute(rig.fx.step(() -> {
                     rig.place(b, outside);
@@ -718,7 +712,7 @@ public final class PlayerStepGameTests {
                 .thenExecute(rig.fx.step(() -> {
                     helper.assertValueEqual(rec[0].steps(0), repeat(1, 4), "steps per tick after turning off");
                     helper.assertValueEqual(rec[0].phase(0), repeat(0, 4), "phase after turning off");
-                    rig.activate(owner, FAST);
+                    rig.fx.activate(owner, FAST);
                 }))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> TickProbe.everyLevelTick(rig.level(), false, () -> {
@@ -769,19 +763,10 @@ public final class PlayerStepGameTests {
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, rider, spectator))
                 .thenExecute(rig.fx.step(() -> {
-                    Pig p = EntityType.PIG.create(rig.level());
-                    helper.assertTrue(p != null, "pig");
-                    Vec3 at = Vec3.atBottomCenterOf(rig.subjectFeet());
-                    p.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
-                    p.setNoAi(true);
-                    p.setNoGravity(true);
-                    p.setInvulnerable(true);
-                    p.setPersistenceRequired();
-                    p.setSilent(true);
-                    pig[0] = rig.fx.add(p);
-                    helper.assertTrue(rider.startRiding(p, true), "rider should mount");
+                    pig[0] = rig.pig(rig.subjectFeet());
+                    helper.assertTrue(rider.startRiding(pig[0], true), "rider should mount");
                     spectator.setGameMode(GameType.SPECTATOR);
-                    rig.activate(owner, FAST);
+                    rig.fx.activate(owner, FAST);
                 }))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
@@ -821,7 +806,7 @@ public final class PlayerStepGameTests {
         int[] held = {-1};
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, b))
-                .thenExecute(rig.fx.step(() -> rig.activate(owner, QUARTER)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(owner, QUARTER)))
                 .thenWaitUntil(() -> helper.assertTrue(PlayerStepper.phaseOf(b) == 2, "waiting for phase 2"))
                 .thenExecute(rig.fx.step(() -> {
                     held[0] = PlayerStepper.phaseOf(b);
@@ -860,7 +845,7 @@ public final class PlayerStepGameTests {
         PerTick[] rec = new PerTick[1];
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, other, control))
-                .thenExecute(rig.fx.step(() -> rig.activate(owner, DOUBLE)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(owner, DOUBLE)))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> rec[0] = PerTick.start(rig, 8, other, control)))
                 .thenWaitUntil(() -> PerTick.assertDone(helper, rec[0]))
@@ -904,7 +889,7 @@ public final class PlayerStepGameTests {
         int[] ticks = {-1};
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject))
-                .thenExecute(rig.fx.step(() -> rig.activate(subject, rate)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(subject, rate)))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     CriterionTrigger.Listener<PlayerTrigger.TriggerInstance> listener =
@@ -1008,7 +993,7 @@ public final class PlayerStepGameTests {
                     rig.fx.assertEntityTicking(owner, subject);
                     rig.fx.assertPositionsTicking(Vec3.atBottomCenterOf(outside));
                 })
-                .thenExecute(rig.fx.step(() -> rig.activate(owner, FAST)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(owner, FAST)))
                 .thenIdle(4)
                 .thenExecute(rig.fx.step(() -> {
                     before[0] = PlayerStepper.stepsThisTick(subject);
@@ -1078,7 +1063,7 @@ public final class PlayerStepGameTests {
         boolean[] done = {false};
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner))
-                .thenExecute(rig.fx.step(() -> rig.activate(owner, FAST)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(owner, FAST)))
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
                     // Between two server ticks: the next Player.tick is step one of the next tick.
@@ -1128,7 +1113,7 @@ public final class PlayerStepGameTests {
         PerTick[] rec = new PerTick[1];
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, victim, living))
-                .thenExecute(rig.fx.step(() -> rig.activate(owner, FAST)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(owner, FAST)))
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
                     helper.assertValueEqual(PlayerStepper.stepsThisTick(victim), 4, "the victim's steps before death");
@@ -1192,7 +1177,7 @@ public final class PlayerStepGameTests {
         int[] rec = {-1, 0, 0, -1, 0, 0};
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, subject))
-                .thenExecute(rig.fx.step(() -> rig.activate(owner, QUARTER)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(owner, QUARTER)))
                 .thenIdle(6)
                 .thenExecute(rig.fx.step(() -> {
                     helper.assertTrue(nether != null && nether != rig.level(), "the nether must be another level");
@@ -1259,13 +1244,13 @@ public final class PlayerStepGameTests {
         rig.fx.onCleanup(() -> CANCELLED_LEVEL_PATH.remove(subject));
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject))
-                .thenExecute(rig.fx.step(() -> rig.activate(subject, rate)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(subject, rate)))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> ConnectionDriver.afterEachServerTick(() -> {
                     if (rec[6] < 0) {
                         rec[0] = PlayerProbe.steps(subject);
                         rec[1] = subject.tickCount;
-                        rec[2] = gameTicks(subject);
+                        rec[2] = PlayerProbe.gameTicks(subject);
                         cancelLevelPath(subject);
                         rec[6] = 0;
                         return false;
@@ -1275,7 +1260,7 @@ public final class PlayerStepGameTests {
                     }
                     CANCELLED_LEVEL_PATH.remove(subject);
                     rec[4] = subject.tickCount - rec[1];
-                    rec[5] = gameTicks(subject) - rec[2];
+                    rec[5] = PlayerProbe.gameTicks(subject) - rec[2];
                     rec[3] = PlayerProbe.steps(subject) - rec[0];
                     return true;
                 })))
@@ -1306,17 +1291,6 @@ public final class PlayerStepGameTests {
         CANCELLED_LEVEL_PATH.add(player);
     }
 
-    /** The mining clock ({@code ServerPlayerGameMode.gameTicks}): one per run of its {@code tick()}. */
-    private static int gameTicks(ServerPlayer p) {
-        try {
-            java.lang.reflect.Field f = ServerPlayerGameMode.class.getDeclaredField("gameTicks");
-            f.setAccessible(true);
-            return f.getInt(p.gameMode);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("ServerPlayerGameMode.gameTicks", e);
-        }
-    }
-
     // ------------------------------------------------------------------------------------------------------------
     // Eligibility rechecked at the first use of the decision (finding F4)
 
@@ -1345,17 +1319,8 @@ public final class PlayerStepGameTests {
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, subject))
                 .thenExecute(rig.fx.step(() -> {
-                    Pig p = EntityType.PIG.create(rig.level());
-                    helper.assertTrue(p != null, "pig");
-                    Vec3 at = Vec3.atBottomCenterOf(rig.subjectFeet().east(2));
-                    p.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
-                    p.setNoAi(true);
-                    p.setNoGravity(true);
-                    p.setInvulnerable(true);
-                    p.setPersistenceRequired();
-                    p.setSilent(true);
-                    pig[0] = rig.fx.add(p);
-                    rig.activate(owner, rate);
+                    pig[0] = rig.pig(rig.subjectFeet().east(2));
+                    rig.fx.activate(owner, rate);
                 }))
                 .thenIdle(4)
                 .thenExecute(rig.fx.step(() -> armRecheck(rig, subject, res, 0, s -> s.startRiding(pig[0], true))))
@@ -1397,12 +1362,12 @@ public final class PlayerStepGameTests {
             if (preview == 1) {
                 return false;
             }
-            int[] r = {preview, PlayerStepper.phaseOf(subject), 0, PlayerProbe.steps(subject), gameTicks(subject),
+            int[] r = {preview, PlayerStepper.phaseOf(subject), 0, PlayerProbe.steps(subject), PlayerProbe.gameTicks(subject),
                     subject.tickCount};
             change.accept(subject);
             ConnectionDriver.afterEachServerTick(() -> {
                 res[i] = new int[] {r[0], r[1], PlayerStepper.phaseOf(subject), PlayerProbe.steps(subject) - r[3],
-                        gameTicks(subject) - r[4], subject.tickCount - r[5]};
+                        PlayerProbe.gameTicks(subject) - r[4], subject.tickCount - r[5]};
                 return true;
             });
             return true;
@@ -1431,7 +1396,7 @@ public final class PlayerStepGameTests {
                     rig.fx.assertEntityTicking(owner, b);
                     rig.fx.assertPositionsTicking(Vec3.atBottomCenterOf(outside));
                 })
-                .thenExecute(rig.fx.step(() -> rig.activate(owner, QUARTER)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(owner, QUARTER)))
                 .thenWaitUntil(() -> helper.assertTrue(PlayerStepper.phaseOf(b) == 2, "waiting for phase 2"))
                 .thenExecute(rig.fx.step(() -> {
                     rig.fx.freeze();
@@ -1485,7 +1450,7 @@ public final class PlayerStepGameTests {
         double[] fall = {0.0};
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject))
-                .thenExecute(rig.fx.step(() -> rig.activate(subject, FAST)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(subject, FAST)))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> trace[0] = PlayerProbe.trace(subject, steps, p -> "", (p, step) -> {
                     starts.add(p.getX() + "," + p.getY() + "," + p.getZ());
@@ -1542,7 +1507,7 @@ public final class PlayerStepGameTests {
                 .thenExecute(rig.fx.step(() -> {
                     after[0] = rig.pig(rig.subjectFeet().north(2)); // pig B: after the player
                     after[1] = rig.pig(rig.controlFeet().north(2));
-                    rig.activate(both[0], FAST);
+                    rig.fx.activate(both[0], FAST);
                 }))
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
@@ -1623,7 +1588,7 @@ public final class PlayerStepGameTests {
                     for (ServerPlayer p : both) {
                         p.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SHIELD));
                     }
-                    rig.activate(subject, EIGHT);
+                    rig.fx.activate(subject, EIGHT);
                 }))
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
@@ -1707,7 +1672,7 @@ public final class PlayerStepGameTests {
                     if (!attackerFirst) {
                         spawnPigs.run();
                     }
-                    rig.activate(both[0], FAST);
+                    rig.fx.activate(both[0], FAST);
                 }))
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
@@ -1761,7 +1726,7 @@ public final class PlayerStepGameTests {
         boolean[] done = {false};
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
-                .thenExecute(rig.fx.step(() -> rig.activate(subject, FAST)))
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(subject, FAST)))
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
                     helper.assertValueEqual(PlayerStepper.stepsThisTick(subject), 4, "subject's steps");
@@ -1835,7 +1800,7 @@ public final class PlayerStepGameTests {
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, subject, control))
                 .thenIdle(SPAWN_PROTECTION_WAIT)
                 .thenExecute(rig.fx.step(() -> {
-                    rig.activate(owner, rate);
+                    rig.fx.activate(owner, rate);
                     if (prepare != null) {
                         prepare.accept(subject);
                         prepare.accept(control);
@@ -1965,10 +1930,6 @@ public final class PlayerStepGameTests {
             return subjectSide.east(48);
         }
 
-        void activate(ServerPlayer owner, int rate) {
-            helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
-        }
-
         /**
          * A survival mock player placed through the real {@link net.minecraft.server.players.PlayerList} (like
          * {@code GameTestHelper.makeMockServerPlayerInLevel}, without its creative override), standing at the centre
@@ -1977,12 +1938,10 @@ public final class PlayerStepGameTests {
         ServerPlayer player(String name, boolean operator, BlockPos feet, Layout layout) {
             build(feet, layout);
             ServerLevel level = level();
-            CommonListenerCookie cookie = CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), name), false);
-            ServerPlayer p = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation());
-            Connection connection = new Connection(PacketFlow.SERVERBOUND);
-            new EmbeddedChannel(connection);
-            level.getServer().getPlayerList().placeNewPlayer(connection, p, cookie);
-            fx.adopt(p, operator);
+            CommonListenerCookie cookie = TestFixture.cookie(name);
+            ServerPlayer p = fx.join(
+                    new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation()), cookie,
+                    operator);
             p.setGameMode(GameType.SURVIVAL);
             place(p, feet);
             PlayerProbe.watch(p);
@@ -1996,16 +1955,7 @@ public final class PlayerStepGameTests {
 
         /** A still, silent, invulnerable pig standing at {@code feet} (on the player's floor). */
         Pig pig(BlockPos feet) {
-            Pig p = EntityType.PIG.create(level());
-            helper.assertTrue(p != null, "pig");
-            Vec3 at = Vec3.atBottomCenterOf(feet);
-            p.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
-            p.setNoAi(true);
-            p.setNoGravity(true);
-            p.setInvulnerable(true);
-            p.setPersistenceRequired();
-            p.setSilent(true);
-            return fx.add(p);
+            return fx.stillPig(Vec3.atBottomCenterOf(feet));
         }
 
         void place(ServerPlayer p, BlockPos feet) {

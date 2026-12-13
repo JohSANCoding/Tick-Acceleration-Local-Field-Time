@@ -282,7 +282,7 @@ public final class IronsBridgeGameTests {
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     fake[0] = install(rig, null, subject, control);
-                    rig.activate(subject, FAST);
+                    rig.fx.activate(subject, FAST);
                     rec[0] = new Record(fake[0], ticks, null, subject, control);
                 }))
                 .thenWaitUntil(() -> assertDone(helper, rec[0]))
@@ -328,7 +328,7 @@ public final class IronsBridgeGameTests {
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     fake[0] = install(rig, null, subject);
-                    rig.activate(subject, QUARTER);
+                    rig.fx.activate(subject, QUARTER);
                     rec[0] = new Record(fake[0], ticks, null, subject);
                 }))
                 .thenWaitUntil(() -> assertDone(helper, rec[0]))
@@ -375,7 +375,7 @@ public final class IronsBridgeGameTests {
                 .thenExecute(rig.fx.step(() -> {
                     fake[0] = install(rig, fieldWithSwitchOff ? Boolean.FALSE : null, subject, control);
                     if (fieldWithSwitchOff) {
-                        rig.activate(subject, FAST);
+                        rig.fx.activate(subject, FAST);
                     }
                     rec[0] = new Record(fake[0], ticks, null, subject, control);
                 }))
@@ -427,7 +427,7 @@ public final class IronsBridgeGameTests {
                     fake[0] = install(rig, null, subject, control);
                     rec[0] = new Record(fake[0], ticks, n -> {
                         if (n == 10) {
-                            rig.activate(subject, FAST);
+                            rig.fx.activate(subject, FAST);
                         } else if (n == 30) {
                             rig.fx.manager.deactivate(subject);
                         }
@@ -502,7 +502,7 @@ public final class IronsBridgeGameTests {
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     fake[0] = install(rig, null, subject);
-                    rig.activate(subject, FAST);
+                    rig.fx.activate(subject, FAST);
                     target[0] = rig.fx.server.getTickCount() + 3;
                     fake[0].onDriven = p -> {
                         int t = p.server.getTickCount();
@@ -600,7 +600,7 @@ public final class IronsBridgeGameTests {
                     rec[0] = new Record(fake[0], ticks, n -> {
                         int t = rig.fx.server.getTickCount();
                         if (t == w[0] - 1 || t == w[1] - 1) {
-                            rig.activate(subject, FAST); // in the index from the next tick on
+                            rig.fx.activate(subject, FAST); // in the index from the next tick on
                         } else if (t == w[0] + 4 || t == w[1] + 4) {
                             rig.fx.manager.deactivate(subject);
                         }

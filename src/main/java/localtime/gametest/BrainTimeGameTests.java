@@ -6,9 +6,8 @@ import java.util.ArrayList;
 import java.util.List;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
-import localtime.field.ActivationResult;
 import localtime.field.Field;
-import localtime.field.FieldIndex;
+import localtime.gametest.support.Reflect;
 import localtime.step.OwnTime;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -86,7 +85,7 @@ public final class BrainTimeGameTests {
     public static void ownTimeCountsStepsAtFourTimes(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Villager[] v = new Villager[2];
         long[][] own = new long[2][2];
         int[][] steps = new int[2][2];
@@ -95,7 +94,7 @@ public final class BrainTimeGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(20);
                     v[0] = villager(fx, c.add(2, 3, 0));
                     v[1] = villager(fx, c.add(ServerConfig.radius() + 6, 3, 0));
                 }))
@@ -136,14 +135,14 @@ public final class BrainTimeGameTests {
     public static void ownTimeCountsStepsAtQuarter(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, QUARTER);
         Villager[] v = new Villager[2];
         long[][] own = new long[2][2];
         int[][] steps = new int[2][2];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(20);
                     v[0] = villager(fx, c.add(2, 3, 0));
                     v[1] = villager(fx, c.add(ServerConfig.radius() + 6, 3, 0));
                 }))
@@ -200,13 +199,13 @@ public final class BrainTimeGameTests {
     private static void behaviourDuration(GameTestHelper helper, int rate, String name) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, rate);
         Villager[] v = new Villager[2];
         CountingBehavior[] b = new CountingBehavior[2];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(20);
                     v[0] = villager(fx, c.add(2, 3, 0));
                     v[1] = villager(fx, c.add(ServerConfig.radius() + 6, 3, 0));
                 }))
@@ -339,7 +338,7 @@ public final class BrainTimeGameTests {
     public static void behaviourLivesOnOwnTime(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Villager[] v = new Villager[1];
         CountingBehavior[] b = new CountingBehavior[1];
         WorldTimeTrigger[] t = new WorldTimeTrigger[1];
@@ -347,7 +346,7 @@ public final class BrainTimeGameTests {
         int[] naturalStop = new int[2];
         helper.startSequence()
                 .thenIdle(2)
-                .thenExecute(fx.step(() -> v[0] = villager(fx, centre(fx).add(2, 3, 0))))
+                .thenExecute(fx.step(() -> v[0] = villager(fx, fx.fieldCentre(20).add(2, 3, 0))))
                 .thenWaitUntil(() -> fx.assertEntityTicking(v))
                 .thenExecute(fx.step(() -> {
                     ((OwnTime) v[0]).localtime$setTimeOffset(100_000L);
@@ -403,7 +402,7 @@ public final class BrainTimeGameTests {
     public static void villagerWithLargeOffsetStillAcquiresPoi(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Villager[] v = new Villager[2];
         BlockPos[] base = new BlockPos[2];
         long[] placed = new long[1];
@@ -411,7 +410,7 @@ public final class BrainTimeGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(20);
                     base[0] = BlockPos.containing(c.x + 3, c.y + 4, c.z);
                     base[1] = BlockPos.containing(c.x + ServerConfig.radius() + 6, c.y + 4, c.z);
                     for (int k = 0; k < 2; k++) {
@@ -535,7 +534,7 @@ public final class BrainTimeGameTests {
     public static void passengerCountsOwnSteps(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Villager[] v = new Villager[1];
         Minecart[] cart = new Minecart[1];
         long[][] own = new long[1][2];
@@ -544,7 +543,7 @@ public final class BrainTimeGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 at = centre(fx).add(2, 3, 0);
+                    Vec3 at = fx.fieldCentre(20).add(2, 3, 0);
                     Minecart m = EntityType.MINECART.create(fx.level());
                     helper.assertTrue(m != null, "minecart created");
                     m.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
@@ -593,14 +592,14 @@ public final class BrainTimeGameTests {
     private static void wardenBooms(GameTestHelper helper, int rate, String name) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, rate);
         Warden[] w = new Warden[2];
         IronGolem[] g = new IronGolem[2];
         BoomLog[] log = new BoomLog[2];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(20);
                     double out = ServerConfig.radius() + 6;
                     w[0] = warden(fx, c.add(-4, 1, 0));
                     g[0] = golem(fx, c.add(4, 1, 0));
@@ -694,14 +693,14 @@ public final class BrainTimeGameTests {
     public static void meleeGateCountsOwnSteps(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, FAST);
         Zombie[] z = new Zombie[2];
         Pig[] p = new Pig[2];
         GateProbe[] probe = new GateProbe[2];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(20);
                     double out = ServerConfig.radius() + 6;
                     z[0] = zombie(fx, c.add(2, 3, 0));
                     p[0] = pig(fx, c.add(3, 3, 0));
@@ -910,13 +909,13 @@ public final class BrainTimeGameTests {
     private static void villagersBreed(GameTestHelper helper, int rate, String name) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, rate);
         Villager[][] v = new Villager[2][2];
         BirthWatch[] w = new BirthWatch[2];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(20);
                     BlockPos[] base = {
                         BlockPos.containing(c.x + 2, c.y + 4, c.z - 1),
                         BlockPos.containing(c.x + ServerConfig.radius() + 14, c.y + 4, c.z - 1)
@@ -992,14 +991,14 @@ public final class BrainTimeGameTests {
     private static void goatsBreed(GameTestHelper helper, int rate, String name) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, rate);
         Goat[][] g = new Goat[2][2];
         BirthWatch[] w = new BirthWatch[2];
         long[] loveTick = new long[1];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(20);
                     double out = ServerConfig.radius() + 6;
                     for (int k = 0; k < 2; k++) {
                         for (int j = 0; j < 2; j++) {
@@ -1062,7 +1061,7 @@ public final class BrainTimeGameTests {
     private static void snifferAfterField(GameTestHelper helper, int rate, int ticks, String name) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, rate);
         Sniffer[] s = new Sniffer[3];
         long[] offsets = new long[3];
         int[] digStart = {-1, -1, -1};
@@ -1072,7 +1071,7 @@ public final class BrainTimeGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(20);
                     double out = ServerConfig.radius() + 8;
                     BlockPos[] base = {
                         BlockPos.containing(c.x + 2, c.y + 4, c.z - 4),
@@ -1175,7 +1174,7 @@ public final class BrainTimeGameTests {
     public static void goatLongJumpsAtEightTimes(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
-        helper.assertValueEqual(fx.manager.activate(owner, EIGHT), ActivationResult.ACTIVATED, "activation");
+        fx.activate(owner, EIGHT);
         Goat[] g = new Goat[2];
         int[] start = {-1, -1};
         int[] jump = {-1, -1};
@@ -1184,7 +1183,7 @@ public final class BrainTimeGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
-                    Vec3 c = centre(fx);
+                    Vec3 c = fx.fieldCentre(20);
                     BlockPos[] base = {
                         BlockPos.containing(c.x + 1, c.y + 4, c.z),
                         BlockPos.containing(c.x + ServerConfig.radius() + 8, c.y + 4, c.z)
@@ -1280,7 +1279,7 @@ public final class BrainTimeGameTests {
         long[][] runStart = {{-1L, -1L}, {-1L, -1L}}; // [pair][villager] world time of the run's tryStart
         int[] ticks = new int[1];
         int[] starts = new int[2]; // runs started by A and B of pair 0
-        java.lang.reflect.Field last = lastGossipTimeField();
+        java.lang.reflect.Field last = Reflect.field(Villager.class, "lastGossipTime");
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
@@ -1403,27 +1402,9 @@ public final class BrainTimeGameTests {
                 .thenSucceed();
     }
 
-    private static java.lang.reflect.Field lastGossipTimeField() {
-        try {
-            java.lang.reflect.Field f = Villager.class.getDeclaredField("lastGossipTime");
-            f.setAccessible(true);
-            return f;
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException(e);
-        }
-    }
+
     // ---------------------------------------------------------------------------------------------------------------
     // Helpers
-
-    /** The single field's centre (the owner's feet); forces the chunks around it. */
-    private static Vec3 centre(TestFixture fx) {
-        FieldIndex index = fx.index();
-        fx.helper.assertValueEqual(index.size(), 1, "fields in the index");
-        Field f = index.fields().get(0);
-        Vec3 c = new Vec3(f.x(), f.y(), f.z());
-        fx.forceChunksAround(c, ServerConfig.radius() + 20);
-        return c;
-    }
 
     /** Floats in place: no gravity, movement speed 0, persistent, silent. */
     private static <M extends Mob> M place(TestFixture fx, M mob, Vec3 at) {

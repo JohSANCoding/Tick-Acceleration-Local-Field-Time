@@ -9,7 +9,9 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntPredicate;
 import localtime.LocalTime;
+import localtime.gametest.support.FirstError;
 import localtime.step.LevelStepper;
+import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.bus.api.EventPriority;
@@ -45,7 +47,7 @@ final class TickProbe {
     private static boolean registered;
     private static final List<Recorder> RECORDERS = new ArrayList<>();
     private static final List<Task> TASKS = new ArrayList<>();
-    private static Throwable error;
+    private static final FirstError ERROR = new FirstError();
 
     private TickProbe() {
     }
@@ -167,9 +169,15 @@ final class TickProbe {
 
     /** The first error thrown by a task since the last call, or {@code null}. */
     static Throwable takeError() {
-        Throwable e = error;
-        error = null;
-        return e;
+        return ERROR.take();
+    }
+
+    /** Fails with the first error a task threw since the last call, if there was one. */
+    static void assertNoError() {
+        Throwable e = takeError();
+        if (e != null) {
+            throw new GameTestAssertException("probe failed: " + e);
+        }
     }
 
     private static void register() {
@@ -210,9 +218,7 @@ final class TickProbe {
                     done = t.body().test(round);
                 } catch (RuntimeException | Error e) {
                     LocalTime.LOGGER.error("LocalTime GameTest dispatch probe task failed", e);
-                    if (error == null) {
-                        error = e;
-                    }
+                    ERROR.record(e);
                     done = true;
                 }
                 if (done) {
@@ -247,9 +253,7 @@ final class TickProbe {
                 done = t.body().getAsBoolean();
             } catch (RuntimeException | Error e) {
                 LocalTime.LOGGER.error("LocalTime GameTest entity probe task failed", e);
-                if (error == null) {
-                    error = e;
-                }
+                ERROR.record(e);
                 done = true;
             }
             if (done) {
@@ -297,9 +301,7 @@ final class TickProbe {
                 done = t.body().getAsBoolean();
             } catch (RuntimeException | Error e) {
                 LocalTime.LOGGER.error("LocalTime GameTest probe task failed", e);
-                if (error == null) {
-                    error = e;
-                }
+                ERROR.record(e);
                 done = true;
             }
             if (done) {

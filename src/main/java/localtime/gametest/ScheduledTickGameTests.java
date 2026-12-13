@@ -9,6 +9,7 @@ import localtime.config.ServerConfig;
 import localtime.field.ActivationResult;
 import localtime.field.Field;
 import localtime.field.FieldIndex;
+import localtime.gametest.support.Reflect;
 import localtime.step.BlockEntityStepper;
 import localtime.step.LevelStepper;
 import localtime.step.RandomTickStepper;
@@ -254,7 +255,7 @@ public final class ScheduledTickGameTests {
                     });
                 }))
                 .thenWaitUntil(() -> {
-                    s.assertProbe();
+                    TickProbe.assertNoError();
                     helper.assertTrue(phaseDone[0], "phase 1 running");
                 })
                 .thenExecute(s.fx.step(() -> {
@@ -290,7 +291,7 @@ public final class ScheduledTickGameTests {
                     });
                 }))
                 .thenWaitUntil(() -> {
-                    s.assertProbe();
+                    TickProbe.assertNoError();
                     helper.assertTrue(phaseDone[1], "phase 2 running");
                 })
                 .thenExecute(s.fx.step(() -> {
@@ -383,7 +384,7 @@ public final class ScheduledTickGameTests {
                     });
                 }))
                 .thenWaitUntil(() -> {
-                    s.assertProbe();
+                    TickProbe.assertNoError();
                     helper.assertTrue(checked[0] && checked[1], "waiting for the event tick and the next");
                 })
                 .thenExecute(s::cleanup)
@@ -464,7 +465,7 @@ public final class ScheduledTickGameTests {
                     return true;
                 })))
                 .thenWaitUntil(() -> {
-                    s.assertProbe();
+                    TickProbe.assertNoError();
                     helper.assertTrue(done[0], "waiting for the shulker box sequence");
                 })
                 .thenExecute(s::cleanup)
@@ -480,13 +481,7 @@ public final class ScheduledTickGameTests {
 
     /** The box's private viewer count (Mojang names at run time in this development environment). */
     private static int openCount(ShulkerBoxBlockEntity box) {
-        try {
-            java.lang.reflect.Field f = ShulkerBoxBlockEntity.class.getDeclaredField("openCount");
-            f.setAccessible(true);
-            return f.getInt(box);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("cannot read openCount", e);
-        }
+        return Reflect.getInt(box, ShulkerBoxBlockEntity.class, "openCount");
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -723,7 +718,7 @@ public final class ScheduledTickGameTests {
         }
 
         void assertDone() {
-            s.assertProbe();
+            TickProbe.assertNoError();
             if (!finished) {
                 throw new GameTestAssertException("recorded " + control.size() + " of " + (length + 1));
             }
@@ -777,7 +772,7 @@ public final class ScheduledTickGameTests {
             // Runs before the fixture's own clean-up: removes the machines on every outcome.
             fx.onCleanup(this::cleanupOwn);
             this.owner = fx.player(true);
-            helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+            fx.activate(owner, rate);
         }
 
         ServerLevel level() {
@@ -786,9 +781,7 @@ public final class ScheduledTickGameTests {
 
         /** The machines' origins: four blocks west of the field centre, and far east of it; force-loads the chunks. */
         void origins() {
-            FieldIndex index = fx.index();
-            helper.assertValueEqual(index.size(), 1, "fields in the index");
-            Field f = index.fields().get(0);
+            Field f = fx.onlyField();
             centre = new Vec3(f.x(), f.y(), f.z());
             inside = BlockPos.containing(centre.x - 4, centre.y + HEIGHT, centre.z);
             control = inside.offset(2 * ServerConfig.radius() + 12, 0, 0);
@@ -796,10 +789,7 @@ public final class ScheduledTickGameTests {
         }
 
         void assertTicking() {
-            for (BlockPos p : new BlockPos[] {inside, control, inside.offset(-4, 0, 0), control.offset(12, 0, 0)}) {
-                helper.assertTrue(level().shouldTickBlocksAt(p) && level().isPositionEntityTicking(p),
-                        "waiting for ticking chunks at " + p);
-            }
+            fx.assertChunksTicking(inside, control, inside.offset(-4, 0, 0), control.offset(12, 0, 0));
         }
 
         /** Field steps this tick ({@code RandomTickStepper.fieldSteps}); -1 without a stepper. */
@@ -850,13 +840,6 @@ public final class ScheduledTickGameTests {
 
         boolean pressed(BlockPos pos) {
             return level().getBlockState(pos).getValue(ButtonBlock.POWERED);
-        }
-
-        void assertProbe() {
-            Throwable e = TickProbe.takeError();
-            if (e != null) {
-                throw new GameTestAssertException("probe failed: " + e);
-            }
         }
 
         void cleanup() {

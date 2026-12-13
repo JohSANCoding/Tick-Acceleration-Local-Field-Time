@@ -68,7 +68,7 @@ public final class MountedPlayerGameTests {
                     for (int i = 0; i < 2; i++) {
                         helper.assertTrue(horses[i].getControllingPassenger() == both[i], "the rider controls horse " + i);
                     }
-                    rig.activate(subject, FAST);
+                    rig.fx.activate(subject, FAST);
                 }))
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
@@ -160,7 +160,7 @@ public final class MountedPlayerGameTests {
                 }))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
-                    rig.activate(subject, QUARTER);
+                    rig.fx.activate(subject, QUARTER);
                     rec[0] = PlayerStepGameTests.PerTick.start(rig, ticks, subject, control);
                     counters[0] = Counters.start(ticks, horses[0], horses[1], subject, control);
                 }))
@@ -225,7 +225,7 @@ public final class MountedPlayerGameTests {
                         carts[i] = rig.fx.add(cart);
                         helper.assertTrue(both[i].startRiding(cart, true), "rider " + i + " should board");
                     }
-                    rig.activate(subject, FAST);
+                    rig.fx.activate(subject, FAST);
                 }))
                 .thenIdle(4)
                 .thenExecute(rig.fx.step(() -> ConnectionDriver.afterEachServerTick(() -> {
@@ -300,7 +300,7 @@ public final class MountedPlayerGameTests {
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject))
                 .thenExecute(rig.fx.step(() -> {
                     horse[0] = horse(rig, rig.subjectFeet().east(2));
-                    rig.activate(subject, FAST);
+                    rig.fx.activate(subject, FAST);
                 }))
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
@@ -363,7 +363,7 @@ public final class MountedPlayerGameTests {
                     boat[0] = rig.fx.add(b);
                     helper.assertTrue(owner.startRiding(b, true), "owner boards");
                     helper.assertTrue(other.startRiding(b, true), "second player boards");
-                    rig.activate(owner, FAST);
+                    rig.fx.activate(owner, FAST);
                 }))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
 import localtime.LocalTime;
+import localtime.gametest.support.FirstError;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.common.ClientboundKeepAlivePacket;
@@ -47,7 +48,7 @@ final class ConnectionDriver {
     private static boolean registered;
     private static final List<Driven> DRIVEN = new ArrayList<>();
     private static final List<BooleanSupplier> AFTER = new ArrayList<>();
-    private static Throwable error;
+    private static final FirstError ERROR = new FirstError();
 
     private ConnectionDriver() {
     }
@@ -89,9 +90,7 @@ final class ConnectionDriver {
 
     /** The first error thrown by a task or a driven tick since the last call, or {@code null}. */
     static Throwable takeError() {
-        Throwable e = error;
-        error = null;
-        return e;
+        return ERROR.take();
     }
 
     private static void register() {
@@ -126,9 +125,7 @@ final class ConnectionDriver {
                 tick(d);
             } catch (RuntimeException | Error e) {
                 LocalTime.LOGGER.error("LocalTime GameTest connection driver failed for {}", p.getName().getString(), e);
-                if (error == null) {
-                    error = e;
-                }
+                ERROR.record(e);
                 DRIVEN.remove(d);
             }
         }
@@ -138,9 +135,7 @@ final class ConnectionDriver {
                 done = t.getAsBoolean();
             } catch (RuntimeException | Error e) {
                 LocalTime.LOGGER.error("LocalTime GameTest after-tick task failed", e);
-                if (error == null) {
-                    error = e;
-                }
+                ERROR.record(e);
                 done = true;
             }
             if (done) {

@@ -1,28 +1,20 @@
 package localtime.gametest;
 
-import com.mojang.authlib.GameProfile;
-import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.UUID;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
-import localtime.field.ActivationResult;
 import localtime.field.FieldManager;
 import localtime.step.LevelStepper;
 import localtime.step.OverloadGuard;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -136,10 +128,10 @@ public final class OverloadGameTests {
                 LevelStepper.setClockForTests(null);
                 FieldManager.setOverloadBudgetForTests(-1);
             });
-            this.owner = fx.adopt(recordingPlayer(), true);
+            this.owner = recordingPlayer();
             Vec3 c = owner.getRootVehicle().position();
             fx.forceChunksAround(c, ServerConfig.radius() + 10);
-            this.pig = pig(c.add(2, 3, 0));
+            this.pig = fx.stillPig(c.add(2, 3, 0));
             this.tripsBefore = fx.manager.overloadTrips(level());
         }
 
@@ -153,7 +145,7 @@ public final class OverloadGameTests {
             // Read once when the rounds start and once when they end: every tick's rounds measure tickNanos.
             LevelStepper.setClockForTests(() -> now[0] += tickNanos);
             FieldManager.setOverloadBudgetForTests(budgetMs);
-            helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+            fx.activate(owner, FAST);
             return level().getGameTime();
         }
 
@@ -166,8 +158,7 @@ public final class OverloadGameTests {
         /** A creative mock player, as {@code GameTestHelper.makeMockServerPlayerInLevel}, that records its messages. */
         private ServerPlayer recordingPlayer() {
             ServerLevel level = level();
-            CommonListenerCookie cookie =
-                    CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), "overload-owner"), false);
+            CommonListenerCookie cookie = TestFixture.cookie("overload-owner");
             ServerPlayer p = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation()) {
                 @Override
                 public boolean isSpectator() {
@@ -192,23 +183,8 @@ public final class OverloadGameTests {
                     super.sendSystemMessage(component, bypassHiddenChat);
                 }
             };
-            Connection connection = new Connection(PacketFlow.SERVERBOUND);
-            new EmbeddedChannel(connection);
-            level.getServer().getPlayerList().placeNewPlayer(connection, p, cookie);
-            return p;
+            return fx.join(p, cookie, true);
         }
 
-        private Pig pig(Vec3 at) {
-            Pig p = EntityType.PIG.create(level());
-            helper.assertTrue(p != null, "pig");
-            p.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
-            p.setNoAi(true);
-            p.setNoGravity(true);
-            p.setInvulnerable(true);
-            p.setPersistenceRequired();
-            p.setSilent(true);
-            p.setDeltaMovement(Vec3.ZERO);
-            return fx.add(p);
-        }
     }
 }
