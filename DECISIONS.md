@@ -181,7 +181,7 @@ W0 and W1a were both reviewed by Gemini and GPT. Units closed while Gemini was a
 | W5 Remaining: profiling, page 6 fixtures, multiplayer latency suite | Not started. See the W5 requirements. |
 | W7a Iron's Spells bridge | **Closed** 2026-12-13 (D45). Commits `a7137a0` (merged as `f2db18e`), `8e6c2a2`, `affd211`. GPT `ALL_GOOD` in round 2; Gemini absent. No real spell cast with it yet. |
 | W6c In-game config screen | **Closed** 2026-12-13 (D44). Commits `78cf543`, `d9290c9`. GPT `ALL_GOOD` in round 2; Gemini absent. Not opened in a client by anyone yet. |
-| W6 Smooth client presentation | Added at the user's request on 2026-12-13; not in the proposal. **W6a closed** 2026-12-13 (D36): commits `91a9436`, `36ec6da`; GPT `ALL_GOOD` in round 2; Gemini absent; compiled and unit-tested only, never run on a client. W6b (edge look-ahead, continuity) not started; waits for the user's impressions of W6a. |
+| W6 Smooth client presentation | Added at the user's request on 2026-12-13; not in the proposal. **W6a closed** 2026-12-13 (D36): commits `91a9436`, `36ec6da`; GPT `ALL_GOOD` in round 2; Gemini absent; compiled and unit-tested only, never run on a client. W6b (edge look-ahead, continuity) not started; waits for the user's impressions of W6a. **W6b dropped** 2026-12-13: the user played in their pack and reported nothing off at the field boundary. Reopen only on a report. |
 
 ## Open points
 
