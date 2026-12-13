@@ -465,8 +465,9 @@ public final class BlockEntityStepGameTests {
      * Three furnaces are removed or replaced in the middle of an outer tick by another block entity's step (at that
      * block entity's round 2, after the victim's round 2): removed by breaking the block, replaced by placing a new
      * furnace block, and replaced in place by a new block entity on the same live wrapper. None of the stale tickers
-     * takes a further step that tick; the new block entities take none that tick (new tickers wait) and four the next;
-     * nothing throws.
+     * takes a further step that tick; the new block entities, created during round 2's block-entity group, take the
+     * steps of rounds 3 and 4 that tick (unit W4c, rule S10, which replaced "new tickers wait" at positions earning two
+     * or more steps) and four the next; nothing throws.
      */
     @GameTest(template = "empty", batch = "localtime_be_stale", timeoutTicks = TIMEOUT)
     public static void removedOrReplacedTickerTakesNoFurtherSteps(GameTestHelper helper) {
@@ -552,10 +553,11 @@ public final class BlockEntityStepGameTests {
                         helper.assertValueEqual(first[i], 4, "trigger " + (i - 3) + " steps");
                         helper.assertValueEqual(second[i], 4, "trigger " + (i - 3) + " steps in the next tick");
                     }
-                    helper.assertValueEqual(first[6], 0, "new furnace block's steps in the tick it was placed");
-                    helper.assertValueEqual(first[7], 0, "new in-place block entity's steps in that tick");
-                    helper.assertValueEqual(second[6], 4, "new furnace block's steps (cumulative) after the next tick");
-                    helper.assertValueEqual(second[7], 4, "new in-place block entity's steps after the next tick");
+                    // W4c, S10: created in round 2's block-entity group, so rounds 3 and 4.
+                    helper.assertValueEqual(first[6], 2, "new furnace block's steps in the tick it was placed");
+                    helper.assertValueEqual(first[7], 2, "new in-place block entity's steps in that tick");
+                    helper.assertValueEqual(second[6], 6, "new furnace block's steps (cumulative) after the next tick");
+                    helper.assertValueEqual(second[7], 6, "new in-place block entity's steps after the next tick");
                     helper.assertValueEqual(second[0], 0, "removed furnace in the next tick");
                     helper.assertValueEqual(second[1], 0, "replaced furnace in the next tick");
                     helper.assertValueEqual(second[2], 0, "replaced-in-place block entity in the next tick");
@@ -644,10 +646,11 @@ public final class BlockEntityStepGameTests {
 
     /**
      * A furnace placed inside a 4x field at the start of a tick (after the snapshot, before the block entities tick)
-     * takes one step in that tick and four in the next.
+     * takes four steps in that tick (vanilla's call in round one, then rounds 2 to 4: unit W4c, rule S10, which
+     * replaced "new tickers wait" at positions earning two or more steps) and four in the next.
      */
     @GameTest(template = "empty", batch = "localtime_be_newcomer", timeoutTicks = TIMEOUT)
-    public static void newTickerWaitsUntilTheNextTick(GameTestHelper helper) {
+    public static void newTickerInAFastFieldStepsFromItsFirstTick(GameTestHelper helper) {
         Setup s = new Setup(helper, FAST);
         BlockPos[] p = new BlockPos[1];
         BlockEntity[] be = new BlockEntity[1];
@@ -671,7 +674,7 @@ public final class BlockEntityStepGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(seen[1] >= 0, "waiting for two ticks"))
                 .thenExecute(s.fx.step(() -> {
                     helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
-                    helper.assertValueEqual(seen[0], 1, "new furnace's steps in the tick it was placed");
+                    helper.assertValueEqual(seen[0], 4, "new furnace's steps in the tick it was placed");
                     helper.assertValueEqual(seen[1] - seen[0], 4, "its steps in the next tick");
                 }))
                 .thenExecute(s::cleanup)

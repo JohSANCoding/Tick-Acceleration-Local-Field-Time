@@ -32,6 +32,23 @@ class FieldClocksTest {
         assertArrayEquals(new int[] {1, 2, 3, 0, 1, 2, 3, 0}, after);
     }
 
+    /** W4c, S11: the field's cumulative local steps before each tick, frozen ticks adding none, reset with the clock. */
+    @Test
+    void elapsedStepsCountTheFieldsLocalTime() {
+        FieldClocks clocks = new FieldClocks();
+        long[] before = new long[6];
+        for (int t = 0; t < 6; t++) {
+            clocks.tick(List.of(field(A, 6)), t != 3); // tick 3 frozen
+            before[t] = clocks.elapsedBefore(A);
+        }
+        // 6 quarters: steps 1, 2, 1, (frozen: 0), 2, 1 -> before each tick 0, 1, 3, 4, 4, 6
+        assertArrayEquals(new long[] {0, 1, 3, 4, 4, 6}, before);
+        clocks.tick(List.of(field(B, 16)), true); // A leaves the index: its clock and local time are dropped
+        clocks.tick(List.of(field(A, 16), field(B, 16)), true);
+        assertEquals(0, clocks.elapsedBefore(A), "a new clock starts its local time at 0");
+        assertEquals(4, clocks.elapsedBefore(B));
+    }
+
     @Test
     void stepsAreWhatTheFieldEarnsThisTick() {
         FieldClocks clocks = new FieldClocks();

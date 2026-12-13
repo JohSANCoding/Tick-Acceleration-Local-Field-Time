@@ -31,6 +31,9 @@ public final class FieldClocks {
         int before;
         /** The tick generation in which the owner was last in the index. */
         long seen;
+        /** Unit W4c, S11: steps the field has taken since its clock was created, before and after this tick. */
+        long elapsedBefore;
+        long elapsed;
     }
 
     private final HashMap<UUID, Entry> byOwner = new HashMap<>();
@@ -54,7 +57,9 @@ public final class FieldClocks {
             }
             e.seen = g;
             e.before = e.phase;
+            e.elapsedBefore = e.elapsed;
             if (running) {
+                e.elapsed += StepClock.steps(e.phase, f.rateQuarters());
                 e.phase = StepClock.nextPhase(e.phase, f.rateQuarters());
             }
         }
@@ -81,6 +86,15 @@ public final class FieldClocks {
     public int phase(UUID owner) {
         Entry e = byOwner.get(owner);
         return e == null ? 0 : e.phase;
+    }
+
+    /**
+     * Unit W4c, S11: steps {@code owner}'s field had taken before this tick, counted since its clock was created (a
+     * monotonic local time that restarts at 0 when the owner's clock is dropped); 0 if the owner has no field clock.
+     */
+    public long elapsedBefore(UUID owner) {
+        Entry e = byOwner.get(owner);
+        return e == null ? 0 : e.elapsedBefore;
     }
 
     /** Whether {@code owner} has a field clock. */

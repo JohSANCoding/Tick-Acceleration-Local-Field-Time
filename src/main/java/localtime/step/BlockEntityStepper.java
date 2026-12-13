@@ -4,6 +4,7 @@ import it.unimi.dsi.fastutil.objects.ObjectIterator;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet;
+import java.util.ArrayList;
 import java.util.function.Consumer;
 import localtime.field.Field;
 import localtime.field.FieldIndex;
@@ -62,9 +63,13 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * entity's type (vanilla logs it and skips the ticker), is not checked: such a ticker's clock still advances and its
  * extra steps are empty calls.
  *
- * <p><b>New tickers wait.</b> A wrapper added to the level ({@code Level.addBlockEntityTicker}) or rebound to a
- * different block entity during this tick takes one ordinary vanilla call this tick (if vanilla visits it) and no
- * extra steps; it is planned from the next tick on.
+ * <p><b>New tickers.</b> A wrapper added to the level ({@code Level.addBlockEntityTicker}) or rebound to a
+ * different block entity during this tick takes one ordinary vanilla call this tick (if vanilla visits it); it is
+ * planned from the next tick on. Unit W4c, rule S10: if its position's governing field earns two or more steps this
+ * tick, it also takes a step in the {@code "lateBlockEntities"} group (right after this one) of every round from the
+ * round it was created in (or the next, if that round's block-entity group had already started) up to the field's
+ * steps, with a clock started at the field's phase ({@link #lateCandidate}). Without that a piston's moving block
+ * would finish several local ticks after its redstone, and a sticky piston would leave its block behind.
  *
  * <p><b>Local time.</b> While a planned target takes a step, {@link #localGameTime} answers that step's local time
  * ({@link TickerClock}); the absolute-time adapters (beacon, conduit, daylight detector) read it instead
@@ -108,9 +113,27 @@ public final class BlockEntityStepper {
     /** Test and diagnostics hook, called once per block-entity step of a level with a stepper. Normally null. */
     private static Consumer<BlockEntity> observer;
 
+    /** Unit W4c, S10: the late-ticker group's one driver target per tick. */
+    private static final Object LATE_DRIVER = new Object() {
+        @Override
+        public String toString() {
+            return "lateBlockEntitiesDriver";
+        }
+    };
+
     private final ServerLevel level;
     private final RoundScheduler scheduler;
     private final RoundScheduler.Group<Slot> group;
+    /** Unit W4c, S10: the group right after {@link #group} that steps tickers created during the tick. */
+    private final RoundScheduler.Group<Object> lateGroup;
+    /** S10: tickers added or rebound during this tick at a position whose field earns two or more steps. */
+    private final ArrayList<Late> late = new ArrayList<>();
+    /** S10: whether tickers added now can be late tickers (from {@link #begin} to {@link #endTick}, while running). */
+    private boolean lateOpen;
+    /** S10: the highest round whose block-entity group has started this tick (1: vanilla's own phase); 0 if none. */
+    private int groupRoundStarted;
+    /** S10: steps taken by late tickers in extra rounds this tick; for tests and diagnostics. */
+    private int lateSteps;
     /** Clock of each ticker inside a field, by live wrapper. Never saved. */
     private final Reference2ObjectOpenHashMap<TickingBlockEntity, Slot> slots = new Reference2ObjectOpenHashMap<>();
     /** Wrappers added or rebound to another block entity during this tick. Cleared every tick. */
@@ -133,6 +156,17 @@ public final class BlockEntityStepper {
                 BlockEntityStepper.this.extraStep(slot);
             }
         });
+        this.lateGroup = scheduler.addGroup("lateBlockEntities", new RoundScheduler.Stepper<>() {
+            @Override
+            public boolean stillEligible(Object target) {
+                return true;
+            }
+
+            @Override
+            public void step(Object target) {
+                stepLate(scheduler.currentRound());
+            }
+        });
     }
 
     /** The block-entity stepper of {@code level}, or {@code null} if it is not a server level with a stepper. */
@@ -149,13 +183,33 @@ public final class BlockEntityStepper {
         return fieldClocks.steps(field);
     }
 
+    /** Unit W4c, S11: the clocks of this level's fields. */
+    FieldClocks fieldClocks() {
+        return fieldClocks;
+    }
+
     /** Starts this level's tick with its new index. Called from {@link LevelStepper}'s own begin. */
     void begin(FieldIndex index) {
         this.index = index;
         joined.clear();
         clearContext();
         // Field clocks advance once per level tick while the level runs normally (a frozen tick advances nothing).
-        fieldClocks.tick(index.fields(), level.tickRateManager().runsNormally());
+        boolean running = level.tickRateManager().runsNormally();
+        fieldClocks.tick(index.fields(), running);
+        // W4c, S10: a driver for tickers created during this tick, when some field earns two or more steps.
+        late.clear();
+        lateSteps = 0;
+        groupRoundStarted = 0;
+        int maxSteps = 0;
+        if (running) {
+            for (Field f : index.fields()) {
+                maxSteps = Math.max(maxSteps, fieldClocks.steps(f));
+            }
+        }
+        lateOpen = maxSteps >= 2;
+        if (lateOpen) {
+            lateGroup.add(LATE_DRIVER, maxSteps);
+        }
         // Release the clocks of tickers that are gone: removed, replaced, unloaded or rebound to another block entity.
         ObjectIterator<Reference2ObjectMap.Entry<TickingBlockEntity, Slot>> it = slots.reference2ObjectEntrySet()
                 .fastIterator();
@@ -244,6 +298,13 @@ public final class BlockEntityStepper {
         return blockEntity instanceof TrialSpawnerBlockEntity || blockEntity instanceof VaultBlockEntity;
     }
 
+    /** Called at the head of {@code Level.tickBlockEntities}: round one's block-entity group starts (S10). */
+    public void beginRoundOne() {
+        if (!scheduler.isRunning()) {
+            groupRoundStarted = Math.max(groupRoundStarted, 1);
+        }
+    }
+
     /** Called at the end of {@code Level.tickBlockEntities}. */
     public void endRoundOne() {
         clearContext();
@@ -254,6 +315,7 @@ public final class BlockEntityStepper {
         BlockEntityStepper stepper = forLevel(level);
         if (stepper != null) {
             stepper.joined.add(ticker);
+            stepper.lateCandidate(ticker, TickerViews.blockEntityOf(ticker));
         }
     }
 
@@ -266,7 +328,80 @@ public final class BlockEntityStepper {
         BlockEntityStepper stepper = forLevel(nextEntity.getLevel());
         if (stepper != null) {
             stepper.joined.add(wrapper); // a different block entity took over this wrapper: it is new this tick
+            stepper.lateCandidate(wrapper, nextEntity);
         }
+    }
+
+    /** Called by {@link LevelStepper#runExtraRounds()} after the last round: tickers added from now on wait (S10). */
+    void endTick() {
+        lateOpen = false;
+        late.clear();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Unit W4c, S10: tickers created during the tick do not wait
+
+    /**
+     * S10: a ticker added or rebound during round {@code r} of this tick, at a position whose governing field earns
+     * {@code N >= 2} steps, steps in the late group of every round from its first round
+     * ({@link ScheduledTickRule#lateFirstRound}) to {@code N}; in round one its step is vanilla's own call (if vanilla
+     * visits it: a ticker added during vanilla's block-entity phase waits in vanilla's pending list). Its clock starts
+     * now at the field's phase before this tick's advance, so it ends the tick in phase with the field and is planned
+     * as an ordinary ticker from the next tick on. This replaces "new tickers wait" for such positions.
+     */
+    private void lateCandidate(TickingBlockEntity ticker, BlockEntity blockEntity) {
+        if (!lateOpen || blockEntity == null || exemptFromFields(blockEntity) || blockEntity.getLevel() != level) {
+            return;
+        }
+        BlockPos pos = blockEntity.getBlockPos();
+        Field field = index.resolve(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        if (field == null) {
+            return;
+        }
+        int n = fieldClocks.steps(field);
+        if (n < 2) {
+            return;
+        }
+        int round = scheduler.isRunning() ? scheduler.currentRound() : 1;
+        int first = ScheduledTickRule.lateFirstRound(round, groupRoundStarted >= round);
+        if (first > n) {
+            return; // nothing left this tick; planned as usual from the next tick
+        }
+        Slot slot = new Slot(ticker, blockEntity, pos.asLong(), fieldClocks.phaseBefore(field.owner()));
+        slot.clock.advance(field.rateQuarters(), level.getGameTime());
+        slot.earned = n;
+        slot.taken = 1;
+        slots.put(ticker, slot);
+        late.add(new Late(slot, first, n));
+    }
+
+    /** S10: the late group's step in extra round {@code round}. */
+    private void stepLate(int round) {
+        markGroupRound(round);
+        for (int i = 0; i < late.size(); i++) { // tickers added now have a later first round and are skipped
+            Late l = late.get(i);
+            if (!ScheduledTickRule.lateSteps(round, l.first, l.n) || !stillEligible(l.slot)) {
+                continue;
+            }
+            l.slot.taken = round - 1;
+            lateSteps++;
+            extraStep(l.slot);
+        }
+    }
+
+    private void markGroupRound(int round) {
+        if (round > groupRoundStarted) {
+            groupRoundStarted = round;
+        }
+    }
+
+    /** S10: steps late tickers took in extra rounds in {@code level}'s current (or last) tick. For tests. */
+    public static int lateSteps(ServerLevel level) {
+        BlockEntityStepper stepper = forLevel(level);
+        return stepper == null ? 0 : stepper.lateSteps;
+    }
+
+    private record Late(Slot slot, int first, int n) {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -274,6 +409,9 @@ public final class BlockEntityStepper {
 
     /** The recheck before every extra step (unit W4a, requirement 7). Never loads a chunk. */
     private boolean stillEligible(Slot slot) {
+        if (scheduler.isRunning()) {
+            markGroupRound(scheduler.currentRound()); // S10: this round's block-entity group has started
+        }
         TickingBlockEntity ticker = slot.ticker;
         BlockEntity blockEntity = slot.blockEntity;
         if (!level.tickRateManager().runsNormally()

@@ -16,7 +16,10 @@
     "LocalTimeDaylightDetectorMixin",
     "ServerGamePacketListenerImplAccessor",
     "ServerPlayerMixin",
-    "ServerLevelRandomTickMixin"
+    "ServerLevelRandomTickMixin",
+    "LevelTicksMixin",
+    "ServerLevelScheduledTickMixin",
+    "RedstoneTorchBlockMixin"
   ],
   "client": [
     "client.ClientLevelMixin",

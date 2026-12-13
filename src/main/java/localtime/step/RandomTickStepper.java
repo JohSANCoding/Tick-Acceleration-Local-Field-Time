@@ -22,7 +22,8 @@ import net.minecraft.world.level.material.FluidState;
 /**
  * Unit W4b: random ticks inside fields (Local-Time.md, page 4, "Random ticks"). Owned by the level's
  * {@link LevelStepper}, so it exists exactly while the level's field index is non-empty; its phase group
- * ({@code "random"}) is the scheduler's first, before entities and block entities, as in vanilla's tick.
+ * ({@code "random"}) runs after the scheduled-tick groups and before block events, entities and block entities, as in
+ * vanilla's tick (unit W4c, rule S9).
  *
  * <p><b>Steps.</b> A field earns this tick the steps of its field clock ({@link FieldClocks#steps}, the same number its
  * block entities start from), so a field's random ticks and its block entities step on the same outer ticks, except
@@ -242,8 +243,22 @@ public final class RandomTickStepper {
         return t.chunk != null && level.getChunkSource().getChunkNow(t.x, t.z) == t.chunk;
     }
 
-    /** One extra round of one recorded chunk. */
+    /**
+     * One extra round of one recorded chunk, with {@code ServerLevel.handlingTick} true as in vanilla's random-tick
+     * phase (unit W4c, rule S9), restored afterwards.
+     */
     private void extraRound(ChunkTarget t) {
+        ScheduledTickLevel access = (ScheduledTickLevel) level;
+        boolean savedHandling = access.localtime$handlingTick();
+        access.localtime$setHandlingTick(true);
+        try {
+            extraDraws(t);
+        } finally {
+            access.localtime$setHandlingTick(savedHandling);
+        }
+    }
+
+    private void extraDraws(ChunkTarget t) {
         int round = scheduler.currentRound();
         LevelChunk chunk = t.chunk;
         LevelChunkSection[] sections = chunk.getSections();
