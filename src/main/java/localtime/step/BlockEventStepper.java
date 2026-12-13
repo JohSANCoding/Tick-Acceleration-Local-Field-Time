@@ -20,12 +20,16 @@ import net.minecraft.world.level.BlockEventData;
  * and in-field events in a chunk that is not block-ticking (vanilla would requeue them), stay queued for vanilla's
  * next {@code runBlockEvents}. {@code handlingTick} is true for the duration, as in vanilla's phase.
  *
- * <p><b>Round one.</b> Vanilla's own {@code runBlockEvents} is round one. An event whose position is covered by a field
- * earning zero steps this tick ({@link ScheduledTickStepper#zeroStepsAt}) is put back by vanilla's own deferral branch,
- * as for a chunk that is not block-ticking ({@code ServerLevelScheduledTickMixin}): it stays queued in order, keeps
- * vanilla's de-duplication, and runs on the first later tick on which its position earns a step. Events queued by
- * callbacks during the drain pass the same test. Positions outside every field, and positions earning a step, are
- * untouched.
+ * <p><b>Round one.</b> Vanilla's own {@code runBlockEvents} is round one. A <em>piston</em> event (its block is a
+ * {@code PistonBaseBlock}, modded subclasses included) whose position is covered by a field earning zero steps this
+ * tick ({@link ScheduledTickStepper#zeroStepsAt}) is put back by vanilla's own deferral branch, as for a chunk that is
+ * not block-ticking ({@code ServerLevelScheduledTickMixin}): it stays queued in order, keeps vanilla's de-duplication,
+ * and runs on the first later tick on which its position earns a step. Piston events queued by callbacks during the
+ * drain pass the same test. Only pistons are held because a piston re-reads its neighbour signal when its event runs,
+ * so a held event that absorbed a later duplicate still ends in the right state; other blocks' events carry state in
+ * their parameters (chest, ender chest and shulker box lid viewer counts) that de-duplication against a held event
+ * would lose, so they take vanilla's drain on every tick, zero-step or not. Positions outside every field, and
+ * positions earning a step, are untouched.
  *
  * <p>Server thread only.
  */

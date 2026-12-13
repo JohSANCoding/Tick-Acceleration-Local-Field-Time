@@ -35,6 +35,7 @@ import net.minecraft.world.level.block.ObserverBlock;
 import net.minecraft.world.level.block.RedstoneTorchBlock;
 import net.minecraft.world.level.block.RedstoneWallTorchBlock;
 import net.minecraft.world.level.block.RepeaterBlock;
+import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
 import net.minecraft.world.level.block.piston.PistonBaseBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.AttachFace;
@@ -495,6 +496,102 @@ public final class ScheduledTickGameTests {
                 })
                 .thenExecute(s::cleanup)
                 .thenSucceed();
+    }
+
+    /**
+     * A shulker box inside a 1/4x field: on three ticks whose block events drain on zero-step ticks, viewer A opens it,
+     * viewer B opens it and A closes it; after the next tick with a step, B closes it. Its block events carry the viewer
+     * count (1, 2, 1, 0), so they
+     * must not be held: a held {@code (1, 1)} would swallow the later identical one by de-duplication and the box would
+     * end open with no viewer. After enough local steps for the lid, it is closed and its count is 0.
+     */
+    @GameTest(template = "empty", batch = "localtime_sched_shulker_quarter", timeoutTicks = TIMEOUT)
+    public static void shulkerBoxInAQuarterFieldClosesAfterViewersLeaveOnZeroStepTicks(GameTestHelper helper) {
+        Setup s = new Setup(helper, QUARTER);
+        ServerPlayer a = s.fx.player(false);
+        ServerPlayer b = s.fx.player(false);
+        int[] n = {-1};
+        int[] drainSteps = new int[3];
+        int[] closedB = {-1};
+        boolean[] done = {false};
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(s.fx.step(s::origins))
+                .thenWaitUntil(s::assertTicking)
+                .thenExecute(s.fx.step(() -> {
+                    s.box(s.inside.offset(-1, -1, -1), s.inside.offset(1, 2, 1));
+                    s.place(s.inside.below(), STONE);
+                    s.place(s.inside, Blocks.SHULKER_BOX.defaultBlockState());
+                    helper.assertTrue(s.fx.index().resolveBlock(s.inside.getX(), s.inside.getY(), s.inside.getZ())
+                            != null, "shulker box in the field");
+                }))
+                .thenIdle(2)
+                .thenExecute(s.fx.step(() -> TickProbe.everyLevelTick(s.level(), true, () -> {
+                    if (s.done) {
+                        return true;
+                    }
+                    int steps = s.steps();
+                    if (n[0] < 0 && steps == 0) {
+                        return false; // start after a tick with a step, so the next events drain on zero-step ticks
+                    }
+                    n[0]++;
+                    if (n[0] >= 1 && n[0] <= 3) {
+                        drainSteps[n[0] - 1] = steps; // the tick that drained the previous action's event
+                    }
+                    ShulkerBoxBlockEntity box = shulker(s);
+                    switch (n[0]) {
+                        case 0 -> box.startOpen(a);
+                        case 1 -> box.startOpen(b);
+                        case 2 -> box.stopOpen(a);
+                        default -> {
+                        }
+                    }
+                    if (closedB[0] < 0 && n[0] >= 3 && steps >= 1) {
+                        // After a tick with a step has drained the three events: B closes now, as in the review.
+                        box.stopOpen(b);
+                        closedB[0] = n[0];
+                    }
+                    if (closedB[0] < 0 || n[0] < closedB[0] + 80) {
+                        return false;
+                    }
+                    for (int i = 0; i < 3; i++) {
+                        if (drainSteps[i] != 0) {
+                            throw new IllegalStateException("action " + i + "'s event drained on a tick with "
+                                    + drainSteps[i] + " steps; the sequence needs zero-step ticks");
+                        }
+                    }
+                    int count = openCount(box);
+                    if (box.getAnimationStatus() != ShulkerBoxBlockEntity.AnimationStatus.CLOSED || count != 0) {
+                        throw new IllegalStateException("shulker box left " + box.getAnimationStatus()
+                                + " with open count " + count + " after every viewer closed it");
+                    }
+                    done[0] = true;
+                    return true;
+                })))
+                .thenWaitUntil(() -> {
+                    s.assertProbe();
+                    helper.assertTrue(done[0], "waiting for the shulker box sequence");
+                })
+                .thenExecute(s::cleanup)
+                .thenSucceed();
+    }
+
+    private static ShulkerBoxBlockEntity shulker(Setup s) {
+        if (s.level().getBlockEntity(s.inside) instanceof ShulkerBoxBlockEntity box) {
+            return box;
+        }
+        throw new IllegalStateException("no shulker box at " + s.inside);
+    }
+
+    /** The box's private viewer count (Mojang names at run time in this development environment). */
+    private static int openCount(ShulkerBoxBlockEntity box) {
+        try {
+            java.lang.reflect.Field f = ShulkerBoxBlockEntity.class.getDeclaredField("openCount");
+            f.setAccessible(true);
+            return f.getInt(box);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("cannot read openCount", e);
+        }
     }
 
     /** How many queued block events are at {@code pos}. */

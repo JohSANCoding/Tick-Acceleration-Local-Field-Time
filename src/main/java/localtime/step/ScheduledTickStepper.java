@@ -262,9 +262,10 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
 
     /**
      * S6 in vanilla's drain: whether block {@code pos} is covered by a field that earns zero steps this tick, so that
-     * vanilla's {@code runBlockEvents} puts an event there back in the queue instead of running it
-     * ({@code ServerLevelScheduledTickMixin}). False while the level does not run normally this tick (S7), when no field
-     * earns zero steps this tick, and for a position outside every field ({@link #stepsAt} answers
+     * vanilla's {@code runBlockEvents} puts a piston event there back in the queue instead of running it
+     * ({@code ServerLevelScheduledTickMixin}; piston events only, since other blocks' event parameters carry state that
+     * de-duplication against a held event would lose). False while the level does not run normally this tick (S7),
+     * when no field earns zero steps this tick, and for a position outside every field ({@link #stepsAt} answers
      * {@link ScheduledTickRule#NOT_COVERED} there, which is never zero).
      */
     public boolean zeroStepsAt(BlockPos pos) {
@@ -372,6 +373,7 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
             return;
         }
         long k = level.getGameTime();
+        long horizon = k + round - 1; // ScheduledTickRule.pulled: nothing triggering later is pulled this round
         List<ScheduledTick<T>> candidates = (List<ScheduledTick<T>>) (List<?>) hits;
         candidates.clear();
         ObjectIterator<Long2IntMap.Entry> it = fastChunks.long2IntEntrySet().fastIterator();
@@ -382,7 +384,13 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
             }
             long key = e.getLongKey();
             LevelChunkTicks<T> container = queue.localtime$containers().get(key);
-            if (container == null || container.peek() == null || !queue.localtime$tickCheck().test(key)) {
+            if (container == null) {
+                continue;
+            }
+            // The head has the earliest trigger (vanilla's DRAIN_ORDER): if it is past the horizon, nothing here is
+            // pulled. Only for the pull; S1 and S5 adjust future entries and scan every entry.
+            ScheduledTick<T> head = container.peek();
+            if (head == null || head.triggerTick() > horizon || !queue.localtime$tickCheck().test(key)) {
                 continue;
             }
             int before = candidates.size();
