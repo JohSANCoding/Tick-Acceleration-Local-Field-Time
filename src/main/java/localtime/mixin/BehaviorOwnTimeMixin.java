@@ -2,50 +2,53 @@ package localtime.mixin;
 
 import com.llamalad7.mixinextras.sugar.Local;
 import localtime.step.OwnTime;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.behavior.Behavior;
-import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 /**
- * Unit W4d, rule E4 (revised): a behaviour's duration is counted on its owner's own time ({@link OwnTime}), and only its
- * duration: {@code start}, {@code checkExtraStartConditions}, {@code canStillUse}, {@code tick} and {@code stop} still
- * receive the world game time, so no own-time value reaches a behaviour's code or anything it writes.
+ * Unit W4d, rule E4 (third form): a stateful {@code Behavior} lives entirely on its owner's own time
+ * ({@link OwnTime}): the {@code gameTime} it is given is converted once, at its three final entry points, so its
+ * duration ({@code endTimestamp}, {@code timedOut}) and every private wait it keeps with that parameter run on the same
+ * clock. Offset 0 (never in a field) leaves everything exactly as vanilla.
  *
  * <ul>
- * <li>{@code tryStart}: right after {@code endTimestamp = gameTime + duration} is stored (the only {@code PUTFIELD} of
- * it in the method, javap of NeoForge 21.1.250, offset 57) the owner's offset is added, so the end is own time plus the
- * duration. {@code start} is called after that with the unchanged {@code gameTime}.</li>
- * <li>{@code tickOrStop}: the argument of its only {@code timedOut(J)Z} call (offset 2) becomes own time.</li>
+ * <li>{@code tryStart}: the {@code gameTime} argument is own time from the head on, so {@code endTimestamp} and
+ * {@code start} get own time ({@code checkExtraStartConditions} takes no time).</li>
+ * <li>{@code doStop}: the argument is own time from the head on, so {@code stop} gets own time, whoever calls
+ * {@code doStop} (its own {@code tickOrStop}, {@code Brain.stopAll}, a {@code GateBehavior}, an activity change).</li>
+ * <li>{@code tickOrStop}: the arguments of its {@code timedOut}, {@code canStillUse} and {@code tick} calls become own
+ * time; its {@code doStop} call keeps the raw world value, which {@code doStop} converts itself, so nothing is
+ * converted twice.</li>
  * </ul>
- * {@code endTimestamp} is private and read only by {@code timedOut}; {@code timedOut} is called only from
- * {@code tickOrStop}. The vanilla overrides of {@code timedOut} (CountDownCooldownTicks, FollowTemptation, JumpOnBed,
- * LookAndFollowTradingPlayerSink, SleepInBed) all return false without reading the time. Offset 0 (never in a field)
- * leaves everything exactly as vanilla.
+ * javap of NeoForge 21.1.250: each method has exactly one {@code long} argument and each of the three calls occurs once
+ * in {@code tickOrStop} (offsets 2, 12, 22; the {@code doStop} call at 32 is left alone). All three methods are final.
+ * Callers pass the world time ({@code Brain} and {@code GateBehavior} are not touched), so every value is converted
+ * exactly once.
  */
 @Mixin(Behavior.class)
 public abstract class BehaviorOwnTimeMixin {
-    @Shadow
-    private long endTimestamp;
-
-    @Inject(
+    @ModifyVariable(
             method = "tryStart(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;J)Z",
-            at = @At(
-                    value = "FIELD",
-                    target = "Lnet/minecraft/world/entity/ai/behavior/Behavior;endTimestamp:J",
-                    opcode = Opcodes.PUTFIELD,
-                    shift = At.Shift.AFTER),
+            at = @At("HEAD"),
+            argsOnly = true,
             require = 1,
             allow = 1)
-    private void localtime$endOnOwnTime(ServerLevel level, LivingEntity owner, long gameTime,
-            CallbackInfoReturnable<Boolean> cir) {
-        endTimestamp += OwnTime.offsetOf(owner);
+    private long localtime$startOnOwnTime(long gameTime, @Local(argsOnly = true) LivingEntity owner) {
+        return OwnTime.of(owner, gameTime);
+    }
+
+    @ModifyVariable(
+            method = "doStop(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;J)V",
+            at = @At("HEAD"),
+            argsOnly = true,
+            require = 1,
+            allow = 1)
+    private long localtime$stopOnOwnTime(long gameTime, @Local(argsOnly = true) LivingEntity entity) {
+        return OwnTime.of(entity, gameTime);
     }
 
     @ModifyArg(
@@ -55,6 +58,32 @@ public abstract class BehaviorOwnTimeMixin {
             require = 1,
             allow = 1)
     private long localtime$timedOutOnOwnTime(long gameTime, @Local(argsOnly = true) LivingEntity entity) {
+        return OwnTime.of(entity, gameTime);
+    }
+
+    @ModifyArg(
+            method = "tickOrStop(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;J)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/entity/ai/behavior/Behavior;canStillUse("
+                            + "Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;J)Z"),
+            index = 2,
+            require = 1,
+            allow = 1)
+    private long localtime$canStillUseOnOwnTime(long gameTime, @Local(argsOnly = true) LivingEntity entity) {
+        return OwnTime.of(entity, gameTime);
+    }
+
+    @ModifyArg(
+            method = "tickOrStop(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;J)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/entity/ai/behavior/Behavior;tick("
+                            + "Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;J)V"),
+            index = 2,
+            require = 1,
+            allow = 1)
+    private long localtime$tickOnOwnTime(long gameTime, @Local(argsOnly = true) LivingEntity entity) {
         return OwnTime.of(entity, gameTime);
     }
 }
