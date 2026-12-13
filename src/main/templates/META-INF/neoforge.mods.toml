@@ -24,6 +24,11 @@ description='''${mod_description}'''
 [[mixins]]
 config="${mod_id}.mixins.json"
 
+# Optional compatibility hooks (unit W7a: Iron's Spells bridge). @Pseudo mixins on another mod's classes: they apply
+# only when that mod is loaded, and a missing target is not an error.
+[[mixins]]
+config="${mod_id}.compat.mixins.json"
+
 # LocalTime is installed on both the client and the server (including integrated single-player).
 [[dependencies.${mod_id}]]
     modId="neoforge"

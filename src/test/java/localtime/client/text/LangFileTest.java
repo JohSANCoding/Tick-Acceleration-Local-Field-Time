@@ -11,7 +11,7 @@ class LangFileTest {
     /** Every key of ServerConfig and ClientConfig, as written in the config files. */
     private static final Set<String> CONFIG_KEYS = Set.of(
             "radius", "presets", "maxRate", "experimentalRates", "maxFieldsPerDimension", "requireOperator",
-            "overloadBudgetMs", "showHud", "persistentOutline", "selectedPreset");
+            "overloadBudgetMs", "ironsSpellsFollowField", "showHud", "persistentOutline", "selectedPreset");
 
     @Test
     void theConfigClassesDefineExactlyTheLabelledKeys() throws java.io.IOException {
