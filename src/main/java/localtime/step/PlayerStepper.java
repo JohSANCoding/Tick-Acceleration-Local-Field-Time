@@ -1,18 +1,9 @@
 package localtime.step;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.Set;
-import java.util.WeakHashMap;
-import localtime.field.Field;
 import localtime.field.FieldIndex;
 import localtime.field.FieldManager;
-import localtime.mixin.ServerGamePacketListenerImplAccessor;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.ServerGamePacketListenerImpl;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.Level;
 
 /**
  * Runs a player's server-side simulation on the player's local clock (unit W3a; Local-Time.md, page 5, "Split
@@ -25,7 +16,7 @@ import net.minecraft.world.level.Level;
  * covered, eligible player it records a <em>preview</em> for this server tick: the earned step count (0 or more) and
  * the phase that would follow, from the stored phase and the field's rate ({@link localtime.clock.StepClock}), without
  * changing the stored phase. Every other player gets an ordinary decision (one step, phase dropped). The first
- * consumer of the decision in the tick ({@link #useDecision}: the level path, the head of {@code ServerPlayer.tick},
+ * consumer of the decision in the tick ({@link PlayerDecisions#useDecision}: the level path, the head of {@code ServerPlayer.tick},
  * if it runs, otherwise the connection path; for a riding player its group's plan, see Scope) rechecks that the player
  * is still eligible (in a player group, not a spectator, not removed, alive and not dying, and the game running
  * normally): if so, the preview is
@@ -58,13 +49,13 @@ import net.minecraft.world.level.Level;
  *
  * <p><b>Mounted players (unit W3c).</b> A riding player's decision is the group's (rule R2): {@link EntityStepper} makes
  * a plan led by the player at its snapshot and commits the player's decision at the group's first visit in round one
- * ({@link #useGroupDecision}); the root and every other member take that many steps. On a 0-step tick nothing in the
+ * ({@link PlayerDecisions#useGroupDecision}); the root and every other member take that many steps. On a 0-step tick nothing in the
  * group ticks (rule R3). Round one is vanilla's {@code tickNonPassenger(root)}, the player's {@code rideTick} included
  * ({@code L_1}, rule R4). In round r (2 to N) the group is stepped again from the root's slot; where vanilla's
  * {@code tickPassenger(vehicle, player)} would run, the player's {@code L_r} and {@code vehicle.positionRider(player)}
  * run instead (rule R5); its living steps run as for an unmounted player (rule R6). A decision that reaches its first
  * use on the player's own paths while it rides (no plan for its group) is ordinary. If the player's riding state
- * changes after the commit ({@link #ridingUnchanged}: dismounted, thrown off, boarded something, boarded by something,
+ * changes after the commit ({@link PlayerDecisions#ridingUnchanged}: dismounted, thrown off, boarded something, boarded by something,
  * joined by another player), its remaining items of the tick stop (rule R7; the connection path still runs vanilla's
  * own call if no living step has run yet), and the former group takes no further extra step.
  * While the tick-rate manager does not run normally
@@ -176,9 +167,6 @@ import net.minecraft.world.level.Level;
  * <p>Server thread only.
  */
 public final class PlayerStepper {
-    /** Levels whose last snapshot had a field; used only to drop phases once when a level's last field goes. */
-    private static final Set<ServerLevel> ACTIVE = Collections.newSetFromMap(new WeakHashMap<>());
-
     /** Test hook: told of every level-path item {@code L_k} (k >= 2) run outside vanilla's level path. */
     @FunctionalInterface
     public interface LevelItemObserver {
@@ -186,15 +174,12 @@ public final class PlayerStepper {
         void levelItem(ServerPlayer player, int k);
     }
 
-    /** Normally null; set only by tests. */
-    private static LevelItemObserver levelItemObserver;
-
     private PlayerStepper() {
     }
 
     /** Sets (or, with {@code null}, removes) the test observer of level-path items. Server thread only. */
     public static void setLevelItemObserver(LevelItemObserver observer) {
-        levelItemObserver = observer;
+        PlayerItems.setLevelItemObserver(observer);
     }
 
     /**
@@ -203,99 +188,7 @@ public final class PlayerStepper {
      * callback, after the snapshot (D19).
      */
     public static void beginTick(ServerLevel level, FieldIndex index) {
-        if (index.isEmpty()) {
-            if (!ACTIVE.isEmpty() && ACTIVE.remove(level)) {
-                List<ServerPlayer> players = level.players();
-                for (int i = 0, n = players.size(); i < n; i++) {
-                    PlayerStepState s = ((StepPlayer) players.get(i)).localtime$stepState();
-                    if (s != null) {
-                        s.clearPhase();
-                    }
-                }
-            }
-            return;
-        }
-        ACTIVE.add(level);
-        int tick = level.getServer().getTickCount();
-        boolean running = level.tickRateManager().runsNormally();
-        List<ServerPlayer> players = level.players();
-        for (int i = 0, n = players.size(); i < n; i++) {
-            ServerPlayer player = players.get(i);
-            StepPlayer stepPlayer = (StepPlayer) player;
-            PlayerStepState s = stepPlayer.localtime$stepState();
-            int rate = rateAt(player, index);
-            if (s == null) {
-                if (rate == 0 || !running) {
-                    continue; // no state and ordinary now: nothing to record, stepsThisTick is 1
-                }
-                s = stepPlayer.localtime$stepStateOrCreate();
-            } else if (rate == 0 && !s.decidedAt(tick)) {
-                // Not covered, and no decision of this tick (made in another level before a same-tick transfer) to
-                // keep: the previous tick's paths are done, so drop the state; ordinary, phase dropped, as decide(0).
-                stepPlayer.localtime$clearStepState();
-                continue;
-            }
-            if (running) {
-                s.decide(tick, level, rate, player.tickCount);
-            } else {
-                s.hold(tick, level, rate > 0, player.tickCount);
-            }
-        }
-    }
-
-    /**
-     * The rate in quarters of the field covering {@code player}'s group at the feet of its root vehicle (the player's
-     * own feet when unmounted; Local-Time.md, page 2: "Use the root vehicle's position and rate for a mounted group"),
-     * or 0 if the player is ordinary.
-     */
-    private static int rateAt(ServerPlayer player, FieldIndex index) {
-        if (!eligibleGroup(player)) {
-            return 0;
-        }
-        Entity root = player.getRootVehicle();
-        Field field = index.resolve(root.getX(), root.getY(), root.getZ());
-        return field == null ? 0 : field.rateQuarters();
-    }
-
-    /**
-     * Alive (not removed, not dead or dying), not a spectator, and in a player group (unit W3c, rule R1: carrying
-     * nothing and the only player of its group, mounted or not): the players that are stepped.
-     */
-    private static boolean eligibleGroup(ServerPlayer player) {
-        return isLiving(player) && !player.isSpectator() && EntityRideGroups.soloPlayer(player);
-    }
-
-    /**
-     * Unit W3c: the player of the group whose root vehicle is {@code root} if that group is a player group whose
-     * player is eligible ({@link #eligibleGroup}) and rides (is not the root itself); otherwise {@code null}. The
-     * snapshot of {@link EntityStepper} makes a plan led by that player.
-     */
-    static ServerPlayer soloRiderOf(Entity root) {
-        return EntityRideGroups.soloPlayerOf(root) instanceof ServerPlayer p && p != root && eligibleGroup(p) ? p : null;
-    }
-
-    /**
-     * Unit W3c, rule R7: whether {@code player}'s riding state is still the one its decision was committed with: the
-     * same vehicle (none when unmounted), the same root vehicle, still a player group. A player who dismounted, was
-     * thrown off, boarded something, was boarded or was joined by another player in its group has changed.
-     */
-    private static boolean ridingUnchanged(ServerPlayer player, PlayerStepState s) {
-        Entity vehicle = player.getVehicle();
-        if (vehicle != s.seat()) {
-            return false;
-        }
-        if (vehicle == null) {
-            return !player.isVehicle();
-        }
-        return player.getRootVehicle() == s.seatRoot() && EntityRideGroups.soloPlayer(player);
-    }
-
-    /**
-     * Not removed and not dead or dying ({@code isAlive()} and not {@code isDeadOrDying()}). A step loop stops after a
-     * step that left the player otherwise: no further step of that tick runs.
-     */
-    private static boolean isLiving(ServerPlayer player) {
-        return player.isAlive() && !player.isDeadOrDying();
+        PlayerDecisions.beginTick(level, index);
     }
 
     /**
@@ -323,80 +216,6 @@ public final class PlayerStepper {
         return s == null ? 1 : s.stepsAt(player.server.getTickCount());
     }
 
-    /**
-     * Records {@code steps}, the final allowance of the current server tick, in {@code player}'s allowance window
-     * (unit W3b, rule V1). Called from the connection path once the decision is final.
-     */
-    public static void recordAllowance(ServerPlayer player, int steps) {
-        ((StepPlayer) player).localtime$allowancesOrCreate().record(player.server.getTickCount(), steps);
-    }
-
-    /**
-     * The largest step allowance {@code player} had in the current server tick and the two before it, at least 1
-     * (unit W3b, rule V1): {@link #stepsThisTick} now, and what {@link #recordAllowance} kept for the two ticks before.
-     */
-    public static int recentAllowance(ServerPlayer player) {
-        int now = stepsThisTick(player);
-        AllowanceWindow window = ((StepPlayer) player).localtime$allowances();
-        int recent = window == null ? 1 : window.max(player.server.getTickCount());
-        return Math.max(now, recent);
-    }
-
-    /**
-     * The first consumer's view of this tick's decision (the level path if it runs, otherwise the connection path):
-     * resolves a pending preview (commits it if the player is still eligible, otherwise makes the tick ordinary and
-     * leaves the stored phase) and returns the final number of steps.
-     */
-    public static int useDecision(ServerPlayer player, PlayerStepState s) {
-        int tick = player.server.getTickCount();
-        if (s.isPending(tick)) {
-            // A riding player's decision is committed only by its group's plan (useGroupDecision), at the group's first
-            // visit in round one; reached here first (no plan for its group: it boarded after the snapshot, or the
-            // root was not ticked) it is ordinary.
-            s.resolve(tick, eligibleGroup(player) && !player.isPassenger()
-                    && player.serverLevel().tickRateManager().runsNormally(), null, player);
-        }
-        return s.stepsAt(tick);
-    }
-
-    /**
-     * Unit W3c, rule R2: the first use of a riding {@code player}'s decision by its group's plan, at the group's first
-     * visit in round one's entity loop (before the root's vanilla tick). Commits the preview if the player is still
-     * eligible and rides (recording its seat, rule R7), otherwise makes the tick ordinary; returns the final steps.
-     */
-    static int useGroupDecision(ServerPlayer player) {
-        PlayerStepState s = ((StepPlayer) player).localtime$stepState();
-        if (s == null) {
-            return 1;
-        }
-        int tick = player.server.getTickCount();
-        if (s.isPending(tick)) {
-            s.resolve(tick, eligibleGroup(player) && player.isPassenger()
-                    && player.serverLevel().tickRateManager().runsNormally(), player.getVehicle(),
-                    player.getRootVehicle());
-        }
-        return s.stepsAt(tick);
-    }
-
-    /**
-     * Unit W3c, rule R7: whether {@code player}, whose group's plan has {@code root} as its root, still rides that
-     * group as committed: it has a state, is alive and not dying, is in {@code level}, its riding state is unchanged
-     * ({@link #ridingUnchanged}) and its root vehicle is {@code root}.
-     */
-    static boolean ridesAsCommitted(ServerPlayer player, Entity root, ServerLevel level) {
-        PlayerStepState s = ((StepPlayer) player).localtime$stepState();
-        return s != null && isLiving(player) && player.level() == level && player.getRootVehicle() == root
-                && ridingUnchanged(player, s);
-    }
-
-    /** Unit W3c, rule R7: stops {@code player}'s remaining items of the current tick (rounds and connection path). */
-    static void stopItems(ServerPlayer player) {
-        PlayerStepState s = ((StepPlayer) player).localtime$stepState();
-        if (s != null) {
-            s.stop(player.server.getTickCount());
-        }
-    }
-
     /** The player's current quarter-step phase (0 to 3); 0 when no field covers it. For later units and tests. */
     public static int phaseOf(ServerPlayer player) {
         PlayerStepState s = ((StepPlayer) player).localtime$stepState();
@@ -405,9 +224,9 @@ public final class PlayerStepper {
 
     /**
      * Head of {@code ServerPlayer.tick} (the level path), for a player with a state: makes this tick's decision final
-     * ({@link #useDecision}), records that the level path ran, on a 0-step tick undoes the {@code tickCount++} that
-     * {@code ServerLevel.tickNonPassenger} (or {@code tickPassenger}) has just done, and on an N-step tick (N >= 2)
-     * gives the player its slot in the level's extra rounds (rule P7).
+     * ({@link PlayerDecisions#useDecision}), records that the level path ran, on a 0-step tick undoes the
+     * {@code tickCount++} that {@code ServerLevel.tickNonPassenger} (or {@code tickPassenger}) has just done, and on an
+     * N-step tick (N >= 2) gives the player its slot in the level's extra rounds (rule P7).
      *
      * <p>Returns false if {@code ServerPlayer.tick} must not run: a second level path in the same server tick after a
      * living step already ran in a round (the player changed level during that step, into a level that ticks later).
@@ -420,7 +239,7 @@ public final class PlayerStepper {
             player.tickCount--;
             return false;
         }
-        int steps = useDecision(player, s);
+        int steps = PlayerDecisions.useDecision(player, s);
         s.markLevelPath(tick);
         if (steps == 0) {
             player.tickCount--;
@@ -440,252 +259,12 @@ public final class PlayerStepper {
     }
 
     /**
-     * The recheck before {@code player}'s item of round {@code round} in {@code level} (rule P6): {@code P_(round-1)}
-     * in the players' group ({@code living}), {@code L_round} in the entities' group, is due and the player is alive,
-     * not dying, not removed and still in {@code level}. A player that is due but fails the second part is stopped for
-     * the rest of the tick.
-     */
-    static boolean itemDue(ServerPlayer player, ServerLevel level, int round, boolean living) {
-        PlayerStepState s = ((StepPlayer) player).localtime$stepState();
-        int tick = player.server.getTickCount();
-        if (s == null || !(living ? s.livingDue(tick, round) : s.levelDue(tick, round))) {
-            return false;
-        }
-        if (!isLiving(player) || player.level() != level || !ridingUnchanged(player, s)) {
-            s.stop(tick);
-            return false;
-        }
-        return true;
-    }
-
-    /**
-     * Unit W3c, rule R5: a riding {@code player}'s turn at its place among the passengers of {@code vehicle} in round
-     * {@code round} of {@code level}, in place of vanilla's {@code tickPassenger}: its {@code L_round}, then vanilla's
-     * seating of it on its vehicle.
-     */
-    static void stepRidingPlayer(ServerPlayer player, Entity vehicle, ServerLevel level, int round) {
-        if (itemDue(player, level, round, false)) {
-            runItem(player, level, round, false);
-        }
-        // As ServerPlayer.rideTick does around its own seating: the distance the seat moved in this step
-        // counts for the riding statistics (a cart or other vehicle the server moves). A mount the client
-        // moves does not move here, and its distance is credited in handleMoveVehicle.
-        double x = player.getX();
-        double y = player.getY();
-        double z = player.getZ();
-        vehicle.positionRider(player);
-        player.checkRidingStatistics(player.getX() - x, player.getY() - y, player.getZ() - z);
-    }
-
-    /** The items of a round's slots; reused (server thread only, rounds are not re-entrant). */
-    private static final RoundItems ROUND_ITEMS = new RoundItems();
-
-    /**
-     * {@code player}'s item of round {@code round} in {@code level} (rule P1): {@code P_(round-1)} from the players'
-     * group ({@code living}), or {@code L_round} from its slot in the entities' group.
-     */
-    static void runItem(ServerPlayer player, ServerLevel level, int round, boolean living) {
-        PlayerStepState s = ((StepPlayer) player).localtime$stepState();
-        if (s == null) {
-            return;
-        }
-        RoundItems items = ROUND_ITEMS;
-        if (items.player != null) {
-            return; // never expected: an item of a round inside another one
-        }
-        items.player = player;
-        items.level = level;
-        items.state = s;
-        items.base = s.snapshotTickCount();
-        try {
-            int tick = player.server.getTickCount();
-            if (living) {
-                s.runLiving(tick, round, items);
-            } else {
-                s.runLevel(tick, round, items);
-            }
-        } finally {
-            items.player = null;
-            items.level = null;
-            items.state = null;
-        }
-    }
-
-    /**
      * The connection path's {@code Player.tick()} call in {@code doTick} for {@code self} with state {@code s}:
      * {@code vanilla} runs that call. Makes the decision final, records the allowance, and runs this tick's remaining
-     * living steps (or none on a 0-step tick), leaving the tick counter at its snapshot value plus the steps taken.
+     * living steps (or none on a 0-step tick), leaving the tick counter at its snapshot value plus the steps taken
+     * ({@link PlayerItems#onLivingCall}).
      */
     public static void onLivingCall(ServerPlayer self, PlayerStepState s, Runnable vanilla) {
-        if (droppable(self, s)) {
-            // No covered decision this tick: ordinary (one step), and both paths of this tick are done with the state.
-            vanilla.run();
-            ((StepPlayer) self).localtime$clearStepState();
-            return;
-        }
-        int steps = useDecision(self, s);
-        recordAllowance(self, steps);
-        if (steps == 1) {
-            vanilla.run();
-            return;
-        }
-        boolean levelPath = levelPathRan(self, s);
-        // The counter is set from its snapshot value only if vanilla's level path advanced it this tick.
-        boolean counter = counterAdvanced(self, s, levelPath);
-        int base = s.snapshotTickCount();
-        if (steps <= 0) {
-            if (counter) {
-                self.tickCount = base;
-            }
-            return; // a 0-step tick: no living simulation; the rest of doTick still runs once
-        }
-        // W3d: what the level's rounds left of this tick's items (normally only P_N, vanilla's own call).
-        int taken = runConnection(self, s, steps, levelPath, counter, vanilla);
-        if (counter) {
-            self.tickCount = base + taken;
-        }
+        PlayerItems.onLivingCall(self, s, vanilla);
     }
-
-    /**
-     * The connection path's living simulation of an N-step tick (N >= 1): runs what the rounds left
-     * ({@link PlayerStepState#runConnection}), with {@code vanilla} (the wrapped {@code Player.tick()} call of
-     * {@code doTick}) as the living step. {@code counter}: whether the tick counter is set from its snapshot value.
-     *
-     * @return the living steps taken in this tick, rounds included
-     */
-    public static int runConnection(ServerPlayer player, PlayerStepState s, int steps, boolean levelPath, boolean counter,
-            Runnable vanilla) {
-        ConnectionItems items = new ConnectionItems(player, s, counter, vanilla);
-        return s.runConnection(player.server.getTickCount(), steps, levelPath, items);
-    }
-
-    /**
-     * {@code L_k} outside vanilla's level path (rule P5), in vanilla's order: the counter (S + k, if it is set at
-     * all), one mining-clock call ({@code ServerPlayerGameMode.tick()}), {@code spawnInvulnerableTime--} and
-     * {@code invulnerableTime--}, as {@code tickNonPassenger} and the head of {@code ServerPlayer.tick} do.
-     */
-    private static void levelItem(ServerPlayer player, int base, int k, boolean counter) {
-        LevelItemObserver o = levelItemObserver;
-        if (o != null) {
-            o.levelItem(player, k);
-        }
-        if (counter) {
-            player.tickCount = base + k;
-        }
-        player.gameMode.tick();
-        ((StepPlayer) player).localtime$advanceSpawnInvulnerability();
-        if (player.invulnerableTime > 0) {
-            player.invulnerableTime--;
-        }
-    }
-
-    /** A round's items: the living step is wrapped the way the connection tick wraps {@code doTick} (rule P4). */
-    private static final class RoundItems implements PlayerStepState.Items {
-        ServerPlayer player;
-        ServerLevel level;
-        PlayerStepState state;
-        int base;
-
-        @Override
-        public boolean canContinue() {
-            return isLiving(player) && player.level() == level && ridingUnchanged(player, state);
-        }
-
-        @Override
-        public void reposition() {
-            // not used in rounds: livingStep puts the player back itself
-        }
-
-        @Override
-        public void levelItem(int k) {
-            PlayerStepper.levelItem(player, base, k, true);
-        }
-
-        @Override
-        public void livingStep(int k, boolean vanillaCall) {
-            ServerPlayer p = player;
-            ServerGamePacketListenerImpl connection = p.connection;
-            // What ServerGamePacketListenerImpl.tick does around doTick: firstGood := the current position (the
-            // connection's firstGood is stale during the level tick: it is from the previous connection tick), old
-            // position := current, the step, then back to firstGood (which a dimension change inside the step resets).
-            if (connection != null) {
-                connection.resetPosition();
-            }
-            p.xo = p.getX();
-            p.yo = p.getY();
-            p.zo = p.getZ();
-            p.tickCount = base + k;
-            ((StepPlayer) p).localtime$livingStep();
-            if (connection != null) {
-                ServerGamePacketListenerImplAccessor good = (ServerGamePacketListenerImplAccessor) connection;
-                p.absMoveTo(good.localtime$firstGoodX(), good.localtime$firstGoodY(), good.localtime$firstGoodZ(),
-                        p.getYRot(), p.getXRot());
-            }
-        }
-    }
-
-    /** The connection path's items: the living step is vanilla's wrapped call. */
-    private static final class ConnectionItems implements PlayerStepState.Items {
-        private final ServerPlayer player;
-        private final PlayerStepState state;
-        private final Level startLevel;
-        private final int base;
-        private final boolean counter;
-        private final Runnable vanilla;
-
-        ConnectionItems(ServerPlayer player, PlayerStepState state, boolean counter, Runnable vanilla) {
-            this.player = player;
-            this.state = state;
-            this.startLevel = player.level();
-            this.base = state.snapshotTickCount();
-            this.counter = counter;
-            this.vanilla = vanilla;
-        }
-
-        @Override
-        public boolean canContinue() {
-            return isLiving(player) && player.level() == startLevel && ridingUnchanged(player, state);
-        }
-
-        @Override
-        public void reposition() {
-            ServerGamePacketListenerImpl connection = player.connection;
-            if (connection != null) {
-                ServerGamePacketListenerImplAccessor good = (ServerGamePacketListenerImplAccessor) connection;
-                // The same call ServerGamePacketListenerImpl.tick makes right after doTick (it also sets xo, yo, zo).
-                player.absMoveTo(good.localtime$firstGoodX(), good.localtime$firstGoodY(), good.localtime$firstGoodZ(),
-                        player.getYRot(), player.getXRot());
-            }
-        }
-
-        @Override
-        public void levelItem(int k) {
-            PlayerStepper.levelItem(player, base, k, counter);
-        }
-
-        @Override
-        public void livingStep(int k, boolean vanillaCall) {
-            if (counter) {
-                player.tickCount = base + k;
-            }
-            vanilla.run();
-        }
-    }
-
-    /** Whether the level path of {@code player} ran in the current server tick. */
-    public static boolean levelPathRan(ServerPlayer player, PlayerStepState s) {
-        return s.levelPathRan(player.server.getTickCount());
-    }
-
-    /**
-     * Whether vanilla's level path advanced {@code player}'s tick counter in the current server tick, which has a
-     * decision: the level path ran ({@code levelPath}), or the counter is one above its snapshot value (the level's
-     * entity loop incremented it but {@code ServerPlayer.tick} did not run, for example because another mod cancelled
-     * {@code EntityTickEvent.Pre}). If neither, the player was not ticked on the level path and the counter is left
-     * alone, as vanilla leaves it.
-     */
-    public static boolean counterAdvanced(ServerPlayer player, PlayerStepState s, boolean levelPath) {
-        return levelPath || player.tickCount == s.snapshotTickCount() + 1;
-    }
-
 }

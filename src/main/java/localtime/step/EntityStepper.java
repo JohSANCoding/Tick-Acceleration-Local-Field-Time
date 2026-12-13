@@ -122,7 +122,7 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
  * Unit W3d: a covered player with N >= 2 steps also gets a slot in the entity group, at its level path during round
  * one ({@link LevelStepper#addPlayer}), so at its place in vanilla's visiting order. In round r that slot runs the
  * player's level-path item {@code L_r} (counter, mining clock, immunity timers) if its decision is due for it
- * ({@code PlayerStepper.itemDue}); it is not a dispatch, records nothing here and has no plan.
+ * ({@code PlayerItems.itemDue}); it is not a dispatch, records nothing here and has no plan.
  *
  * <p><b>G. Player groups (unit W3c).</b> A root whose group contains exactly one player, who carries nothing and is
  * eligible ({@code PlayerStepper}), and that a field covers at the root's feet, gets a plan <em>led by that player</em>
@@ -354,7 +354,7 @@ public final class EntityStepper {
         ServerPlayer leader = null;
         if (entity.isVehicle() && hasPlayerPassenger(entity)) {
             // W3c, rule R1: a player group follows its player's decision; any other group with a player is ordinary.
-            leader = PlayerStepper.soloRiderOf(entity);
+            leader = PlayerDecisions.soloRiderOf(entity);
             if (leader == null) {
                 return;
             }
@@ -540,7 +540,7 @@ public final class EntityStepper {
 
     /**
      * Unit W3c, rule R2: resolves a plan led by a player, once. If the player still rides the plan's root, the player's
-     * decision is committed now ({@link PlayerStepper#useGroupDecision}) and becomes the plan's steps for every
+     * decision is committed now ({@link PlayerDecisions#useGroupDecision}) and becomes the plan's steps for every
      * member; otherwise (it left the group after the snapshot) the group is ordinary this tick (one step) and the
      * player's own decision is left to its own first use. No phase is stored for the root.
      */
@@ -551,7 +551,7 @@ public final class EntityStepper {
         plan.state = COMMITTED;
         ServerPlayer p = plan.player;
         if (!plan.root.isRemoved() && p.level() == level && p.getRootVehicle() == plan.root) {
-            plan.steps = PlayerStepper.useGroupDecision(p);
+            plan.steps = PlayerDecisions.useGroupDecision(p);
         } else {
             plan.steps = 1;
             plan.broken = true;
@@ -561,7 +561,7 @@ public final class EntityStepper {
     /**
      * Unit W3c, rule R7: whether the player group of {@code plan} is still as it was committed, for a step in rounds 2
      * and up: the root is not removed, not dead or dying and in this level, and the player still rides it as committed
-     * ({@link PlayerStepper#ridesAsCommitted}). The first failure is final for the tick and stops the player's
+     * ({@link PlayerDecisions#ridesAsCommitted}). The first failure is final for the tick and stops the player's
      * remaining items.
      */
     private boolean groupIntact(Plan plan) {
@@ -572,10 +572,10 @@ public final class EntityStepper {
         boolean ok = !root.isRemoved()
                 && root.level() == level
                 && !(root instanceof LivingEntity living && living.isDeadOrDying())
-                && PlayerStepper.ridesAsCommitted(plan.player, root, level);
+                && PlayerDecisions.ridesAsCommitted(plan.player, root, level);
         if (!ok) {
             plan.broken = true;
-            PlayerStepper.stopItems(plan.player);
+            PlayerDecisions.stopItems(plan.player);
         }
         return ok;
     }
@@ -706,7 +706,7 @@ public final class EntityStepper {
                 // W3c, rule R5: never the player's rideTick again (ServerPlayer.tick runs once per server tick, as in
                 // vanilla); at its place among the passengers: its L_r, then vanilla's seating of it on its vehicle.
                 if (mayDispatch(player)) {
-                    PlayerStepper.stepRidingPlayer(player, vehicle, level, round);
+                    PlayerItems.stepRidingPlayer(player, vehicle, level, round);
                 }
                 return false;
             }
@@ -802,7 +802,7 @@ public final class EntityStepper {
     private boolean stillEligible(Member m) {
         if (m.player != null) {
             // W3d: a stepped player's level-path item of this round, checked against its committed decision.
-            return PlayerStepper.itemDue(m.player, level, currentRound(), false);
+            return PlayerItems.itemDue(m.player, level, currentRound(), false);
         }
         Entity entity = m.entity;
         return entity != null
@@ -814,7 +814,7 @@ public final class EntityStepper {
     /** One entity's slot in an extra round (rule E). Records nothing; may do nothing; the slot is kept either way. */
     private void extraStep(Member m) {
         if (m.player != null) {
-            PlayerStepper.runItem(m.player, level, currentRound(), false); // W3d: L_r at the player's place
+            PlayerItems.runItem(m.player, level, currentRound(), false); // W3d: L_r at the player's place
             return;
         }
         Entity entity = m.entity;
