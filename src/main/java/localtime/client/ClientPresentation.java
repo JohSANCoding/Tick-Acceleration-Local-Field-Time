@@ -3,6 +3,7 @@ package localtime.client;
 import localtime.client.control.ConfigPresetStore;
 import localtime.client.control.ControlKeys;
 import localtime.client.control.FieldControls;
+import localtime.client.entity.EntityPresentation;
 import localtime.client.hud.FieldHudLayer;
 import localtime.client.ring.FieldRing;
 import net.minecraft.client.Minecraft;
@@ -24,7 +25,9 @@ import net.neoforged.neoforge.common.NeoForge;
  *   <li>Game bus: {@link InputEvent.Key} and {@link InputEvent.MouseButton.Post} (key presses, queued),
  *       {@link ClientTickEvent.Post} (queued presses, reply messages, HUD line, ring timer; once per ordinary client
  *       tick on the client main thread), {@link RenderLevelStageEvent} (the ring), {@link ClientPlayerNetworkEvent}
- *       login/logout (forgets per-session state) and clone (forgets the HUD line and ring).</li>
+ *       login/logout (forgets per-session state) and clone (forgets the HUD line, ring and entity clocks).</li>
+ *   <li>The entity clocks of unit W6a ({@link EntityPresentation}) are driven by the client mixins in
+ *       {@code localtime.mixin.client}; this class only clears them.</li>
  * </ul>
  */
 public final class ClientPresentation {
@@ -64,6 +67,7 @@ public final class ClientPresentation {
         ControlKeys.reset();
         FieldHudLayer.reset();
         FieldRing.reset();
+        EntityPresentation.reset();
     }
 
     /**
@@ -73,5 +77,6 @@ public final class ClientPresentation {
     private static void onClone() {
         FieldHudLayer.reset();
         FieldRing.onClone();
+        EntityPresentation.reset();
     }
 }

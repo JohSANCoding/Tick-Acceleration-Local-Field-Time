@@ -18,6 +18,11 @@
     "ServerPlayerMixin",
     "ServerLevelRandomTickMixin"
   ],
+  "client": [
+    "client.ClientLevelMixin",
+    "client.LevelRendererMixin",
+    "client.AbstractArrowAccessor"
+  ],
   "injectors": {
     "defaultRequire": 1
   },
