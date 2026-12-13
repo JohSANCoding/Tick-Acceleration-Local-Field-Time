@@ -48,6 +48,8 @@ public final class PlayerStepState {
     private int previewPhase;
     /** Whether the decision of {@link #decidedTick} is a preview not yet used. */
     private boolean pending;
+    /** Whether the decision of {@link #decidedTick} was made for a covered player (see {@link #coveredAt}). */
+    private boolean covered;
     private int decidedTick = NEVER;
     private Object decidedIn;
     private int snapshotTickCount;
@@ -78,6 +80,7 @@ public final class PlayerStepState {
             previewPhase = StepClock.nextPhase(phase, rateQuarters);
             pending = true;
         }
+        this.covered = rateQuarters > 0;
         record(tick, level, tickCount);
         return true;
     }
@@ -97,8 +100,18 @@ public final class PlayerStepState {
         }
         steps = 1;
         pending = false;
+        this.covered = covered;
         record(tick, level, tickCount);
         return true;
+    }
+
+    /**
+     * Whether tick {@code tick} has a decision made for a covered player: a {@link #decide} with a positive rate
+     * (whether its preview is later committed or made ordinary at first use) or a {@link #hold} while covered. False
+     * for an ordinary decision and for a tick without a decision.
+     */
+    public boolean coveredAt(int tick) {
+        return decidedTick == tick && covered;
     }
 
     private void record(int tick, Object level, int tickCount) {

@@ -7,11 +7,17 @@ package localtime.step;
  * <p>Method names carry the {@code localtime$} prefix so they cannot collide with vanilla or other mods.
  */
 public interface StepPlayer {
-    /** This player's step state, or {@code null} while no field has ever made a decision for it. */
+    /**
+     * This player's step state, or {@code null} while no field has made a decision for it since its state was last
+     * dropped (see {@code PlayerStepper}, "Leftovers").
+     */
     PlayerStepState localtime$stepState();
 
     /** This player's step state, created on first use. */
     PlayerStepState localtime$stepStateOrCreate();
+
+    /** Drops this player's step state (the player is ordinary and nothing in the current tick still needs it). */
+    void localtime$clearStepState();
 
     /** Vanilla's {@code spawnInvulnerableTime--} from {@code ServerPlayer.tick}, for one extra local step. */
     void localtime$advanceSpawnInvulnerability();

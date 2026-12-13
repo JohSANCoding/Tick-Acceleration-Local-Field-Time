@@ -21,8 +21,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * the {@link PlayerStepState}. Every injector targets a point that occurs exactly once in its method in NeoForge
  * 21.1.250 (confirmed with {@code javap -c} on the merged jar) and is declared with {@code require = 1, allow = 1}, so a
  * missing or duplicated target fails at startup. None targets a synthetic lambda. Each handler starts with a null check
- * of the player's state, which stays null until a field first covers the player: without fields that check is the
- * whole cost.
+ * of the player's state, which is null until a field covers the player and again from the first tick after it is no
+ * longer covered: without fields that check is the whole cost.
  *
  * <ol>
  * <li>{@link #localtime$levelPathHead}: head of {@code tick()} (the level path). Records that the level path ran this
@@ -30,18 +30,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * is no longer eligible) and, on a 0-step tick, undoes the tick counter increment {@code ServerLevel} has just
  * made.</li>
  * <li>{@link #localtime$stepMiningClock}: the {@code ServerPlayerGameMode.tick()} call in {@code tick()} (trace hook
- * S2), run once per earned step.</li>
+ * S2), run once per earned step, stopping after a call that left the player dead, dying or removed.</li>
  * <li>{@link #localtime$spawnInvulnerability} and {@link #localtime$hurtImmunity}: the writes of
  * {@code spawnInvulnerableTime--} and {@code invulnerableTime--} in {@code tick()}, skipped on a 0-step tick.</li>
  * <li>{@link #localtime$stepLivingSimulation}: the {@code super.tick()} call ({@code INVOKESPECIAL Player.tick()V}) in
  * {@code doTick()} (trace hook S1), run once per earned step, with {@link PlayerStepper#beforeExtraStep} before each
- * step after the first. It makes the decision final if the level path did not, and, if vanilla's level path advanced
- * the tick counter this tick, sets the counter to its snapshot value plus k before step k and leaves it at the snapshot
- * value plus the steps taken (plus 0 on a 0-step tick).</li>
+ * step after the first (it refuses the step once the player is dead, dying, removed or in another level). It makes the
+ * decision final if the level path did not, and, if vanilla's level path advanced the tick counter this tick, sets the
+ * counter to its snapshot value plus k before step k and leaves it at the snapshot value plus the steps taken (plus 0
+ * on a 0-step tick). In a tick without a covered decision it runs the one ordinary step and then drops the player's
+ * state (both paths of the tick are done with it).</li>
  * <li>{@link #localtime$locationPollClock}: the only read of {@code tickCount} in {@code doTick()} (the
- * {@code tickCount % 20 == 0} test before {@code CriteriaTriggers.LOCATION.trigger}): for a player with a state it
- * reads the server's tick count instead, so that once-per-server-tick poll fires every 20 server ticks at every
- * rate.</li>
+ * {@code tickCount % 20 == 0} test before {@code CriteriaTriggers.LOCATION.trigger}): in a tick whose decision was made
+ * for a covered player it reads the server's tick count instead, so that once-per-server-tick poll fires every 20
+ * server ticks at every rate; otherwise vanilla's own value.</li>
  * </ol>
  */
 @Mixin(ServerPlayer.class)
@@ -65,6 +67,11 @@ public abstract class ServerPlayerMixin implements StepPlayer {
             this.localtime$state = s;
         }
         return s;
+    }
+
+    @Override
+    public void localtime$clearStepState() {
+        this.localtime$state = null;
     }
 
     @Override
@@ -95,8 +102,12 @@ public abstract class ServerPlayerMixin implements StepPlayer {
             original.call(gameMode);
             return;
         }
-        int steps = PlayerStepper.stepsThisTick(localtime$self());
+        ServerPlayer self = localtime$self();
+        int steps = PlayerStepper.stepsThisTick(self);
         for (int i = 0; i < steps; i++) {
+            if (i > 0 && !PlayerStepper.isLiving(self)) {
+                break; // no further step after one that left the player dead, dying or removed
+            }
             original.call(gameMode);
         }
     }
@@ -134,6 +145,12 @@ public abstract class ServerPlayerMixin implements StepPlayer {
         PlayerStepState s = this.localtime$state;
         if (s == null) {
             original.call(self);
+            return;
+        }
+        if (PlayerStepper.droppable(self, s)) {
+            // No covered decision this tick: ordinary (one step), and both paths of this tick are done with the state.
+            original.call(self);
+            this.localtime$state = null;
             return;
         }
         int steps = PlayerStepper.useDecision(self, s);
@@ -179,6 +196,7 @@ public abstract class ServerPlayerMixin implements StepPlayer {
             require = 1,
             allow = 1)
     private int localtime$locationPollClock(ServerPlayer self, Operation<Integer> original) {
-        return this.localtime$state == null ? original.call(self) : self.server.getTickCount();
+        PlayerStepState s = this.localtime$state;
+        return s != null && PlayerStepper.pollsOnServerClock(self, s) ? self.server.getTickCount() : original.call(self);
     }
 }

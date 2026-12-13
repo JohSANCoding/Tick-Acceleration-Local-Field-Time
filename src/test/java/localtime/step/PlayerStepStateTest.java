@@ -251,6 +251,25 @@ class PlayerStepStateTest {
     }
 
     @Test
+    void coveredOnlyForTheTickOfACoveredDecision() {
+        PlayerStepState s = new PlayerStepState();
+        assertFalse(s.coveredAt(1), "no decision");
+        s.decide(1, LEVEL, 16, 0);
+        assertTrue(s.coveredAt(1), "covered preview");
+        s.resolve(1, false);
+        assertTrue(s.coveredAt(1), "covered at the snapshot, made ordinary at first use");
+        assertFalse(s.coveredAt(2), "another tick");
+        s.decide(2, LEVEL, 0, 0);
+        assertFalse(s.coveredAt(2), "ordinary decision");
+        s.hold(3, LEVEL, true, 0);
+        assertTrue(s.coveredAt(3), "hold while covered");
+        s.hold(4, LEVEL, false, 0);
+        assertFalse(s.coveredAt(4), "hold while uncovered");
+        s.decide(4, LEVEL, 16, 0); // ignored: tick 4 already has a decision
+        assertFalse(s.coveredAt(4), "second decision for a tick is ignored");
+    }
+
+    @Test
     void negativeRateIsRejectedWithoutChange() {
         PlayerStepState s = new PlayerStepState();
         decideAndUse(s, 0, LEVEL, 16);

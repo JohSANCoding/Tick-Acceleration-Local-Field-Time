@@ -18,6 +18,7 @@ import localtime.clock.StepClock;
 import localtime.config.ServerConfig;
 import localtime.field.ActivationResult;
 import localtime.step.PlayerStepper;
+import localtime.step.StepPlayer;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.advancements.CriterionTrigger;
@@ -60,6 +61,7 @@ import net.minecraft.world.level.storage.loot.predicates.LootItemConditionType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -902,7 +904,7 @@ public final class PlayerStepGameTests {
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     CriterionTrigger.Listener<PlayerTrigger.TriggerInstance> listener =
-                            locationProbe(subject, fired, recording);
+                            locationProbe(subject, fired, null, recording);
                     CriteriaTriggers.LOCATION.addPlayerListener(subject.getAdvancements(), listener);
                     rig.fx.onCleanup(() -> CriteriaTriggers.LOCATION.removePlayerListener(subject.getAdvancements(),
                             listener));
@@ -934,9 +936,12 @@ public final class PlayerStepGameTests {
                 .thenSucceed();
     }
 
-    /** A LOCATION listener for {@code subject} that records the server tick of every trigger run while recording. */
+    /**
+     * A LOCATION listener for {@code subject} that records the server tick of every trigger run while recording, and,
+     * if {@code counters} is not null, the subject's own {@code tickCount} at that run.
+     */
     private static CriterionTrigger.Listener<PlayerTrigger.TriggerInstance> locationProbe(ServerPlayer subject,
-            List<Integer> fired, boolean[] recording) {
+            List<Integer> fired, List<Integer> counters, boolean[] recording) {
         LootItemCondition probe = new LootItemCondition() {
             @Override
             public LootItemConditionType getType() {
@@ -947,6 +952,9 @@ public final class PlayerStepGameTests {
             public boolean test(LootContext context) {
                 if (recording[0] && context.getParamOrNull(LootContextParams.THIS_ENTITY) == subject) {
                     fired.add(subject.server.getTickCount());
+                    if (counters != null) {
+                        counters.add(subject.tickCount);
+                    }
                 }
                 return false;
             }
@@ -956,6 +964,209 @@ public final class PlayerStepGameTests {
         AdvancementHolder holder =
                 new AdvancementHolder(ResourceLocation.fromNamespaceAndPath(LocalTime.MODID, "test/location_probe"), null);
         return new CriterionTrigger.Listener<>(instance, holder, "probe");
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // No leftovers once a player is out of every field (W3a review, point 4)
+
+    @GameTest(template = "empty", batch = "localtime_player_location_off", timeoutTicks = 400)
+    public static void locationPollFollowsTheOwnCounterAfterTheFieldIsSwitchedOff(GameTestHelper helper) {
+        locationAfterExit(helper, true);
+    }
+
+    @GameTest(template = "empty", batch = "localtime_player_location_exit", timeoutTicks = 400)
+    public static void locationPollFollowsTheOwnCounterAfterLeavingTheField(GameTestHelper helper) {
+        locationAfterExit(helper, false);
+    }
+
+    /**
+     * A player stepped in a 4x field (the owner, whose field is then switched off, or a non-owner who is then moved out
+     * of every field) gets a counter 7 ahead of the server's tick count at the end of the next server tick. Over the
+     * following 60 server ticks the LOCATION trigger must fire on vanilla's schedule, the player's own
+     * {@code tickCount % 20 == 0}: exactly 3 times, 20 server ticks apart, never on a server tick that is a multiple of
+     * 20 (where the server-clock override would fire). By then the player has no step state left.
+     */
+    private static void locationAfterExit(GameTestHelper helper, boolean switchOff) {
+        Rig rig = new Rig(helper);
+        ServerPlayer owner = rig.player("lt-owner", true, rig.ownerFeet(), Layout.FLOOR);
+        ServerPlayer subject = switchOff ? owner : rig.player("lt-subject", false, rig.subjectFeet(), Layout.FLOOR);
+        BlockPos outside = rig.subjectFeet().west(ServerConfig.radius() + 10);
+        rig.floor(outside);
+        int window = 60;
+        List<Integer> fired = new ArrayList<>();
+        List<Integer> counters = new ArrayList<>();
+        boolean[] recording = {false};
+        int[] ticks = {-1};
+        int[] before = {-1};
+        boolean[] stateLeft = {true};
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    rig.fx.assertEntityTicking(owner, subject);
+                    rig.fx.assertPositionsTicking(Vec3.atBottomCenterOf(outside));
+                })
+                .thenExecute(rig.fx.step(() -> rig.activate(owner, FAST)))
+                .thenIdle(4)
+                .thenExecute(rig.fx.step(() -> {
+                    before[0] = PlayerStepper.stepsThisTick(subject);
+                    CriterionTrigger.Listener<PlayerTrigger.TriggerInstance> listener =
+                            locationProbe(subject, fired, counters, recording);
+                    CriteriaTriggers.LOCATION.addPlayerListener(subject.getAdvancements(), listener);
+                    rig.fx.onCleanup(() -> CriteriaTriggers.LOCATION.removePlayerListener(subject.getAdvancements(),
+                            listener));
+                    if (switchOff) {
+                        rig.fx.manager.deactivate(owner);
+                    } else {
+                        rig.place(subject, outside);
+                    }
+                    ConnectionDriver.afterEachServerTick(() -> {
+                        if (ticks[0] < 0) {
+                            subject.tickCount = subject.server.getTickCount() + 7;
+                            ticks[0] = 0;
+                            recording[0] = true;
+                            return false;
+                        }
+                        if (++ticks[0] < window) {
+                            return false;
+                        }
+                        recording[0] = false;
+                        stateLeft[0] = ((StepPlayer) subject).localtime$stepState() != null;
+                        return true;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(ticks[0] >= window, "waiting for " + window + " server ticks"))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    helper.assertValueEqual(before[0], 4, "steps per tick inside the field before the exit");
+                    String what = " (server ticks " + fired + ", own counters " + counters + ")";
+                    helper.assertValueEqual(fired.size(), 3, "LOCATION trigger runs in " + window + " server ticks"
+                            + what);
+                    for (int i = 0; i < fired.size(); i++) {
+                        helper.assertValueEqual(counters.get(i) % 20, 0, "own counter at a LOCATION run" + what);
+                        helper.assertTrue(fired.get(i) % 20 != 0, "LOCATION ran on the server's cadence" + what);
+                        if (i > 0) {
+                            helper.assertValueEqual(fired.get(i) - fired.get(i - 1), 20,
+                                    "server ticks between LOCATION runs" + what);
+                        }
+                    }
+                    helper.assertFalse(stateLeft[0], "the player still has a step state after leaving every field");
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // A dead or dying player takes no accelerated steps (W3a review, point 2)
+
+    /**
+     * The owner of a 4x field is killed (by {@code kill()}, generic-kill damage) at the start of step one of a 4-step
+     * server tick, from the {@code PlayerTickEvent.Pre} of that step. That tick {@code Player.tick} must run exactly
+     * once and the counter advance by exactly one from the snapshot, with exactly one {@code LivingDeathEvent}.
+     */
+    @GameTest(template = "empty", batch = "localtime_player_death_owner", timeoutTicks = 400)
+    public static void ownerKilledOnStepOneTakesNoFurtherStep(GameTestHelper helper) {
+        Rig rig = new Rig(helper);
+        ServerPlayer owner = rig.player("lt-owner", true, rig.subjectFeet(), Layout.FLOOR);
+        countDeaths(owner);
+        rig.fx.onCleanup(() -> DEATHS.remove(owner));
+        // stepsThisTick at the kill, Player.tick runs of the tick up to the kill, runs that tick, counter change
+        int[] rec = {-1, -1, -1, -1};
+        int[] start = new int[2];
+        boolean[] done = {false};
+        helper.startSequence()
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner))
+                .thenExecute(rig.fx.step(() -> rig.activate(owner, FAST)))
+                .thenIdle(3)
+                .thenExecute(rig.fx.step(() -> {
+                    // Between two server ticks: the next Player.tick is step one of the next tick.
+                    start[0] = PlayerProbe.steps(owner);
+                    start[1] = owner.tickCount; // the next snapshot's value
+                    PlayerProbe.trace(owner, 1, p -> "", (p, step) -> {
+                        rec[0] = PlayerStepper.stepsThisTick(p);
+                        rec[1] = PlayerProbe.steps(p) - start[0];
+                        p.kill();
+                    });
+                    ConnectionDriver.afterEachServerTick(() -> {
+                        rec[2] = PlayerProbe.steps(owner) - start[0];
+                        rec[3] = owner.tickCount - start[1];
+                        done[0] = true;
+                        return true;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(done[0], "waiting for the tick of the kill"))
+                .thenIdle(2)
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    helper.assertValueEqual(rec[0], 4, "steps decided for the tick of the kill");
+                    helper.assertValueEqual(rec[1], 1, "the kill happened in step one");
+                    helper.assertTrue(owner.isDeadOrDying(), "the owner should be dead");
+                    helper.assertValueEqual(rec[2], 1, "Player.tick runs in the tick of the death");
+                    helper.assertValueEqual(rec[3], 1, "tickCount change from the snapshot in the tick of the death");
+                    helper.assertValueEqual(deaths(owner), 1, "LivingDeathEvents of the owner");
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * A non-owner killed between two server ticks while inside another player's 4x field, and left lying there, takes
+     * exactly one {@code Player.tick} per server tick for the next 8 ticks ({@link PlayerStepper#stepsThisTick} 1, phase
+     * 0); a living player beside it takes 4 per tick; one {@code LivingDeathEvent}.
+     */
+    @GameTest(template = "empty", batch = "localtime_player_death_other", timeoutTicks = 400)
+    public static void deadPlayerInAnotherPlayersFieldTakesOneStepPerTick(GameTestHelper helper) {
+        Rig rig = new Rig(helper);
+        ServerPlayer owner = rig.player("lt-owner", true, rig.ownerFeet(), Layout.FLOOR);
+        ServerPlayer victim = rig.player("lt-victim", false, rig.subjectFeet(), Layout.FLOOR);
+        ServerPlayer living = rig.player("lt-living", false, rig.subjectFeet().west(3), Layout.FLOOR);
+        countDeaths(victim);
+        rig.fx.onCleanup(() -> DEATHS.remove(victim));
+        int ticks = 8;
+        PerTick[] rec = new PerTick[1];
+        helper.startSequence()
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, victim, living))
+                .thenExecute(rig.fx.step(() -> rig.activate(owner, FAST)))
+                .thenIdle(3)
+                .thenExecute(rig.fx.step(() -> {
+                    helper.assertValueEqual(PlayerStepper.stepsThisTick(victim), 4, "the victim's steps before death");
+                    victim.kill();
+                    helper.assertTrue(victim.isDeadOrDying(), "the victim should be dead");
+                    rec[0] = PerTick.start(rig, ticks, victim, living);
+                }))
+                .thenWaitUntil(() -> PerTick.assertDone(helper, rec[0]))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    helper.assertTrue(rig.fx.index().resolve(victim.getX(), victim.getY(), victim.getZ()) != null,
+                            "the dead victim must still be inside the field");
+                    helper.assertValueEqual(rec[0].steps(0), repeat(1, ticks), "dead victim's Player.tick runs per tick");
+                    helper.assertValueEqual(rec[0].api(0), repeat(1, ticks), "dead victim's stepsThisTick");
+                    helper.assertValueEqual(rec[0].phase(0), repeat(0, ticks), "dead victim's phase");
+                    helper.assertValueEqual(rec[0].steps(1), repeat(4, ticks), "living player's Player.tick runs per tick");
+                    helper.assertValueEqual(deaths(victim), 1, "LivingDeathEvents of the victim");
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    /** {@code LivingDeathEvent}s per watched player. */
+    private static final Map<Entity, int[]> DEATHS = new IdentityHashMap<>();
+    private static boolean deathListener;
+
+    private static void countDeaths(ServerPlayer player) {
+        if (!deathListener) {
+            deathListener = true;
+            NeoForge.EVENT_BUS.addListener(LivingDeathEvent.class, e -> {
+                int[] c = DEATHS.get(e.getEntity());
+                if (c != null) {
+                    c[0]++;
+                }
+            });
+        }
+        DEATHS.put(player, new int[1]);
+    }
+
+    private static int deaths(ServerPlayer player) {
+        int[] c = DEATHS.get(player);
+        return c == null ? 0 : c[0];
     }
 
     // ------------------------------------------------------------------------------------------------------------

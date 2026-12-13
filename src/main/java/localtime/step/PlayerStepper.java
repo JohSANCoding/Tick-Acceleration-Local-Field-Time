@@ -26,9 +26,10 @@ import net.minecraft.world.level.Level;
  * changing the stored phase. Every other player gets an ordinary decision (one step, phase dropped). The first
  * consumer of the decision in the tick ({@link #useDecision}: the level path, the head of {@code ServerPlayer.tick},
  * if it runs, otherwise the connection path) rechecks that the player is still eligible (not a passenger, carrying no
- * passengers, not a spectator, not removed, and the game running normally): if so, the preview is committed (the
- * stored phase becomes the previewed one) and its steps are used; if not (a {@code /ride}, {@code /gamemode spectator}
- * or {@code /tick freeze} after the snapshot, for example from a command block during block ticks), the player is
+ * passengers, not a spectator, not removed, alive and not dying, and the game running normally): if so, the preview is
+ * committed (the stored phase becomes the previewed one) and its steps are used; if not (a {@code /ride},
+ * {@code /gamemode spectator}, a death or {@code /tick freeze} after the snapshot, for example from a command block
+ * during block ticks), the player is
  * ordinary for the whole tick (one step on each path) and the stored phase is left as it was. After that first use the
  * decision is final for the tick, and both server paths of the player's tick use that same number: the level path (the
  * entity loop of the same level tick) and the connection path (after every level has ticked). The decision is keyed
@@ -40,8 +41,16 @@ import net.minecraft.world.level.Level;
  * level's last field has just gone, to drop the phases there), and each hook below costs one null check of the
  * player's state.
  *
- * <p><b>Scope of this unit.</b> Only an unmounted player who carries no passengers is stepped. A player who rides
- * something or is ridden (any group containing a player) and a spectator stay ordinary: one step, phase dropped.
+ * <p><b>Leftovers.</b> A player's state is dropped (set to {@code null}) as soon as it is not covered and nothing in the
+ * tick still needs it: at the end of its connection path's living simulation in a tick without a covered decision
+ * (both paths are done by then), and at a snapshot that finds it uncovered with no decision yet for that tick. A
+ * decision already made this tick in another level (a same-tick dimension transfer) keeps the state. A dropped state
+ * is equivalent to an ordinary decision (one step, phase 0); the next covered snapshot creates a new one.
+ *
+ * <p><b>Scope of this unit.</b> Only a living, unmounted player who carries no passengers is stepped. A player who
+ * rides something or is ridden (any group containing a player), a spectator and a dead or dying player stay ordinary:
+ * one step, phase dropped. A dead player lying in a field therefore takes vanilla's one step per server tick (its death
+ * animation and removal keep vanilla's timing).
  * Mounted movement is client-driven and belongs to the next unit. While the tick-rate manager does not run normally
  * ({@code /tick freeze}, outside a {@code /tick step}), vanilla still ticks players
  * ({@code TickRateManager.isEntityFrozen} is false for every player); they are then ordinary ({@link PlayerStepState#hold})
@@ -84,8 +93,9 @@ import net.minecraft.world.level.Level;
  * ({@code EntityTickEvent}, {@code PlayerTickEvent}) also see the local counter, and one that runs once per server
  * tick can therefore alias at whole-number rates. The one vanilla poll that reads the counter once per server tick
  * after all the steps, the LOCATION advancement trigger in {@code doTick} ({@code tickCount % 20 == 0}), is not
- * simulation and stays on the server's clock: for a player with a step state it tests the server's tick count, so it
- * fires once every 20 server ticks at every rate.
+ * simulation and stays on the server's clock: in a tick whose decision was made for a covered player it tests the
+ * server's tick count, so it fires once every 20 server ticks at every rate. In every other tick (outside every field,
+ * no field in the level, dead) it reads the player's own counter, as vanilla does.
  *
  * <p><b>Position between steps.</b> A server player's {@code Player.tick} moves the player
  * ({@code LivingEntity.aiStep} → {@code travel} → {@code move}, since {@code isControlledByLocalInstance} is true on
@@ -94,9 +104,11 @@ import net.minecraft.world.level.Level;
  * exactly there, the same call with the connection's current {@code firstGood} values, so each step's fluid, fire,
  * portal, powder snow and suffocation checks see the position vanilla's single step would have seen. Velocity and
  * flags are left as the previous step set them, as vanilla leaves them between ticks. Extra steps stop if the player
- * was removed or changed level during an earlier step. A loop cut short this way has already had the mining clock
- * (on the level path) and the phase (at the first use of the decision) advanced for all N steps; the tick counter
- * counts only the steps taken.
+ * was removed, died (or is dying) or changed level during an earlier step; the mining clock loop on the level path
+ * likewise stops after a call that left the player dead or dying. Vanilla's own death processing inside the step that
+ * killed the player, and everything that runs once per tick outside the loops, are unchanged. A loop cut short by a
+ * removal or level change has already had the mining clock (on the level path) and the phase (at the first use of the
+ * decision) advanced for all N steps; the tick counter counts only the steps taken.
  *
  * <p><b>3. The mining clock</b> (trace hook S2). {@code ServerPlayerGameMode.tick()}, called from
  * {@code ServerPlayer.tick} on the level path, runs once per earned step (N times, or not at all). Its
@@ -137,21 +149,25 @@ public final class PlayerStepper {
         List<ServerPlayer> players = level.players();
         for (int i = 0, n = players.size(); i < n; i++) {
             ServerPlayer player = players.get(i);
-            PlayerStepState s = ((StepPlayer) player).localtime$stepState();
-            if (!running) {
-                if (s != null) { // never stepped: nothing to record, stepsThisTick is 1
-                    s.hold(tick, level, rateAt(player, index) > 0, player.tickCount);
-                }
-                continue;
-            }
+            StepPlayer stepPlayer = (StepPlayer) player;
+            PlayerStepState s = stepPlayer.localtime$stepState();
             int rate = rateAt(player, index);
             if (s == null) {
-                if (rate == 0) {
-                    continue; // never stepped and ordinary now: nothing to record, stepsThisTick is 1
+                if (rate == 0 || !running) {
+                    continue; // no state and ordinary now: nothing to record, stepsThisTick is 1
                 }
-                s = ((StepPlayer) player).localtime$stepStateOrCreate();
+                s = stepPlayer.localtime$stepStateOrCreate();
+            } else if (rate == 0 && !s.decidedAt(tick)) {
+                // Not covered, and no decision of this tick (made in another level before a same-tick transfer) to
+                // keep: the previous tick's paths are done, so drop the state; ordinary, phase dropped, as decide(0).
+                stepPlayer.localtime$clearStepState();
+                continue;
             }
-            s.decide(tick, level, rate, player.tickCount);
+            if (running) {
+                s.decide(tick, level, rate, player.tickCount);
+            } else {
+                s.hold(tick, level, rate > 0, player.tickCount);
+            }
         }
     }
 
@@ -164,9 +180,34 @@ public final class PlayerStepper {
         return field == null ? 0 : field.rateQuarters();
     }
 
-    /** Not removed, not a spectator, riding nothing and carrying nothing: the players this unit steps. */
+    /**
+     * Alive (not removed, not dead or dying), not a spectator, riding nothing and carrying nothing: the players this
+     * unit steps.
+     */
     private static boolean eligibleGroup(ServerPlayer player) {
-        return !player.isRemoved() && !player.isSpectator() && !player.isPassenger() && !player.isVehicle();
+        return isLiving(player) && !player.isSpectator() && !player.isPassenger() && !player.isVehicle();
+    }
+
+    /**
+     * Not removed and not dead or dying ({@code isAlive()} and not {@code isDeadOrDying()}). A step loop stops after a
+     * step that left the player otherwise: no further step of that tick runs.
+     */
+    public static boolean isLiving(ServerPlayer player) {
+        return player.isAlive() && !player.isDeadOrDying();
+    }
+
+    /**
+     * Whether the connection path may drop {@code player}'s state {@code s} once its living simulation of the current
+     * tick has run: the tick has no decision made for a covered player. The level path has run by then (every level
+     * ticks before the connections) and no level takes another snapshot this tick; a later decision recreates it.
+     */
+    public static boolean droppable(ServerPlayer player, PlayerStepState s) {
+        return !s.coveredAt(player.server.getTickCount());
+    }
+
+    /** Whether the location poll of {@code player} with state {@code s} uses the server's clock this tick. */
+    public static boolean pollsOnServerClock(ServerPlayer player, PlayerStepState s) {
+        return s.coveredAt(player.server.getTickCount());
     }
 
     /**
@@ -231,10 +272,10 @@ public final class PlayerStepper {
      * Prepares one extra step (the second or later of this tick) of the living simulation: puts the player where the
      * connection tick will put it back, and, if the level path ran this tick, does the per-step timer work vanilla does
      * on the level path (the tick counter is set by the caller). Returns false, doing nothing, if the extra step must
-     * not run: the player was removed or changed level during an earlier step.
+     * not run: the player was removed, died (or is dying) or changed level during an earlier step.
      */
     public static boolean beforeExtraStep(ServerPlayer player, Level startLevel, boolean levelPath) {
-        if (player.isRemoved() || player.level() != startLevel) {
+        if (!isLiving(player) || player.level() != startLevel) {
             return false;
         }
         ServerGamePacketListenerImpl connection = player.connection;
