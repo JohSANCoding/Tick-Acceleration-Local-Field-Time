@@ -4,17 +4,15 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
-import localtime.step.AllowanceWindow;
 import localtime.step.MiningProgress;
+import localtime.step.MiningTracker;
 import localtime.step.PlayerStepper;
-import localtime.step.StepPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerPlayerGameMode;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Final;
@@ -112,21 +110,9 @@ public abstract class ServerPlayerGameModeMixin {
     @Shadow
     private boolean hasDelayedDestroy;
 
-    /** The active break's accumulated progress. */
+    /** This player's mining progress per mining-clock step. */
     @Unique
-    private final MiningProgress localtime$active = new MiningProgress();
-
-    /** The delayed break's accumulated progress. */
-    @Unique
-    private final MiningProgress localtime$delayed = new MiningProgress();
-
-    /** The sample just read by the hooked {@code getDestroyProgress} call, for the store that follows it. */
-    @Unique
-    private float localtime$sample;
-
-    /** The block type that sample was read for. */
-    @Unique
-    private Block localtime$sampleBlock;
+    private final MiningTracker localtime$mining = new MiningTracker();
 
     @Inject(method = HANDLE,
             at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD,
@@ -134,7 +120,7 @@ public abstract class ServerPlayerGameModeMixin {
             require = 1,
             allow = 1)
     private void localtime$startReset(CallbackInfo ci) {
-        this.localtime$active.reset();
+        this.localtime$mining.startReset();
     }
 
     @WrapOperation(method = HANDLE, at = @At(value = "INVOKE", target = GET_DESTROY_PROGRESS, ordinal = 0),
@@ -142,9 +128,7 @@ public abstract class ServerPlayerGameModeMixin {
     private float localtime$startSample(BlockState state, Player who, BlockGetter getter, BlockPos pos,
             Operation<Float> original) {
         float sample = original.call(state, who, getter, pos);
-        if (sample < MiningProgress.COMPLETE_THRESHOLD && PlayerStepper.coveredThisTick(this.player)) {
-            this.localtime$active.seed(sample, this.gameTicks, state.getBlock());
-        }
+        this.localtime$mining.startSample(sample, state, this.player, this.gameTicks);
         return sample;
     }
 
@@ -153,8 +137,7 @@ public abstract class ServerPlayerGameModeMixin {
     private float localtime$stopSample(BlockState state, Player who, BlockGetter getter, BlockPos pos,
             Operation<Float> original) {
         float sample = original.call(state, who, getter, pos);
-        this.localtime$sample = sample;
-        this.localtime$sampleBlock = state.getBlock(); // the state vanilla has just sampled
+        this.localtime$mining.keepSample(sample, state);
         return sample;
     }
 
@@ -171,20 +154,8 @@ public abstract class ServerPlayerGameModeMixin {
             require = 1,
             allow = 1)
     private void localtime$sampleActiveDuringDelay(CallbackInfo ci) {
-        MiningProgress progress = this.localtime$active;
-        if (!this.hasDelayedDestroy || !this.isDestroyingBlock || !progress.isTracked()) {
-            return;
-        }
-        if (!this.level.hasChunkAt(this.destroyPos)) {
-            progress.abandon(); // never load a chunk for this sample (the player was moved away mid-break)
-            return;
-        }
-        BlockState state = this.level.getBlockState(this.destroyPos);
-        if (state.isAir() || !progress.isOn(state.getBlock())) {
-            progress.abandon(); // fix B; vanilla handles the air case when it next visits the break
-            return;
-        }
-        progress.addStep(state.getDestroyProgress(this.player, this.player.level(), this.destroyPos), this.gameTicks);
+        this.localtime$mining.sampleActiveDuringDelay(this.hasDelayedDestroy, this.isDestroyingBlock, this.level,
+                this.destroyPos, this.player, this.gameTicks);
     }
 
     @ModifyVariable(method = HANDLE,
@@ -196,31 +167,8 @@ public abstract class ServerPlayerGameModeMixin {
             require = 1,
             allow = 1)
     private float localtime$stopValue(float vanilla) {
-        float sample = this.localtime$sample;
-        Block block = this.localtime$sampleBlock;
-        this.localtime$sampleBlock = null;
-        MiningProgress progress = this.localtime$active;
-        if (progress.isTracked() && !progress.isOn(block)) {
-            progress.abandon(); // fix B: another block type at the position: vanilla's price from now on
-        }
-        if (!this.isDestroyingBlock || !progress.isTracked()) {
-            if (progress.isAbandoned() || !PlayerStepper.coveredThisTick(this.player)) {
-                return vanilla; // untracked: vanilla's value; no slack
-            }
-            // Tracking starts here, from vanilla's own value (the same product).
-            progress.startFrom(sample, this.gameTicks - this.destroyProgressStart + 1, this.gameTicks, block);
-        }
-        float value = progress.value();
-        int allowance = PlayerStepper.stepsThisTick(this.player);
-        if (AllowanceWindow.miningSlack(allowance) > 0 && value < MiningProgress.STOP_THRESHOLD) {
-            int tick = this.player.server.getTickCount();
-            AllowanceWindow window = ((StepPlayer) this.player).localtime$allowancesOrCreate();
-            int slack = window.takeMiningSlack(tick, allowance, progress, sample);
-            if (slack > 0) {
-                value = progress.valueWith(sample, slack);
-            }
-        }
-        return value;
+        return this.localtime$mining.stopValue(vanilla, this.player, this.isDestroyingBlock, this.gameTicks,
+                this.destroyProgressStart);
     }
 
     @Inject(method = HANDLE,
@@ -229,38 +177,20 @@ public abstract class ServerPlayerGameModeMixin {
             require = 1,
             allow = 1)
     private void localtime$handOver(CallbackInfo ci) {
-        this.localtime$delayed.copyFrom(this.localtime$active);
+        this.localtime$mining.handOver();
     }
 
     @ModifyExpressionValue(method = INCREMENT, at = @At(value = "INVOKE", target = GET_DESTROY_PROGRESS),
             require = 1, allow = 1)
     private float localtime$tickSample(float sample, @Local(argsOnly = true) BlockState state) {
-        this.localtime$sample = sample;
-        this.localtime$sampleBlock = state.getBlock();
+        this.localtime$mining.keepSample(sample, state);
         return sample;
     }
 
     @ModifyVariable(method = INCREMENT, at = @At("STORE"), ordinal = 0, require = 1, allow = 1)
     private float localtime$tickValue(float vanilla) {
         boolean delayed = this.hasDelayedDestroy;
-        MiningProgress progress = delayed ? this.localtime$delayed : this.localtime$active;
-        float sample = this.localtime$sample;
-        Block block = this.localtime$sampleBlock;
-        this.localtime$sampleBlock = null;
-        if (progress.isTracked()) {
-            if (!progress.isOn(block)) {
-                progress.abandon(); // fix B: another block type at the position
-                return vanilla;
-            }
-            progress.addStep(sample, this.gameTicks); // at most one sample per call
-            return progress.value();
-        }
-        if (!progress.isAbandoned() && PlayerStepper.coveredThisTick(this.player)) {
-            int start = delayed ? this.delayedTickStart : this.destroyProgressStart;
-            // Vanilla's value, from now on per step.
-            progress.startFrom(sample, this.gameTicks - start + 1, this.gameTicks, block);
-            return progress.value();
-        }
-        return vanilla;
+        return this.localtime$mining.tickValue(vanilla, this.player, delayed, this.gameTicks,
+                delayed ? this.delayedTickStart : this.destroyProgressStart);
     }
 }
