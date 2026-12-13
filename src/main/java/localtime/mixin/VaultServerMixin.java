@@ -1,8 +1,8 @@
 package localtime.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.llamalad7.mixinextras.sugar.Share;
-import com.llamalad7.mixinextras.sugar.ref.LocalLongRef;
+import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import localtime.step.BlockOwnTime;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -16,8 +16,6 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Unit W4e, rule T3, in {@code VaultBlockEntity.Server}: all five {@code getGameTime()} reads (javap, all
@@ -27,15 +25,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * <ul>
  * <li>{@code tick} (two reads: the display-cycle phase at offset 13, the state-update pause at offset 38), inside the
  * ticker's context ({@code VaultBlockMixin}).</li>
- * <li>{@code tryInsertKey}, the entry point outside the ticker (the block's use, and any other caller): at its head the
- * context is set from the block entity at its position ({@code level.getBlockEntity(pos)}, once per insertion) and at
- * every return it is restored ({@link Share}d local). Below it: {@code unlock} (the 14-tick unlocking pause, offset 20)
- * and {@code playInsertFailSound} (two reads: the 15-tick sound buffer at offset 1 and its timestamp at offset 28). If
- * {@code tryInsertKey} throws, the context is not restored; every entry point sets its own context before any read, so
- * a stale value is only seen by a read made with no entry point running (another mod calling these methods
- * directly).</li>
+ * <li>{@code tryInsertKey}, the entry point outside the ticker (the block's use, and any other caller): a MixinExtras
+ * {@code @WrapMethod} around the whole method sets the context from the block entity at its position
+ * ({@code level.getBlockEntity(pos)}, once per insertion) and restores the previous one in a {@code finally}, so the
+ * context is restored also when the method throws. Below it: {@code unlock} (the 14-tick unlocking pause, offset 20)
+ * and {@code playInsertFailSound} (two reads: the 15-tick sound buffer at offset 1 and its timestamp at offset 28).</li>
  * </ul>
- * Every injector is {@code require = 1} with {@code allow} equal to the reads (or returns) it covers.
+ * Every injector is {@code require = 1} with {@code allow} equal to the reads (or methods) it covers.
  */
 @Mixin(VaultBlockEntity.Server.class)
 public abstract class VaultServerMixin {
@@ -62,18 +58,16 @@ public abstract class VaultServerMixin {
         return BlockOwnTime.contextual(gameTime);
     }
 
-    @Inject(method = TRY_INSERT_KEY, at = @At("HEAD"), require = 1, allow = 1)
-    private static void localtime$enterInsertKey(ServerLevel level, BlockPos pos, BlockState state, VaultConfig config,
-            VaultServerData serverData, VaultSharedData sharedData, Player player, ItemStack stack, CallbackInfo ci,
-            @Share("previous") LocalLongRef previous) {
-        previous.set(BlockOwnTime.enter(level.getBlockEntity(pos)));
-    }
-
-    @Inject(method = TRY_INSERT_KEY, at = @At("RETURN"), require = 1)
-    private static void localtime$exitInsertKey(ServerLevel level, BlockPos pos, BlockState state, VaultConfig config,
-            VaultServerData serverData, VaultSharedData sharedData, Player player, ItemStack stack, CallbackInfo ci,
-            @Share("previous") LocalLongRef previous) {
-        BlockOwnTime.exit(previous.get());
+    @WrapMethod(method = TRY_INSERT_KEY, require = 1, allow = 1)
+    private static void localtime$insertKeyInOwnTime(ServerLevel level, BlockPos pos, BlockState state,
+            VaultConfig config, VaultServerData serverData, VaultSharedData sharedData, Player player, ItemStack stack,
+            Operation<Void> original) {
+        long previous = BlockOwnTime.enter(level.getBlockEntity(pos));
+        try {
+            original.call(level, pos, state, config, serverData, sharedData, player, stack);
+        } finally {
+            BlockOwnTime.exit(previous);
+        }
     }
 
     @ModifyExpressionValue(

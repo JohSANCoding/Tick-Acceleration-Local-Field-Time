@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import localtime.client.ClientFields;
 import localtime.config.ClientConfig;
 import localtime.rate.Rates;
+import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.util.Mth;
@@ -30,9 +31,22 @@ public final class FieldRing {
     private FieldRing() {
     }
 
-    /** Once per ordinary client tick. */
+    /** Once per client tick: notices changes of the own field. */
     public static void tick() {
+        advance();
         TIMER.tick(ClientFields.isOwnFieldActive(), ClientFields.ownRateQuarters(), ClientFields.radius());
+    }
+
+    /**
+     * Once per frame: the ring's life runs on real time, whatever the client's tick rate, and stops while the game is
+     * paused ({@code Minecraft.isPaused()}, which {@code Minecraft.runTick} sets for a pause screen in single player).
+     */
+    public static void frame() {
+        advance();
+    }
+
+    private static void advance() {
+        TIMER.advance(Util.getMillis(), Minecraft.getInstance().isPaused());
     }
 
     /** Login, logout. */
@@ -57,8 +71,7 @@ public final class FieldRing {
         if (!TIMER.visible(persistent)) {
             return;
         }
-        float partialTick = event.getPartialTick().getGameTimeDeltaPartialTick(false);
-        float alpha = TIMER.alpha(partialTick, persistent);
+        float alpha = TIMER.alpha(persistent);
         if (alpha <= 0.0F) {
             return;
         }
@@ -75,6 +88,11 @@ public final class FieldRing {
         }
 
         Entity root = mc.player.getRootVehicle();
+        // The partial tick vanilla renders this entity with (LevelRenderer.renderLevel:
+        // getGameTimeDeltaPartialTick(!tickRateManager.isEntityFrozen(entity))): under /tick freeze the player and
+        // anything carrying a player are not frozen and keep moving smoothly, where "false" would give 1.0.
+        float partialTick = event.getPartialTick()
+                .getGameTimeDeltaPartialTick(!mc.level.tickRateManager().isEntityFrozen(root));
         Vec3 camera = event.getCamera().getPosition();
         double cx = Mth.lerp(partialTick, root.xo, root.getX()) - camera.x;
         double cy = Mth.lerp(partialTick, root.yo, root.getY()) + LIFT - camera.y;

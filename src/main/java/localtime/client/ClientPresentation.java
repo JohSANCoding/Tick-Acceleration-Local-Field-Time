@@ -28,7 +28,8 @@ import net.neoforged.neoforge.common.NeoForge;
  *   <li>Mod bus: {@link RegisterKeyMappingsEvent} (the two keys), {@link RegisterGuiLayersEvent} (the HUD layer).</li>
  *   <li>Game bus: {@link InputEvent.Key} and {@link InputEvent.MouseButton.Post} (key presses, queued; jump and sneak
  *       taps latched, {@link MovementTaps}), {@link RenderFrameEvent.Pre} (queued presses and reply messages, once per
- *       frame, so they do not wait for a slow client tick), {@link ClientTickEvent.Post} (HUD line, ring timer),
+ *       frame, so they do not wait for a slow client tick; the ring's real-time clock), {@link ClientTickEvent.Post}
+ *       (HUD line, ring changes),
  *       {@link MovementInputUpdateEvent} (latched taps applied to the local player's tick), {@link RenderLevelStageEvent}
  *       (the ring), {@link ClientPlayerNetworkEvent} login/logout (forgets per-session state) and clone (forgets the
  *       HUD line, ring, latches and entity clocks).</li>
@@ -72,14 +73,16 @@ public final class ClientPresentation {
     /**
      * Once per rendered frame ({@code Minecraft.runTick} fires {@link RenderFrameEvent.Pre} on every frame, after that
      * frame's client ticks, whatever the client's tick length): the field controls (unit W3b, review point 2), so a
-     * G or V press is acted on at the next frame even when the client ticks 5 times a second.
+     * G or V press is acted on at the next frame even when the client ticks 5 times a second. Also the ring's real-time
+     * clock, so the brief ring lasts 1.5 s at every rate.
      */
     private static void onFrame(RenderFrameEvent.Pre event) {
         CONTROLS.tick();
         ControlKeys.tick(Minecraft.getInstance(), CONTROLS);
+        FieldRing.frame();
     }
 
-    /** Once per client tick: the presentation timers that count ticks. */
+    /** Once per client tick: the HUD line's timer, and the ring noticing changes of the own field. */
     private static void onClientTick(ClientTickEvent.Post event) {
         FieldHudLayer.tick(Minecraft.getInstance());
         FieldRing.tick();

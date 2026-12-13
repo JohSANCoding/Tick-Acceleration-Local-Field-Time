@@ -9,6 +9,7 @@ import localtime.field.FieldIndex;
 import localtime.field.FieldOverlap;
 import localtime.net.FieldReply;
 import localtime.net.FieldStates;
+import localtime.net.SequenceTracker;
 import localtime.net.ServerSettings;
 import localtime.rate.Rates;
 
@@ -22,8 +23,10 @@ import localtime.rate.Rates;
  *   <li>{@link #onLogin}: records the local player and dimension; everything else starts empty.</li>
  *   <li>{@link #onSettings}: replaces the settings.</li>
  *   <li>{@link #onFieldStates}: replaces the field list if the message is for the current dimension (ignored
- *       otherwise), and sets the own-field state from it.</li>
- *   <li>{@link #onReply}: records the reply and sets the own-field state from it.</li>
+ *       otherwise), and sets the own-field state from it. Field lists ({@code FieldStates}) carry no sequence number
+ *       and rely on the connection's ordered delivery.</li>
+ *   <li>{@link #onReply}: records the reply and sets the own-field state from it, unless a reply with the same or a
+ *       newer sequence number was already applied this session (D27 ordering); such a reply changes nothing.</li>
  *   <li>{@link #onDimension}: on a change of dimension, forgets the field list and the own-field state until the
  *       server sends the new dimension's state. Settings, the last reply and the sequence counter are kept: they
  *       belong to the connection, not the dimension.</li>
@@ -67,6 +70,9 @@ public final class ClientFieldState {
     private int lastSequence;
     /** True from sending a request until the reply with its sequence arrives. Sequence 0 is valid (after -1). */
     private boolean awaitingReply;
+    /** Whether a reply has been applied this session; if so, {@link #lastAppliedReplySequence} is its sequence. */
+    private boolean replyApplied;
+    private int lastAppliedReplySequence;
 
     /**
      * Whether a message that arrived on {@code payloadConnection} belongs to the client's current session, whose
@@ -93,6 +99,8 @@ public final class ClientFieldState {
         lastReply = null;
         lastSequence = 0;
         awaitingReply = false;
+        replyApplied = false;
+        lastAppliedReplySequence = 0;
     }
 
     /**
@@ -137,8 +145,19 @@ public final class ClientFieldState {
         return true;
     }
 
+    /**
+     * Applies a reply, unless its sequence is not newer than that of the newest reply already applied this session
+     * ({@link SequenceTracker#isNewer}, D27); such a reply is ignored before anything changes. The first reply of a
+     * session is always applied. A reply to an earlier request is still applied while a later request is pending.
+     */
     public synchronized void onReply(FieldReply reply) {
-        lastReply = Objects.requireNonNull(reply, "reply");
+        Objects.requireNonNull(reply, "reply");
+        if (replyApplied && !SequenceTracker.isNewer(reply.sequence(), lastAppliedReplySequence)) {
+            return;
+        }
+        replyApplied = true;
+        lastAppliedReplySequence = reply.sequence();
+        lastReply = reply;
         ownActive = reply.active();
         ownRateQuarters = reply.rateQuarters();
         if (reply.sequence() == lastSequence) {
