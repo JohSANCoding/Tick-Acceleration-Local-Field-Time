@@ -12,8 +12,8 @@ package localtime.clock;
  * </pre>
  *
  * <p>So over many ticks the target takes {@code rate / base} steps per tick on average. With {@code base == 4} this is
- * exactly {@link StepClock}. The phase is 0 to {@code base - 1}; an instance restarts at phase 0 when its base changes
- * (a phase is meaningless against another base).
+ * exactly {@link StepClock}. The phase is 0 to {@code base - 1}; when the base changes the phase is converted to the new
+ * base ({@link #convertPhase}), so the fraction of a step already accumulated is kept.
  *
  * <p>No Minecraft or NeoForge types, so this is testable on a plain JVM. Not thread-safe.
  */
@@ -23,15 +23,14 @@ public final class RelativeClock {
 
     /**
      * Advances by one tick of a clock of {@code base} quarters at {@code rate} quarters and returns the steps earned.
-     * A change of {@code base} first restarts the phase at 0.
+     * A change of {@code base} first converts the phase to the new base ({@link #convertPhase}).
      *
      * @throws IllegalArgumentException if {@code rate} or {@code base} is not positive
      */
     public int advance(int rate, int base) {
         if (base != this.base) {
-            checkPositive(base, "base");
+            phase = convertPhase(phase, this.base, base);
             this.base = base;
-            phase = 0;
         }
         int steps = steps(phase, rate, base);
         phase = nextPhase(phase, rate, base);
@@ -52,6 +51,23 @@ public final class RelativeClock {
     public void reset() {
         phase = 0;
         base = StepClock.QUARTERS_PER_STEP;
+    }
+
+    /**
+     * A phase measured against {@code oldBase} carried over to {@code newBase}, keeping the fraction of a step already
+     * accumulated: {@code floor(phase * newBase / oldBase)} (unit W3b, review point 3). Rounded down, so the result is
+     * 0 to {@code newBase - 1} and never ahead of the old fraction; when {@code newBase} is a multiple of
+     * {@code oldBase} (the client got faster between preset rates) it is exact.
+     *
+     * @throws IllegalArgumentException if a base is not positive or {@code phase} is not 0 to {@code oldBase - 1}
+     */
+    public static int convertPhase(int phase, int oldBase, int newBase) {
+        checkPositive(oldBase, "base");
+        checkPositive(newBase, "base");
+        if (phase < 0 || phase >= oldBase) {
+            throw new IllegalArgumentException("phase must be 0 to " + (oldBase - 1) + ": " + phase);
+        }
+        return (int) ((long) phase * newBase / oldBase);
     }
 
     /**

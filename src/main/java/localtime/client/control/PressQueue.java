@@ -21,8 +21,9 @@ import java.util.Objects;
  * the key was part of a debug chord) is none. At most {@link #CAPACITY} actions wait; further presses before the next
  * tick are dropped.
  *
- * <p><b>Dispatch.</b> Once per client tick ({@link #tick}): if gameplay input does not apply now (no player or level,
- * a screen or overlay open) the queue is cleared; otherwise the actions are handed out in the order pressed.
+ * <p><b>Dispatch.</b> Once per dispatch ({@link #tick}; since unit W3b called once per rendered frame, not per client
+ * tick): if gameplay input does not apply now (no player or level, a screen or overlay open) the queue is cleared;
+ * otherwise the actions are handed out in the order pressed.
  */
 public final class PressQueue {
     /** What a press of a mapping asks for. */

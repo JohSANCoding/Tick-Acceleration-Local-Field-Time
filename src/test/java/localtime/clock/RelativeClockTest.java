@@ -48,12 +48,20 @@ class RelativeClockTest {
     }
 
     @Test
-    void aChangeOfBaseRestartsAtPhaseZero() {
+    void aChangeOfBaseConvertsThePhase() {
         RelativeClock clock = new RelativeClock();
         clock.advance(4, 16);
         clock.advance(4, 16);
+        clock.advance(4, 16);
+        assertEquals(12, clock.phase());
+        assertEquals(0, clock.advance(4, 32), "converted to 24: 24 + 4 < 32");
+        assertEquals(28, clock.phase());
+        assertEquals(1, clock.advance(4, 32), "the step falls where it would have at 16");
+        assertEquals(0, clock.phase());
+        clock.advance(4, 32);
+        clock.advance(4, 32);
         assertEquals(8, clock.phase());
-        assertEquals(4, clock.advance(4, 1), "restarted: 0 + 4 against 1");
+        assertEquals(4, clock.advance(4, 1), "converted to 0: 0 + 4 against 1");
         assertEquals(0, clock.phase());
         assertEquals(0, clock.advance(1, 2));
         assertEquals(1, clock.phase());
@@ -62,6 +70,31 @@ class RelativeClockTest {
         clock.reset();
         assertEquals(0, clock.phase());
         assertEquals(4, clock.base());
+    }
+
+    @Test
+    void convertPhaseRoundsDownAndStaysInRange() {
+        assertEquals(24, RelativeClock.convertPhase(12, 16, 32), "exact when the base doubles");
+        assertEquals(3, RelativeClock.convertPhase(12, 16, 4));
+        assertEquals(3, RelativeClock.convertPhase(13, 16, 4), "13/16 rounds down to 3/4");
+        assertEquals(0, RelativeClock.convertPhase(0, 4, 32));
+        for (int oldBase : RATES) {
+            for (int newBase : RATES) {
+                for (int phase = 0; phase < oldBase; phase++) {
+                    int converted = RelativeClock.convertPhase(phase, oldBase, newBase);
+                    assertTrue(converted >= 0 && converted < newBase, phase + "/" + oldBase + " to " + newBase);
+                    double before = (double) phase / oldBase;
+                    double after = (double) converted / newBase;
+                    assertTrue(after <= before + 1e-12, "never ahead");
+                    assertTrue(before - after < 1.0 / newBase, "behind by less than one quarter at the new base");
+                    if (newBase % oldBase == 0) {
+                        assertEquals(before, after, 1e-12, "exact when the client gets faster");
+                    }
+                }
+            }
+        }
+        assertThrows(IllegalArgumentException.class, () -> RelativeClock.convertPhase(4, 4, 8));
+        assertThrows(IllegalArgumentException.class, () -> RelativeClock.convertPhase(0, 0, 8));
     }
 
     /** Rule C4: the client's world-time advance runs 4 / clientRate times per client tick on average. */

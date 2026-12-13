@@ -9,7 +9,7 @@ import localtime.clock.StepClock;
  * tick the entity is governed; kept, phase included, while it stays governed, also across a change of field or rate;
  * dropped by {@link EntityClockTable} when it is not governed. Since unit W3b the clock runs relative to the client's
  * own rate ({@code clientRate}, one client tick per local step of the local player): an entity at rate {@code r} takes
- * {@code r / clientRate} steps per client tick on average, and a change of the client's rate restarts the phase.
+ * {@code r / clientRate} steps per client tick on average, and a change of the client's rate converts the phase.
  *
  * <p>Per client tick: {@link #advance} once, then the entity is ticked {@link #calls} times, then {@link #classify}
  * with its state after the tick, then, if {@link #needsClip}, {@link #limitLead} with the first block hit along its
@@ -90,12 +90,14 @@ public final class EntityClock {
      * Advances the clock by one client tick of a client at {@code clientRate} quarters, for an entity at
      * {@code rateQuarters}, and returns the steps earned ({@link RelativeClock}: {@code units = phase + rate},
      * {@code steps = units div clientRate}, {@code phase = units mod clientRate}). A change of {@code clientRate}
-     * restarts the clock at phase 0, as if newly governed.
+     * converts the phase to the new base, {@code floor(phase * clientRate / oldBase)} ({@link RelativeClock#convertPhase}),
+     * so a lead-drawn projectile keeps the fraction of a step it was drawn ahead; lag drawing holds (partial 1) until the
+     * next slow step, as after any tick that is not slow, because its partial anticipates one tick at the old base.
      */
     public int advance(int rateQuarters, int clientRate) {
         if (clientRate != base) {
+            phase = RelativeClock.convertPhase(phase, base, clientRate);
             base = clientRate;
-            phase = 0;
             slowStepTaken = false;
         }
         phaseBefore = phase;

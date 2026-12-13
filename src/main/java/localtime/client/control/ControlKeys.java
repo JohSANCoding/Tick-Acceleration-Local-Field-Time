@@ -13,9 +13,10 @@ import net.neoforged.neoforge.client.settings.KeyConflictContext;
  * <p>Registered in {@link RegisterKeyMappingsEvent} (mod bus). Each press is decided at its input event
  * ({@link InputEvent.Key} and {@link InputEvent.MouseButton.Post}, game bus, fired on the client main thread right
  * after vanilla has added the mapping's clicks for that physical event) and queued in a {@link PressQueue}; the queue
- * is dispatched from {@code ClientTickEvent.Post} (game bus), which {@code Minecraft.tick} fires once per ordinary
- * client tick, so the dispatch does not depend on the local player's own simulation speed. Going through the mappings
- * follows rebinding, mouse bindings, menus and debug chords as vanilla decides them.
+ * is dispatched from {@code RenderFrameEvent.Pre} (game bus), which {@code Minecraft.runTick} fires once per rendered
+ * frame, so the dispatch does not depend on the client's tick length, which follows the local player's clock (unit
+ * W3b: 5 ticks a second at 1/4x). Going through the mappings follows rebinding, mouse bindings, menus and debug chords
+ * as vanilla decides them.
  */
 public final class ControlKeys {
     public static final String CATEGORY = "key.categories.localtime";
@@ -46,7 +47,7 @@ public final class ControlKeys {
     }
 
     /**
-     * Once per client tick: runs the presses queued since the last tick, in order, if there is a player and a level and
+     * Once per frame: runs the presses queued since the last call, in order, if there is a player and a level and
      * no screen or loading overlay is open; otherwise drops them. Then drains any clicks not taken at an input event,
      * without acting on them.
      */

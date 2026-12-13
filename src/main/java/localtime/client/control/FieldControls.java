@@ -116,7 +116,7 @@ public final class FieldControls {
         }
     }
 
-    /** Once per client tick: reports a newly arrived rejected reply to the player. */
+    /** Once per frame (unit W3b; formerly per client tick): reports a newly arrived rejected reply to the player. */
     public void tick() {
         FieldReply reply = state.lastReply();
         if (reply != null && reply != lastSeenReply) {

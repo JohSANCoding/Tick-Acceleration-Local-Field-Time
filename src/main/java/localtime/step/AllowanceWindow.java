@@ -22,6 +22,10 @@ public final class AllowanceWindow {
 
     private final int[] ticks = {NEVER, NEVER, NEVER};
     private final int[] steps = new int[TICKS];
+    /** The server tick of {@link #slackUsed} (rule V2). */
+    private int slackTick = NEVER;
+    /** Mining slack steps already taken by STOP actions in {@link #slackTick}. */
+    private int slackUsed;
 
     /** Records {@code allowance} steps for server tick {@code tick}, replacing an older record of the same slot. */
     public void record(int tick, int allowance) {
@@ -52,12 +56,75 @@ public final class AllowanceWindow {
     }
 
     /**
-     * Rule V2: the steps added to the elapsed count when a client reports a finished break, for this server tick's
-     * allowance {@code allowance}: {@code allowance - 1}, never negative (0 at normal and slow rates). A client in a
-     * fast field may be up to that many steps ahead of the server's last tick.
+     * Rule V2: the most steps that may be added, in total, to the elapsed counts of a player's finished breaks within
+     * one server tick, for this server tick's allowance {@code allowance}: {@code allowance - 1}, never negative (0 at
+     * normal and slow rates). A client in a fast field may be up to that many steps ahead of the server's last tick.
      */
     public static int miningSlack(int allowance) {
         return Math.max(0, allowance - 1);
+    }
+
+    /**
+     * Rule V2 (unit W3b round 2, review point 4): one budget of {@link #miningSlack} steps per player per server tick,
+     * shared by all of its STOP actions in that tick. A STOP takes only the steps it needs to reach vanilla's
+     * acceptance ({@link #slackNeeded}), and what it took is no longer available to the next STOP in the same tick;
+     * a STOP that cannot reach acceptance with what is left takes nothing.
+     *
+     * @param tick            the server tick ({@code MinecraftServer.getTickCount()})
+     * @param allowance       the player's step allowance this tick
+     * @param progressPerStep vanilla's {@code getDestroyProgress} of the block for this player
+     * @param elapsed         vanilla's {@code j = gameTicks - destroyProgressStart}
+     * @return the steps to add to {@code j}
+     */
+    public int takeMiningSlack(int tick, int allowance, float progressPerStep, int elapsed) {
+        if (tick != slackTick) {
+            slackTick = tick;
+            slackUsed = 0;
+        }
+        int available = miningSlack(allowance) - slackUsed;
+        int need = slackNeeded(progressPerStep, elapsed, available);
+        slackUsed += need;
+        return need;
+    }
+
+    /** The mining slack steps already taken in server tick {@code tick}. */
+    public int miningSlackUsed(int tick) {
+        return tick == slackTick ? slackUsed : 0;
+    }
+
+    /**
+     * The fewest extra steps {@code k}, 0 to {@code available}, for which vanilla's STOP check
+     * {@code progressPerStep * (float) (elapsed + k + 1) >= 0.7F} holds, computed exactly as vanilla does; 0 if none
+     * does (or {@code available} is not positive).
+     */
+    public static int slackNeeded(float progressPerStep, int elapsed, int available) {
+        if (available <= 0 || accepted(progressPerStep, elapsed, 0)) {
+            return 0;
+        }
+        for (int k = 1; k <= available; k++) {
+            if (accepted(progressPerStep, elapsed, k)) {
+                return k;
+            }
+        }
+        return 0;
+    }
+
+    /** Vanilla's STOP acceptance with {@code extra} steps added to the elapsed count. */
+    public static boolean accepted(float progressPerStep, int elapsed, int extra) {
+        return progressPerStep * (float) (elapsed + extra + 1) >= STOP_THRESHOLD;
+    }
+
+    /** Vanilla's acceptance threshold of a finished break in {@code handleBlockBreakAction}. */
+    public static final float STOP_THRESHOLD = 0.7F;
+
+    /**
+     * Rule V1 (unit W3b round 2, review point 6): the "moved too quickly" budget per packet in
+     * {@code handleMovePlayer} ({@code 100.0F}, or {@code 300.0F} while gliding) times the window's largest allowance
+     * {@code allowance}, at least 1, as the packet cap. Vanilla compares the squared distance from the tick's first
+     * position, {@code d10 - d9}, with {@code budget * packets}.
+     */
+    public static float movementBudget(float vanillaBudget, int allowance) {
+        return vanillaBudget * Math.max(1, allowance);
     }
 
     @Override

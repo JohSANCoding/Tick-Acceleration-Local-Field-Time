@@ -52,20 +52,110 @@ class RelativeEntityClockTest {
     }
 
     @Test
-    void aChangeOfClientRateRestartsThePhase() {
+    void aChangeOfClientRateConvertsThePhase() {
         EntityClock clock = new EntityClock();
+        clock.advance(4, 16);
+        clock.advance(4, 16);
+        clock.advance(4, 16);
+        assertEquals(12, clock.phase());
+        assertEquals(0, clock.advance(4, 32), "converted to 24: 24 + 4 < 32");
+        assertEquals(28, clock.phase());
+        assertEquals(32, clock.base());
+        assertFalse(clock.slowStepTaken(), "lag drawing holds until the next slow step");
+        assertEquals(1, clock.advance(4, 32), "28 + 4 = 32: the step falls where it would have at 16");
+        assertEquals(0, clock.phase());
+        assertTrue(clock.slowStepTaken());
         clock.advance(1, 4);
         clock.advance(1, 4);
         clock.advance(1, 4);
         assertEquals(3, clock.phase());
-        assertEquals(0, clock.advance(4, 16), "restarted at 0: 0 + 4 < 16");
-        assertEquals(4, clock.phase());
-        assertEquals(16, clock.base());
-        assertFalse(clock.slowStepTaken(), "nothing slow taken since the restart");
-        clock.advance(4, 16);
-        assertEquals(8, clock.phase(), "same client rate: phase kept");
-        assertEquals(2, clock.advance(8, 4), "restarted: 0 + 8 against 4");
+        assertEquals(1, clock.advance(4, 16), "converted to 12: 12 + 4 = 16");
         assertEquals(0, clock.phase());
+        clock.advance(4, 16);
+        assertEquals(4, clock.phase(), "same client rate: phase kept");
+        assertEquals(2, clock.advance(8, 4), "converted to 1: 1 + 8 against 4");
+        assertEquals(1, clock.phase());
+    }
+
+    /**
+     * Review point 3 of W3b round 1: three client ticks at 4/16 put an outside arrow 0.75 of a step ahead; when the
+     * client goes to 4/32 the drawing continues from there instead of starting at zero again. Also further increases
+     * of the client's rate between presets (exact conversions), for lead and lag drawing.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"4:16,16,16,32", "4:16,32", "4:4,16", "4:8,32", "1:2,8", "2:4,32", "4:16,16,16,16,32",
+        "1:4,4,4,16", "4:8,8,8,16,32"})
+    void aRisingClientRateNeverDrawsBackwards(String spec) {
+        String[] parts = spec.split(":");
+        int rate = Integer.parseInt(parts[0]);
+        String[] seq = parts[1].split(",");
+        // each listed client rate for one tick, the last one for 12 more
+        int[] clients = new int[seq.length + 12];
+        for (int i = 0; i < clients.length; i++) {
+            clients[i] = Integer.parseInt(seq[Math.min(i, seq.length - 1)]);
+        }
+        int[] rates = new int[clients.length];
+        java.util.Arrays.fill(rates, rate);
+        for (boolean projectile : new boolean[] {false, true}) {
+            double[] posAfter = new double[rates.length];
+            double[][] drawn = simulate(rates, clients, projectile, posAfter);
+            double max = drawn[0][0];
+            for (int tick = 0; tick < rates.length; tick++) {
+                for (int k = 0; k <= F; k++) {
+                    double d = drawn[tick][k];
+                    String at = (projectile ? "lead " : "lag ") + spec + " tick " + tick + " pt " + k + ": " + d
+                            + " after " + max;
+                    assertTrue(d >= max - EPS, "never backwards: " + at);
+                    assertTrue(d <= posAfter[tick] + (projectile ? 1.0 : 0.0) + EPS, "not past the motion: " + at);
+                    max = Math.max(max, d);
+                }
+            }
+        }
+    }
+
+    @Test
+    void theReviewExampleKeepsTheLead() {
+        int[] clients = {16, 16, 16, 32};
+        int[] rates = {4, 4, 4, 4};
+        double[][] drawn = simulate(rates, clients, true, new double[rates.length]);
+        assertEquals(0.75, drawn[2][F] - 0.0, EPS, "three ticks at 4/16: 0.75 of a step ahead of position 0");
+        assertEquals(0.75, drawn[3][0], EPS, "the first tick at 4/32 starts where the last one ended");
+        assertEquals(0.875, drawn[3][F], EPS, "and goes on at the new pace");
+    }
+
+    /**
+     * A falling client rate converts with rounding down: lead drawing may step back by less than one tick's share of a
+     * step at the new base ({@code 1 / newBase}), never more. Lag drawing never steps back. The entity stays slow
+     * against the new rate: a lead-drawn projectile that stops being slow starts from its simulated position, as in
+     * W6a (see {@link #neverBackwardsAtAnyClientRate}).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"1:16,16,16,16,16,16,16,16,16,16,16,16,16,4", "4:32,32,32,16", "2:32,32,32,8", "1:8,8,8,2",
+        "4:32,32,32,32,32,32,32,8"})
+    void aFallingClientRateStepsBackLessThanOneTick(String spec) {
+        String[] parts = spec.split(":");
+        int rate = Integer.parseInt(parts[0]);
+        String[] seq = parts[1].split(",");
+        int[] clients = new int[seq.length + 12];
+        for (int i = 0; i < clients.length; i++) {
+            clients[i] = Integer.parseInt(seq[Math.min(i, seq.length - 1)]);
+        }
+        int[] rates = new int[clients.length];
+        java.util.Arrays.fill(rates, rate);
+        for (boolean projectile : new boolean[] {false, true}) {
+            double[][] drawn = simulate(rates, clients, projectile, new double[rates.length]);
+            double max = drawn[0][0];
+            for (int tick = 0; tick < rates.length; tick++) {
+                double slack = projectile ? 1.0 / clients[tick] : 0.0;
+                for (int k = 0; k <= F; k++) {
+                    double d = drawn[tick][k];
+                    assertTrue(d > max - slack - EPS || (!projectile && d >= max - EPS),
+                            (projectile ? "lead " : "lag ") + spec + " tick " + tick + " pt " + k + ": " + d + " after "
+                                    + max);
+                    max = Math.max(max, d);
+                }
+            }
+        }
     }
 
     @Test
@@ -118,13 +208,20 @@ class RelativeEntityClockTest {
      * at {@code client}, drawn as a projectile (lead) or not (lag), as in {@code EntityClockTest.simulateRates}.
      */
     private static double[][] simulate(int[] rates, int client, boolean projectile, double[] posAfter) {
+        int[] clients = new int[rates.length];
+        java.util.Arrays.fill(clients, client);
+        return simulate(rates, clients, projectile, posAfter);
+    }
+
+    /** As above with the client's rate per tick. */
+    private static double[][] simulate(int[] rates, int[] clients, boolean projectile, double[] posAfter) {
         EntityClock clock = new EntityClock();
         EntityClock.Mover mover = projectile ? EntityClock.Mover.PROJECTILE : EntityClock.Mover.ITEM;
         double old = -1.0;
         double pos = 0.0;
         double[][] drawn = new double[rates.length][F + 1];
         for (int tick = 0; tick < rates.length; tick++) {
-            int calls = EntityClock.calls(clock.advance(rates[tick], client), mover, false);
+            int calls = EntityClock.calls(clock.advance(rates[tick], clients[tick]), mover, false);
             if (calls > 0) {
                 old = pos;
                 pos += calls;

@@ -51,6 +51,43 @@ class ClientRateTest {
         assertEquals(1, ClientRate.lerpSteps(2, 1), "0.5 rounds up");
     }
 
+    /**
+     * Rule C3 per entity (review point 3): for every pair of preset rates, vanilla's final 3 steps are consumed over
+     * about vanilla's 150 ms. An entity's tick is called {@code 5 * min(entityRate, clientRate)} times a second; the
+     * scaled steps at that frequency stay within one call of 150 ms.
+     */
+    @Test
+    void interpolationFollowsTheEntitysCallFrequencyForEveryPair() {
+        int[] rates = {1, 2, 4, 8, 16, 32};
+        for (int entity : rates) {
+            for (int client : rates) {
+                int callRate = ClientRate.lerpCallRate(entity, client);
+                double callsPerSecond = 5.0 * callRate;
+                int steps = ClientRate.lerpSteps(3, callRate);
+                double seconds = steps / callsPerSecond;
+                assertTrue(Math.abs(seconds - 0.150) <= 1.0 / callsPerSecond + 1e-9,
+                        "entity " + entity + ", client " + client + ": " + steps + " steps at " + callsPerSecond
+                                + " calls a second = " + seconds + " s");
+            }
+        }
+    }
+
+    @Test
+    void theReviewExampleAndTheHolder() {
+        assertEquals(4, ClientRate.lerpCallRate(4, 32), "outside at 4, client at 8x: called 20 times a second");
+        assertEquals(3, ClientRate.lerpSteps(3, ClientRate.lerpCallRate(4, 32)), "3 steps, not 24");
+        assertEquals(24, ClientRate.lerpSteps(3, ClientRate.lerpCallRate(32, 32)), "never governed at 8x: 24");
+        assertEquals(1, ClientRate.lerpCallRate(32, 1), "a fast mob seen from 1/4x is called once per client tick");
+        try {
+            ClientRate.set(32);
+            assertEquals(24, ClientRate.lerpStepsFor(new Object(), 3), "no rule registered: the client's rate");
+            ClientRate.setCallRateRule(entity -> ClientRate.lerpCallRate(4, ClientRate.quarters()));
+            assertEquals(3, ClientRate.lerpStepsFor(new Object(), 3), "the registered rule decides");
+        } finally {
+            ClientRate.setCallRateRule(null);
+        }
+    }
+
     @Test
     void rateFollowsTheServersEligibility() {
         assertEquals(16, ClientRate.decide(true, 16));

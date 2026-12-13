@@ -22,10 +22,12 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
  *
  * <p><b>World time (rule C4).</b> The client's per-tick advance of game and day time ({@code ClientLevel.tickTime}) runs
  * {@code 4 / clientRate} times per client tick on average, from a quarter-step clock of its own, so the sky and the
- * world clock keep the server's pace between its time packets.
+ * world clock keep the server's pace between its time packets. The ambient block animation ({@code animateTick}) runs
+ * on the same rule from a second clock ({@link #ambientCalls}).
  */
 public final class LocalPlayerClock {
     private static final RelativeClock WORLD_TIME = new RelativeClock();
+    private static final RelativeClock AMBIENT = new RelativeClock();
 
     private LocalPlayerClock() {
     }
@@ -35,15 +37,25 @@ public final class LocalPlayerClock {
         ClientRate.set(rateNow(Minecraft.getInstance()));
     }
 
-    /** Forgets the rate and the world-time phase (login, logout, respawn, dimension change). */
+    /** Forgets the rate and the world-time and ambient phases (login, logout, respawn, dimension change). */
     static void reset() {
         ClientRate.reset();
         WORLD_TIME.reset();
+        AMBIENT.reset();
     }
 
     /** How many times vanilla's world-time advance runs in this client tick (rule C4): 0, 1 or more. */
     public static int worldTimeCalls() {
         return WORLD_TIME.advance(ClientRate.NORMAL, ClientRate.quarters());
+    }
+
+    /**
+     * How many times vanilla's ambient block animation ({@code ClientLevel.animateTick}) runs in this client tick
+     * (unit W3b round 2, review point 1): the same rule as world time (C4), {@code 4 / clientRate} per client tick on
+     * average from a quarter-step clock of its own, so it stays at 20 a second.
+     */
+    public static int ambientCalls() {
+        return AMBIENT.advance(ClientRate.NORMAL, ClientRate.quarters());
     }
 
     private static int rateNow(Minecraft mc) {

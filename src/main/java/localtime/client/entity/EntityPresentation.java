@@ -42,7 +42,10 @@ import net.minecraft.world.phys.Vec3;
  * player ({@link ClientRate}). A root is governed when its rate (the covering field's, 4 outside every field) differs
  * from the client's rate, and its clock runs relative to the client's rate; a root at the client's rate takes one step
  * per client tick and is left to vanilla. With the client at 4 this is exactly W6a. A change of the client's rate
- * restarts every clock.
+ * keeps every clock and converts its phase to the new base ({@link EntityClock#advance(int, int)}).
+ *
+ * <p>{@link #callRate}: the per-entity interpolation rule of W3b rule C3, registered in
+ * {@code ClientRate.setCallRateRule} by {@code ClientPresentation}.
  *
  * <p>A firework rocket attached to an entity (an elytra boost) is not governed: it is ticked and drawn as vanilla, so
  * it runs on the local player's clock together with the player it boosts.
@@ -51,8 +54,6 @@ public final class EntityPresentation {
     private static final EntityClockTable<Entity> CLOCKS = new EntityClockTable<>();
     /** The level whose entities the clocks belong to; a different level clears them. */
     private static ClientLevel clockLevel;
-    /** The client's rate the clocks were made against (unit W3b); a different rate clears them. */
-    private static int clockClientRate = ClientRate.NORMAL;
 
     private EntityPresentation() {
     }
@@ -61,7 +62,6 @@ public final class EntityPresentation {
     public static void reset() {
         CLOCKS.clear();
         clockLevel = null;
-        clockClientRate = ClientRate.NORMAL;
     }
 
     /** The consumer to pass to the level's entity loop this client tick, wrapping {@code vanilla} when needed. */
@@ -75,13 +75,41 @@ public final class EntityPresentation {
             CLOCKS.clear();
             clockLevel = level;
         }
+        // A change of the client's rate keeps every clock: each converts its phase to the new base (EntityClock.advance).
         int clientRate = ClientRate.quarters();
-        if (clientRate != clockClientRate) {
-            CLOCKS.clear(); // every clock restarts at phase 0, as if newly governed
-            clockClientRate = clientRate;
-        }
         CLOCKS.beginTick();
         return entity -> tickEntity(level, fields, clientRate, vanilla, entity);
+    }
+
+    /**
+     * Rule C3 (unit W3b), registered in {@link ClientRate#setCallRateRule}: the rate in quarters at which
+     * {@code entity}'s tick is actually called on the client ({@link ClientRate#lerpCallRate}). The rate of its root,
+     * as {@link #wrapEntityLoop} decides it (a passenger is ticked once per call of its root), against the client's
+     * rate; the client's rate when nothing is governed (no field known, level not running normally, an entity of
+     * another level) or the root is never governed (carries a player, attached rocket).
+     */
+    public static int callRate(Object object) {
+        int clientRate = ClientRate.quarters();
+        if (!(object instanceof Entity entity) || !(entity.level() instanceof ClientLevel level)) {
+            return clientRate;
+        }
+        List<Field> fields = ClientFields.locatedFields();
+        if (fields.isEmpty() || !level.tickRateManager().runsNormally()) {
+            return clientRate;
+        }
+        return ClientRate.lerpCallRate(rootRate(entity.getRootVehicle(), fields, clientRate), clientRate);
+    }
+
+    /**
+     * The rate a root is stepped at: {@code clientRate} for a root that is never governed (carries a player, attached
+     * rocket), otherwise the covering field's rate, 4 outside every field.
+     */
+    private static int rootRate(Entity root, List<Field> fields, int clientRate) {
+        if (carriesPlayer(root) || attachedRocket(root)) {
+            return clientRate; // never governed
+        }
+        Field field = FieldOverlap.nearestCovering(fields, root.getX(), root.getY(), root.getZ());
+        return field == null ? ClientRate.NORMAL : field.rateQuarters();
     }
 
     /**
@@ -102,15 +130,7 @@ public final class EntityPresentation {
             vanilla.accept(entity);
             return;
         }
-        int entityRate = ClientRate.NORMAL;
-        if (carriesPlayer(entity) || attachedRocket(entity)) {
-            entityRate = clientRate; // never governed
-        } else {
-            Field field = FieldOverlap.nearestCovering(fields, entity.getX(), entity.getY(), entity.getZ());
-            if (field != null) {
-                entityRate = field.rateQuarters();
-            }
-        }
+        int entityRate = rootRate(entity, fields, clientRate);
         if (entityRate == clientRate) {
             // One step per client tick: pure vanilla. Inside the local player's own field, or outside every field
             // while the local player is outside too.
