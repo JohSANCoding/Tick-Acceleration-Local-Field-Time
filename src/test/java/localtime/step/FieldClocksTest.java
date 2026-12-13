@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.UUID;
 import localtime.field.Field;
+import localtime.step.block.TickerClock;
 import org.junit.jupiter.api.Test;
 
 class FieldClocksTest {

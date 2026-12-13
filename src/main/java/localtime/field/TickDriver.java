@@ -6,7 +6,7 @@ import net.minecraft.server.level.ServerLevel;
 /**
  * The level-tick work {@link FieldManager} drives from its {@code LevelTickEvent.Pre} callback without depending on the
  * stepping code: implemented by {@code localtime.step} and registered once at mod start-up
- * ({@link FieldManager#setTickDriver}). {@link FieldManager} calls it in a fixed order each level tick: overload check
+ * ({@link FieldManager#registerEvents}). {@link FieldManager} calls it in a fixed order each level tick: overload check
  * against the previous tick, then (after the snapshot) {@link #beginLevel} and {@link #beginPlayers}, also with an
  * empty index, which disposes the level's stepping state. Server thread only.
  */

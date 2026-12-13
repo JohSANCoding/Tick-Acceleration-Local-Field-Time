@@ -1,11 +1,11 @@
 package localtime.client;
 
 import java.util.List;
-import localtime.clock.ClientRate;
-import localtime.clock.RelativeClock;
 import localtime.field.Field;
 import localtime.field.FieldOverlap;
-import localtime.step.EntityRideGroups;
+import localtime.step.entity.EntityRideGroups;
+import localtime.time.ClientRate;
+import localtime.time.RelativeClock;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -16,7 +16,7 @@ import net.neoforged.neoforge.client.event.ClientTickEvent;
  * The local player's clock on the client (unit W3b): decides {@link ClientRate} once at the start of every client tick
  * and keeps the client's world-time clock (rule C4). Client only, client main thread only.
  *
- * <p><b>The rate.</b> The server's rule and eligibility ({@code localtime.step.PlayerStepper}): a living player (not
+ * <p><b>The rate.</b> The server's rule and eligibility ({@code localtime.step.player.PlayerStepper}): a living player (not
  * removed, not dead or dying), not a spectator, in a player group (unit W3c, rule R9: carrying nothing and the only
  * player of its group, unmounted or riding; {@link EntityRideGroups}), in a level whose tick-rate manager runs
  * normally, covered by a field at the feet of its root vehicle (its own feet when unmounted;

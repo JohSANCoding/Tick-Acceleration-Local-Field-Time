@@ -1,7 +1,7 @@
 package localtime.client.control;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import localtime.clock.ClientRate;
+import localtime.time.ClientRate;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.Input;

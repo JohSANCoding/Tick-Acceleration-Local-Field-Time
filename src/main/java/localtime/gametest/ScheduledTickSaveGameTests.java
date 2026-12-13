@@ -6,6 +6,7 @@ import localtime.LocalTime;
 import localtime.config.ServerConfig;
 import localtime.field.Field;
 import localtime.field.FieldIndex;
+import localtime.step.world.RandomTickStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.gametest.framework.GameTest;
@@ -215,7 +216,7 @@ public final class ScheduledTickSaveGameTests {
                 }
                 n++;
                 FieldIndex index = fx.index();
-                fieldSteps.add(index.isEmpty() ? 0 : localtime.step.RandomTickStepper.fieldSteps(level(),
+                fieldSteps.add(index.isEmpty() ? 0 : localtime.step.world.RandomTickStepper.fieldSteps(level(),
                         index.fields().get(0)));
                 for (int i = 0; i < 3; i++) {
                     boolean pending = pending(pos[i]);

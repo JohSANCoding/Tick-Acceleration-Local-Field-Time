@@ -1,7 +1,7 @@
 {
   "required": false,
   "minVersion": "0.8",
-  "package": "localtime.mixin.compat",
+  "package": "localtime.mixin.compat.irons",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "MagicManagerMixin",

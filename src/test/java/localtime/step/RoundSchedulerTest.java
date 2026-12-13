@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 import localtime.AllocationProbe;
-import localtime.clock.StepClock;
+import localtime.rate.StepClock;
 import org.junit.jupiter.api.Test;
 
 class RoundSchedulerTest {

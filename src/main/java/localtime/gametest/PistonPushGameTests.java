@@ -7,8 +7,8 @@ import localtime.LocalTime;
 import localtime.config.ServerConfig;
 import localtime.field.Field;
 import localtime.field.FieldIndex;
-import localtime.step.BlockEntityStepper;
 import localtime.step.LevelStepper;
+import localtime.step.block.BlockEntityStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -30,7 +30,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * GameTests for audit 1, the piston push cap ({@code Entity.limitPistonMovement}) on local clocks
- * ({@code localtime.step.PistonPushClock}, {@code localtime.mixin.EntityPistonPushMixin}).
+ * ({@code localtime.time.PistonPushClock}, {@code localtime.mixin.entity.EntityMixin}).
  *
  * <p><b>Method.</b> Each test builds the same machine twice, inside (or, for the edge case, at the rim of) the field and
  * as a control far outside it: a piston facing south, a full block in front of it and a non-marker armor stand standing

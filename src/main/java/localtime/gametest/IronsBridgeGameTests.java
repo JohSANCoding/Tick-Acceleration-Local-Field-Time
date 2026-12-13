@@ -11,7 +11,7 @@ import localtime.compat.irons.MagicTicker;
 import localtime.field.FieldManager;
 import localtime.gametest.PlayerStepGameTests.Layout;
 import localtime.gametest.PlayerStepGameTests.Rig;
-import localtime.step.PlayerStepper;
+import localtime.step.player.PlayerStepper;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
