@@ -5,7 +5,9 @@ import io.netty.util.ReferenceCountUtil;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import localtime.LocalTime;
+import localtime.gametest.support.Cancellations;
 import localtime.gametest.support.FirstError;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.Packet;
@@ -48,8 +50,18 @@ final class ConnectionDriver {
     private static final List<Driven> DRIVEN = new ArrayList<>();
     private static final List<BooleanSupplier> AFTER = new ArrayList<>();
     private static final FirstError ERROR = new FirstError();
+    private static final Cancellations CANCELLATIONS = new Cancellations();
 
     private ConnectionDriver() {
+    }
+
+    /** Sends the cancellation of every later drive and after-tick task to {@code sink} (the test's clean-up). */
+    static void sendCancellationsTo(Consumer<Runnable> sink) {
+        CANCELLATIONS.sendTo(sink);
+    }
+
+    static void stopSendingCancellationsTo(Consumer<Runnable> sink) {
+        CANCELLATIONS.stopSendingTo(sink);
     }
 
     /** One driven player and what its connection ticks produced. */
@@ -70,6 +82,7 @@ final class ConnectionDriver {
         register();
         Driven d = new Driven(player);
         DRIVEN.add(d);
+        CANCELLATIONS.register(() -> DRIVEN.remove(d));
         return d;
     }
 
@@ -79,9 +92,10 @@ final class ConnectionDriver {
     }
 
     /** Runs {@code task} after the driven connection ticks of each server tick until it returns true. */
-    static void afterEachServerTick(BooleanSupplier task) {
+    static Runnable afterEachServerTick(BooleanSupplier task) {
         register();
         AFTER.add(task);
+        return CANCELLATIONS.register(() -> AFTER.removeIf(t -> t == task));
     }
 
     /** The first error thrown by a task or a driven tick since the last call, or {@code null}. */

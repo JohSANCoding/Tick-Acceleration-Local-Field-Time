@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
 import localtime.field.ActivationResult;
@@ -55,6 +56,8 @@ final class TestFixture {
     private final List<ChunkPos> forcedChunks = new ArrayList<>();
     private final Set<ChunkPos> footprint = new LinkedHashSet<>();
     private final List<Runnable> cleanupActions = new ArrayList<>();
+    /** Where the probes send the cancellation of each task registered during this test. */
+    private final Consumer<Runnable> cancellations = this::onCleanup;
     private boolean restoreAllowAll;
     private boolean originalAllowAll;
     private boolean unfreeze;
@@ -90,6 +93,11 @@ final class TestFixture {
         PlayerProbe.takeError();
         ConnectionDriver.takeError();
         helper.onEachTick(this::failOnProbeError);
+        // Every probe task registered from now on is cancelled in clean-up, so one left running by a timeout does not
+        // hold this test's players and entities for the rest of the run.
+        TickProbe.sendCancellationsTo(cancellations);
+        PlayerProbe.sendCancellationsTo(cancellations);
+        ConnectionDriver.sendCancellationsTo(cancellations);
     }
 
     /**
@@ -346,6 +354,9 @@ final class TestFixture {
                 }
             }
         }
+        TickProbe.stopSendingCancellationsTo(cancellations);
+        PlayerProbe.stopSendingCancellationsTo(cancellations);
+        ConnectionDriver.stopSendingCancellationsTo(cancellations);
         if (unfreeze) {
             unfreezeNow();
             unfreeze = false;
