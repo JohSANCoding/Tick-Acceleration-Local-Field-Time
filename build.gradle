@@ -51,10 +51,16 @@ neoForge {
         // The server will crash when no gametests are provided.
         gameTestServer {
             type = "gameTestServer"
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            // -PgameTestNamespaces=<ns[,ns]> runs other GameTest namespaces instead (compatibility runs next to a
+            // mod that cannot take GameTest mock players, such as Iron's Spells: see DECISIONS.md).
+            systemProperty 'neoforge.enabledGameTestNamespaces', (project.findProperty('gameTestNamespaces') ?: project.mod_id)
             // An injector that applies fewer times than its 'expect' is an error in this run. Hooks that are
             // 'require = 0' for the sake of other mods (see ServerGamePacketListenerImplMixin) are still checked here.
             systemProperty 'mixin.debug.countInjections', 'true'
+            // -PmixinExport writes every transformed class to run/.mixin.out for inspection with javap.
+            if (project.hasProperty('mixinExport')) {
+                systemProperty 'mixin.debug.export', 'true'
+            }
         }
 
         data {
