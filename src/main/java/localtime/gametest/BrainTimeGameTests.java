@@ -18,16 +18,25 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Unit;
+import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.behavior.AnimalMakeLove;
 import net.minecraft.world.entity.ai.behavior.Behavior;
+import net.minecraft.world.entity.ai.behavior.GateBehavior;
+import net.minecraft.world.entity.ai.behavior.LongJumpToRandomPos;
+import net.minecraft.world.entity.ai.behavior.OneShot;
+import net.minecraft.world.entity.ai.behavior.VillagerMakeLove;
 import net.minecraft.world.entity.ai.behavior.warden.SonicBoom;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.schedule.Schedule;
+import net.minecraft.world.entity.animal.goat.Goat;
+import net.minecraft.world.entity.animal.sniffer.Sniffer;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.monster.warden.WardenAi;
@@ -38,6 +47,10 @@ import net.minecraft.world.entity.vehicle.Minecart;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -54,6 +67,7 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 public final class BrainTimeGameTests {
     private static final int QUARTER = 1; // 1/4x
     private static final int FAST = 16; // 4x
+    private static final int EIGHT = 32; // 8x
     /** The counting behaviour's fixed duration (as vanilla's default). */
     private static final int DURATION = 60;
     /** Tick calls of one run of a {@code Behavior} with a fixed duration d: the start step and d more. */
@@ -215,35 +229,46 @@ public final class BrainTimeGameTests {
                 .thenSucceed();
     }
 
-    /** A test behaviour with a fixed duration that counts its calls; runs while it is not timed out. */
+    /**
+     * A test behaviour with a fixed duration that counts its calls; runs while it is not timed out. Every {@code gameTime}
+     * it receives (start, canStillUse, tick, stop) is checked against the owner's own time at that moment
+     * ({@code level.getGameTime()} plus its offset).
+     */
     static final class CountingBehavior extends Behavior<LivingEntity> {
         int starts;
         int stops;
         int ticks;
+        int canStillUseCalls;
         private int current;
         private int startStep;
         /** Tick calls of each completed run, in order. */
         final List<Integer> runs = new ArrayList<>();
         /** Owner steps from each completed run's start to its stop. */
         final List<Integer> runSteps = new ArrayList<>();
-        /** Calls of start, tick and stop whose {@code gameTime} equalled {@code level.getGameTime()}. */
-        int worldTimeCalls;
-        /** Calls of start, tick and stop whose {@code gameTime} differed from {@code level.getGameTime()}. */
+        /** Calls whose {@code gameTime} equalled the owner's own time then. */
+        int ownTimeCalls;
+        /** Calls whose {@code gameTime} differed from the owner's own time then. */
         int otherTimeCalls;
-        /** The first differing value and the world time then, for the log. */
+        /** The first differing value, the own time and the world time then, for the log. */
         long firstOther;
+        long firstOtherOwn;
         long firstOtherWorld;
+        /** The value the last stop received and the own time then. */
+        long lastStopTime;
+        long lastStopOwn;
 
         CountingBehavior() {
             super(ImmutableMap.of(), DURATION);
         }
 
-        private void see(ServerLevel level, long gameTime) {
-            if (gameTime == level.getGameTime()) {
-                worldTimeCalls++;
+        private void see(ServerLevel level, LivingEntity entity, long gameTime) {
+            long own = OwnTime.of(entity, level.getGameTime());
+            if (gameTime == own) {
+                ownTimeCalls++;
             } else {
                 if (otherTimeCalls == 0) {
                     firstOther = gameTime;
+                    firstOtherOwn = own;
                     firstOtherWorld = level.getGameTime();
                 }
                 otherTimeCalls++;
@@ -252,12 +277,14 @@ public final class BrainTimeGameTests {
 
         @Override
         protected boolean canStillUse(ServerLevel level, LivingEntity entity, long gameTime) {
+            see(level, entity, gameTime);
+            canStillUseCalls++;
             return true;
         }
 
         @Override
         protected void start(ServerLevel level, LivingEntity entity, long gameTime) {
-            see(level, gameTime);
+            see(level, entity, gameTime);
             starts++;
             current = 0;
             startStep = entity.tickCount;
@@ -265,31 +292,57 @@ public final class BrainTimeGameTests {
 
         @Override
         protected void tick(ServerLevel level, LivingEntity owner, long gameTime) {
-            see(level, gameTime);
+            see(level, owner, gameTime);
             ticks++;
             current++;
         }
 
         @Override
         protected void stop(ServerLevel level, LivingEntity entity, long gameTime) {
-            see(level, gameTime);
+            see(level, entity, gameTime);
             stops++;
             runs.add(current);
             runSteps.add(entity.tickCount - startStep);
+            lastStopTime = gameTime;
+            lastStopOwn = OwnTime.of(entity, level.getGameTime());
+        }
+    }
+
+    /** A one-shot trigger that records whether each call received the world time. */
+    static final class WorldTimeTrigger extends OneShot<LivingEntity> {
+        int worldCalls;
+        int otherCalls;
+
+        @Override
+        public boolean trigger(ServerLevel level, LivingEntity entity, long gameTime) {
+            if (gameTime == level.getGameTime()) {
+                worldCalls++;
+            } else {
+                otherCalls++;
+            }
+            return true;
         }
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // 6. Behaviours see the world time
+    // 6. A behaviour lives on own time; a one-shot on world time
 
-    /** E4 (revised): start, tick and stop receive level.getGameTime(), not own time, for a mob with offset 100000. */
-    @GameTest(template = "empty", batch = "localtime_brain_world_time_args", timeoutTicks = 400)
-    public static void behaviourCodeSeesWorldTime(GameTestHelper helper) {
+    /**
+     * E4 (third form): for a villager with offset 100000 in a 4x field, a Behavior's start, every canStillUse and tick,
+     * a stop through tickOrStop (time-out) and a stop from outside ({@code Brain.stopAll}) all receive own time, each
+     * converted exactly once (a double conversion would add the offset twice); a one-shot trigger on the same brain
+     * receives the world time.
+     */
+    @GameTest(template = "empty", batch = "localtime_brain_own_time_args", timeoutTicks = 400)
+    public static void behaviourLivesOnOwnTime(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
         Villager[] v = new Villager[1];
         CountingBehavior[] b = new CountingBehavior[1];
+        WorldTimeTrigger[] t = new WorldTimeTrigger[1];
+        int[] naturalStops = new int[1];
+        int[] naturalStop = new int[2];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> v[0] = villager(fx, centre(fx).add(2, 3, 0))))
@@ -297,20 +350,39 @@ public final class BrainTimeGameTests {
                 .thenExecute(fx.step(() -> {
                     ((OwnTime) v[0]).localtime$setTimeOffset(100_000L);
                     b[0] = new CountingBehavior();
-                    v[0].getBrain().addActivity(Activity.CORE, 99, ImmutableList.of(b[0]));
+                    t[0] = new WorldTimeTrigger();
+                    v[0].getBrain().addActivity(Activity.CORE, 99, ImmutableList.of(b[0], t[0]));
                 }))
-                .thenWaitUntil(() -> helper.assertTrue(b[0].runs.size() >= 1, "waiting for one complete run"))
+                // first run ends by time-out (stop through tickOrStop); then let the second run tick a little
+                .thenWaitUntil(() -> helper.assertTrue(b[0].runs.size() >= 1 && b[0].starts >= 2 && b[0].ticks
+                        >= TICKS_PER_RUN + 5, "waiting for the second run"))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d behaviour arguments: {} calls with the world time, {} with another "
-                            + "value (first {} at world {}), offset now {}, runs {}", b[0].worldTimeCalls,
-                            b[0].otherTimeCalls, b[0].firstOther, b[0].firstOtherWorld, OwnTime.offsetOf(v[0]),
-                            b[0].runs);
+                    naturalStops[0] = b[0].stops;
+                    naturalStop[0] = b[0].runs.get(0);
+                    b[0].lastStopTime = 0L;
+                    v[0].getBrain().stopAll(fx.level(), v[0]); // a stop from outside the behaviour
+                    naturalStop[1] = b[0].stops;
+                }))
+                .thenExecute(fx.step(() -> {
+                    LocalTime.LOGGER.info("W4d behaviour arguments: own-time calls {}, other {} (first {} own {} world "
+                            + "{}); starts {} canStillUse {} ticks {} stops {} (natural {}, after stopAll {}), stopAll's "
+                            + "value {} own {}; trigger world {} other {}; offset {}; runs {}", b[0].ownTimeCalls,
+                            b[0].otherTimeCalls, b[0].firstOther, b[0].firstOtherOwn, b[0].firstOtherWorld, b[0].starts,
+                            b[0].canStillUseCalls, b[0].ticks, b[0].stops, naturalStops[0], naturalStop[1],
+                            b[0].lastStopTime, b[0].lastStopOwn, t[0].worldCalls, t[0].otherCalls,
+                            OwnTime.offsetOf(v[0]), b[0].runs);
                     helper.assertTrue(OwnTime.offsetOf(v[0]) >= 100_000L, "the offset is large and non-zero");
-                    helper.assertValueEqual(b[0].otherTimeCalls, 0, "calls given a value other than the world time");
-                    // The first run's start, 61 ticks and stop; a second run may have begun since.
-                    helper.assertTrue(b[0].worldTimeCalls >= 1 + TICKS_PER_RUN + 1,
-                            "calls with the world time: " + b[0].worldTimeCalls);
-                    helper.assertValueEqual(b[0].runs.get(0), TICKS_PER_RUN, "tick calls per run at 4x");
+                    helper.assertValueEqual(b[0].otherTimeCalls, 0, "behaviour calls given a value other than own time");
+                    helper.assertValueEqual(naturalStops[0], 1, "stops through tickOrStop before stopAll");
+                    helper.assertValueEqual(naturalStop[1], 2, "stops after stopAll");
+                    helper.assertValueEqual(b[0].lastStopTime, b[0].lastStopOwn, "stopAll's stop received own time");
+                    helper.assertValueEqual(b[0].runs.get(0), TICKS_PER_RUN, "tick calls of the first run");
+                    // tickOrStop calls canStillUse only when not timed out, and it always answers true here
+                    helper.assertValueEqual(b[0].canStillUseCalls, b[0].ticks, "canStillUse calls, one per tick");
+                    helper.assertValueEqual(b[0].ownTimeCalls,
+                            b[0].starts + b[0].canStillUseCalls + b[0].ticks + b[0].stops, "all calls on own time");
+                    helper.assertTrue(t[0].worldCalls > 0, "the one-shot trigger ran");
+                    helper.assertValueEqual(t[0].otherCalls, 0, "one-shot calls given a value other than world time");
                 }))
                 .thenExecute(fx::cleanup)
                 .thenSucceed();
@@ -413,12 +485,20 @@ public final class BrainTimeGameTests {
 
     /** A 7 x 5 stone floor with {@code base} at its west-middle edge plus 1; cleared again on clean-up. */
     private static void island(TestFixture fx, BlockPos base) {
+        island(fx, base, -1, 5, -2, 2, Blocks.STONE);
+    }
+
+    /**
+     * A floor of {@code block} from {@code base + (x0, 0, z0)} to {@code base + (x1, 0, z1)} with 3 blocks of air above;
+     * the floor and the air layers (and anything placed in them) are cleared to air on clean-up.
+     */
+    private static void island(TestFixture fx, BlockPos base, int x0, int x1, int z0, int z1, Block block) {
         ServerLevel level = fx.level();
         List<BlockPos> set = new ArrayList<>();
-        for (int x = -1; x <= 5; x++) {
-            for (int z = -2; z <= 2; z++) {
+        for (int x = x0; x <= x1; x++) {
+            for (int z = z0; z <= z1; z++) {
                 BlockPos p = base.offset(x, 0, z);
-                level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState());
+                level.setBlockAndUpdate(p, block.defaultBlockState());
                 set.add(p);
                 for (int y = 1; y <= 3; y++) {
                     level.setBlockAndUpdate(p.above(y), Blocks.AIR.defaultBlockState());
@@ -730,6 +810,437 @@ public final class BrainTimeGameTests {
         v.discard();
         v2.discard();
         helper.succeed();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 9. and 10. Breeding in a field (VillagerMakeLove, AnimalMakeLove)
+
+    /**
+     * Watches the two parents of a pair. After each step of a parent it notes when the parent's running behaviour of
+     * class {@code kind} started (in the parent's steps and in server ticks), and forgets that when the run ends without
+     * a birth. The first step after which a parent's age is positive is the birth: the parent watched then is the one
+     * whose own behaviour bred (the breeding call sets both parents' ages inside the breeder's step), and the babies
+     * within 3 blocks of it (and up to 8 below) are counted at once.
+     */
+    static final class BirthWatch {
+        final int[] start = {-1, -1};
+        final long[] startTick = {-1L, -1L};
+        int breeder = -1;
+        /** The breeder's own steps from its behaviour's start to the birth; -1 if its behaviour was not running. */
+        int steps = -1;
+        long ticks = -1L;
+        long birthTick = -1L;
+        int babies = -1;
+        boolean done;
+
+        static BirthWatch on(TestFixture fx, AgeableMob[] parents, Class<?> kind) {
+            BirthWatch w = new BirthWatch();
+            for (int j = 0; j < 2; j++) {
+                AgeableMob p = parents[j];
+                int jj = j;
+                TickProbe.everyEntityTick(p, true, () -> {
+                    if (w.done || p.isRemoved()) {
+                        return true;
+                    }
+                    long now = fx.level().getGameTime();
+                    // a behaviour inside a running GateBehavior (the villager's IDLE VillagerMakeLove) shows in the gate's toString
+                    boolean running = p.getBrain().getRunningBehaviors().stream().anyMatch(x -> kind.isInstance(x)
+                            || x instanceof GateBehavior<?> && x.toString().contains(kind.getSimpleName()));
+                    if (running && w.start[jj] < 0) {
+                        w.start[jj] = p.tickCount;
+                        w.startTick[jj] = now;
+                    }
+                    if (p.getAge() > 0) {
+                        w.done = true;
+                        w.breeder = jj;
+                        w.birthTick = now;
+                        if (running && w.start[jj] >= 0) {
+                            w.steps = p.tickCount - w.start[jj];
+                            w.ticks = now - w.startTick[jj];
+                        }
+                        AABB box = new AABB(p.blockPosition()).inflate(3).expandTowards(0.0, -8.0, 0.0);
+                        List<AgeableMob> kids = fx.level().getEntitiesOfClass(AgeableMob.class, box,
+                                m -> m.isBaby() && m.getType() == p.getType());
+                        w.babies = kids.size();
+                        kids.forEach(fx::track);
+                        return true;
+                    }
+                    if (!running) {
+                        w.start[jj] = -1; // a run that ended without a birth
+                    }
+                    return false;
+                });
+            }
+            return w;
+        }
+
+        @Override
+        public String toString() {
+            return "breeder " + breeder + ", " + steps + " own steps / " + ticks + " ticks from start to birth, babies "
+                    + babies;
+        }
+    }
+
+    /** Villagers breed at 4x: one baby, 275 to 324 of the breeder's own steps after its VillagerMakeLove starts. */
+    @GameTest(template = "empty", batch = "localtime_brain_villager_breed_fast", timeoutTicks = 1200)
+    public static void villagersBreedAtFourTimes(GameTestHelper helper) {
+        villagersBreed(helper, FAST, "4x");
+    }
+
+    /** Villagers breed at 1/4x: one baby, 275 to 324 of the breeder's own steps after its VillagerMakeLove starts. */
+    @GameTest(template = "empty", batch = "localtime_brain_villager_breed_quarter", timeoutTicks = 3600)
+    public static void villagersBreedAtQuarter(GameTestHelper helper) {
+        villagersBreed(helper, QUARTER, "1/4x");
+    }
+
+    /**
+     * Two adult unemployed villagers with 3 bread each ({@code canBreed}) stand 1 block apart on a stone island with
+     * three free beds (each may claim one as its home; one stays free for the child). They find each other through
+     * their own IDLE behaviours (InteractWith sets BREED_TARGET, the IDLE gate runs VillagerMakeLove). Set by hand:
+     * the food, movement speed 0, and the schedule {@code Schedule.EMPTY} (IDLE all day) so the test does not depend
+     * on the time of day. Pair 0 is inside the field, pair 1 the control outside.
+     */
+    private static void villagersBreed(GameTestHelper helper, int rate, String name) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+        Villager[][] v = new Villager[2][2];
+        BirthWatch[] w = new BirthWatch[2];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 c = centre(fx);
+                    BlockPos[] base = {
+                        BlockPos.containing(c.x + 2, c.y + 4, c.z - 1),
+                        BlockPos.containing(c.x + ServerConfig.radius() + 14, c.y + 4, c.z - 1)
+                    };
+                    for (int k = 0; k < 2; k++) {
+                        island(fx, base[k], -1, 6, -3, 4, Blocks.STONE);
+                        for (int z = -2; z <= 2; z += 2) {
+                            bed(fx.level(), base[k].offset(3, 1, z));
+                        }
+                        for (int j = 0; j < 2; j++) {
+                            Villager vil = create(fx, EntityType.VILLAGER);
+                            vil.setInvulnerable(true);
+                            vil.setPersistenceRequired();
+                            vil.setSilent(true);
+                            vil.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0);
+                            vil.getInventory().addItem(new ItemStack(Items.BREAD, 3));
+                            vil.getBrain().setSchedule(Schedule.EMPTY);
+                            vil.moveTo(base[k].getX() + 0.5, base[k].getY() + 1, base[k].getZ() + 0.5 + j, 0.0F,
+                                    0.0F);
+                            v[k][j] = fx.add(vil);
+                        }
+                    }
+                    for (int j = 0; j < 2; j++) {
+                        helper.assertTrue(fx.index().resolve(v[0][j].getX(), v[0][j].getY(), v[0][j].getZ()) != null,
+                                "pair 0 inside the field");
+                        helper.assertTrue(fx.index().resolve(v[1][j].getX(), v[1][j].getY(), v[1][j].getZ()) == null,
+                                "pair 1 outside every field");
+                    }
+                    // watched from before their first step: they can find each other at once
+                    for (int k = 0; k < 2; k++) {
+                        helper.assertTrue(v[k][0].canBreed() && v[k][1].canBreed(), "pair " + k + " can breed");
+                        w[k] = BirthWatch.on(fx, v[k], VillagerMakeLove.class);
+                    }
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(v[0][0], v[0][1], v[1][0], v[1][1]))
+                .thenWaitUntil(() -> helper.assertTrue(w[0].done && w[1].done, "waiting for births"))
+                .thenExecute(fx.step(() -> {
+                    LocalTime.LOGGER.info("W4d villagers breed at {}: inside {}; control {}", name, w[0], w[1]);
+                    helper.assertValueEqual(w[0].babies, 1, "babies of the pair at " + name);
+                    helper.assertValueEqual(w[1].babies, 1, "babies of the control pair");
+                    helper.assertTrue(w[0].steps >= 275 && w[0].steps <= 324,
+                            "own steps from VillagerMakeLove's start to birth at " + name + ": " + w[0].steps);
+                    helper.assertTrue(w[1].steps >= 275 && w[1].steps <= 324,
+                            "steps from VillagerMakeLove's start to birth at 1x: " + w[1].steps);
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    private static void bed(ServerLevel level, BlockPos foot) {
+        level.setBlockAndUpdate(foot, Blocks.RED_BED.defaultBlockState()
+                .setValue(BedBlock.FACING, Direction.EAST).setValue(BedBlock.PART, BedPart.FOOT));
+        level.setBlockAndUpdate(foot.east(), Blocks.RED_BED.defaultBlockState()
+                .setValue(BedBlock.FACING, Direction.EAST).setValue(BedBlock.PART, BedPart.HEAD));
+    }
+
+    /** Goats breed at 4x: one kid, 60 to 109 of the breeder's own steps after its AnimalMakeLove starts. */
+    @GameTest(template = "empty", batch = "localtime_brain_goat_breed_fast", timeoutTicks = 400)
+    public static void goatsBreedAtFourTimes(GameTestHelper helper) {
+        goatsBreed(helper, FAST, "4x");
+    }
+
+    /** Goats breed at 1/4x: one kid, 60 to 109 of the breeder's own steps after its AnimalMakeLove starts. */
+    @GameTest(template = "empty", batch = "localtime_brain_goat_breed_quarter", timeoutTicks = 1200)
+    public static void goatsBreedAtQuarter(GameTestHelper helper) {
+        goatsBreed(helper, QUARTER, "1/4x");
+    }
+
+    /**
+     * Two floating goats 1.5 blocks apart, long-jump and ram cooldowns set far ahead (so IDLE, which holds
+     * AnimalMakeLove, is their activity), both {@code setInLove(null)}. Pair 0 inside the field, pair 1 the control.
+     */
+    private static void goatsBreed(GameTestHelper helper, int rate, String name) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+        Goat[][] g = new Goat[2][2];
+        BirthWatch[] w = new BirthWatch[2];
+        long[] loveTick = new long[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 c = centre(fx);
+                    double out = ServerConfig.radius() + 6;
+                    for (int k = 0; k < 2; k++) {
+                        for (int j = 0; j < 2; j++) {
+                            Goat goat = create(fx, EntityType.GOAT);
+                            goat.getBrain().setMemory(MemoryModuleType.LONG_JUMP_COOLDOWN_TICKS, 1_000_000);
+                            goat.getBrain().setMemory(MemoryModuleType.RAM_COOLDOWN_TICKS, 1_000_000);
+                            goat.setInvulnerable(true);
+                            g[k][j] = place(fx, goat, c.add(k == 0 ? 2 : out, 3, j * 1.5));
+                        }
+                    }
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(g[0][0], g[0][1], g[1][0], g[1][1]))
+                .thenIdle(5) // sensors see the partner
+                .thenExecute(fx.step(() -> {
+                    loveTick[0] = fx.level().getGameTime();
+                    for (int k = 0; k < 2; k++) {
+                        g[k][0].setInLove(null);
+                        g[k][1].setInLove(null);
+                        w[k] = BirthWatch.on(fx, g[k], AnimalMakeLove.class);
+                    }
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(w[0].done && w[1].done, "waiting for both kids"))
+                .thenExecute(fx.step(() -> {
+                    LocalTime.LOGGER.info("W4d goats breed at {}: inside {} ({} ticks from in-love); control {}", name,
+                            w[0], w[0].birthTick - loveTick[0], w[1]);
+                    helper.assertValueEqual(w[0].babies, 1, "kids of the pair at " + name);
+                    helper.assertValueEqual(w[1].babies, 1, "kids of the control pair");
+                    helper.assertTrue(w[0].steps >= 60 && w[0].steps <= 109,
+                            "own steps from AnimalMakeLove's start to birth at " + name + ": " + w[0].steps);
+                    helper.assertTrue(w[1].steps >= 60 && w[1].steps <= 109,
+                            "steps from AnimalMakeLove's start to birth at 1x: " + w[1].steps);
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 11. A sniffer after a field (SnifferAi.Digging and FinishedDigging)
+
+    /** After 20 ticks in a 4x field (offset +60): a dig run to its time-out completes; an interrupted one does not. */
+    @GameTest(template = "empty", batch = "localtime_brain_sniffer_fast", timeoutTicks = 1500)
+    public static void snifferAfterFastField(GameTestHelper helper) {
+        snifferAfterField(helper, FAST, 20, "4x");
+    }
+
+    /** After 40 ticks in a 1/4x field (offset -30): the same. */
+    @GameTest(template = "empty", batch = "localtime_brain_sniffer_quarter", timeoutTicks = 1500)
+    public static void snifferAfterQuarterField(GameTestHelper helper) {
+        snifferAfterField(helper, QUARTER, 40, "1/4x");
+    }
+
+    /**
+     * Sniffers A (to complete) and B (to interrupt) spend {@code ticks} in the field without AI, C (control) stays outside;
+     * the field is then switched off. Each stands on its own grass island. SNIFFER_DIGGING is set on all three, which
+     * makes DIG their activity: {@code Digging} (160 to 180 steps) and then {@code FinishedDigging} (40 steps). A
+     * completed dig (Digging's stop sees {@code timedOut}) sets SNIFF_COOLDOWN, and FinishedDigging's completed stop
+     * stores the explored position (SNIFFER_EXPLORED_POSITIONS). B's SNIFFER_DIGGING is erased 150 steps into Digging,
+     * before its earliest time-out: its stop must not count as timed out (no SNIFF_COOLDOWN, nothing explored).
+     */
+    private static void snifferAfterField(GameTestHelper helper, int rate, int ticks, String name) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
+        Sniffer[] s = new Sniffer[3];
+        long[] offsets = new long[3];
+        int[] digStart = {-1, -1, -1};
+        boolean[] interrupted = new boolean[1];
+        boolean[] bChecked = new boolean[2]; // [0] checked, [1] result ok
+        String[] bState = new String[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 c = centre(fx);
+                    double out = ServerConfig.radius() + 8;
+                    BlockPos[] base = {
+                        BlockPos.containing(c.x + 2, c.y + 4, c.z - 4),
+                        BlockPos.containing(c.x - 4, c.y + 4, c.z - 4),
+                        BlockPos.containing(c.x + out, c.y + 4, c.z - 4)
+                    };
+                    for (int k = 0; k < 3; k++) {
+                        island(fx, base[k], -3, 3, -3, 6, Blocks.GRASS_BLOCK);
+                        Sniffer sn = create(fx, EntityType.SNIFFER);
+                        sn.setInvulnerable(true);
+                        sn.setNoAi(true);
+                        sn.moveTo(base[k].getX() + 0.5, base[k].getY() + 1, base[k].getZ() + 0.5, 0.0F, 0.0F);
+                        sn.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0);
+                        sn.setPersistenceRequired();
+                        sn.setSilent(true);
+                        s[k] = fx.add(sn);
+                    }
+                    for (int k = 0; k < 3; k++) {
+                        boolean inside = fx.index().resolve(s[k].getX(), s[k].getY(), s[k].getZ()) != null;
+                        helper.assertValueEqual(inside, k < 2, "sniffer " + k + " field membership");
+                    }
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(s))
+                .thenIdle(ticks)
+                .thenExecute(fx.step(() -> fx.manager.deactivate(owner)))
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    for (int k = 0; k < 3; k++) {
+                        offsets[k] = OwnTime.offsetOf(s[k]);
+                        Sniffer sn = s[k];
+                        sn.setNoAi(false);
+                        sn.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+                        sn.getBrain().setMemory(MemoryModuleType.SNIFFER_DIGGING, true);
+                        // what SnifferAi.updateActivity does after this step's brain tick; switched now so an IDLE
+                        // stroll cannot set a walk target first (at speed 0 it would block DIG for 500 to 700 steps)
+                        sn.getBrain().setActiveActivityIfPossible(Activity.DIG);
+                        int kk = k;
+                        TickProbe.everyEntityTick(sn, true, () -> {
+                            if (sn.isRemoved()) {
+                                return true;
+                            }
+                            boolean digging = sn.getBrain().getRunningBehaviors().stream()
+                                    .anyMatch(x -> x.getClass().getSimpleName().equals("Digging"));
+                            if (digStart[kk] < 0 && digging) {
+                                digStart[kk] = sn.tickCount;
+                            }
+                            if (kk == 1 && digStart[1] >= 0 && !interrupted[0]
+                                    && sn.tickCount - digStart[1] >= 150) {
+                                interrupted[0] = true;
+                                sn.getBrain().eraseMemory(MemoryModuleType.SNIFFER_DIGGING); // canStillUse fails
+                            } else if (kk == 1 && interrupted[0] && !bChecked[0]) {
+                                bChecked[0] = true;
+                                bState[0] = "cooldown " + sn.getBrain().hasMemoryValue(MemoryModuleType.SNIFF_COOLDOWN)
+                                        + ", explored " + sn.getBrain()
+                                                .hasMemoryValue(MemoryModuleType.SNIFFER_EXPLORED_POSITIONS)
+                                        + ", digging-run " + digging;
+                                bChecked[1] = !sn.getBrain().hasMemoryValue(MemoryModuleType.SNIFF_COOLDOWN)
+                                        && !sn.getBrain().hasMemoryValue(MemoryModuleType.SNIFFER_EXPLORED_POSITIONS)
+                                        && !digging;
+                                sn.setNoAi(true); // nothing more for B
+                                return true;
+                            }
+                            return kk != 1 && sn.getBrain().hasMemoryValue(MemoryModuleType.SNIFFER_EXPLORED_POSITIONS);
+                        });
+                    }
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(bChecked[0]
+                        && s[0].getBrain().hasMemoryValue(MemoryModuleType.SNIFFER_EXPLORED_POSITIONS)
+                        && s[2].getBrain().hasMemoryValue(MemoryModuleType.SNIFFER_EXPLORED_POSITIONS),
+                        "waiting for A and C to finish digging and B to be interrupted; dig starts " + digStart[0] + " " + digStart[1]
+                        + " " + digStart[2] + ", B checked " + bChecked[0] + ", running A " + s[0].getBrain().getRunningBehaviors()
+                        + " C " + s[2].getBrain().getRunningBehaviors() + ", A activity " + s[0].getBrain().getActiveNonCoreActivity()))
+                .thenExecute(fx.step(() -> {
+                    LocalTime.LOGGER.info("W4d sniffer after {}: offsets A {} B {} C {}; dig starts {} {} {}; A cooldown {}"
+                            + ", C cooldown {}; B after interruption: {}", name, offsets[0], offsets[1], offsets[2],
+                            digStart[0], digStart[1], digStart[2],
+                            s[0].getBrain().hasMemoryValue(MemoryModuleType.SNIFF_COOLDOWN),
+                            s[2].getBrain().hasMemoryValue(MemoryModuleType.SNIFF_COOLDOWN), bState[0]);
+                    helper.assertTrue(offsets[0] != 0L && offsets[1] != 0L, "A and B have an offset");
+                    helper.assertValueEqual(offsets[2], 0L, "the control's offset");
+                    helper.assertTrue(s[0].getBrain().hasMemoryValue(MemoryModuleType.SNIFF_COOLDOWN),
+                            "A's completed dig set SNIFF_COOLDOWN");
+                    helper.assertTrue(s[2].getBrain().hasMemoryValue(MemoryModuleType.SNIFF_COOLDOWN),
+                            "C's completed dig set SNIFF_COOLDOWN");
+                    helper.assertTrue(bChecked[1], "B's interrupted dig is not complete: " + bState[0]);
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 12. A goat's long jump at 8x (LongJumpToRandomPos)
+
+    /**
+     * A goat on a stone island next to a raised platform it cannot walk onto; its long-jump cooldown is erased. From
+     * the step LongJumpToRandomPos starts (it picks the platform on that step) to the jump (LONG_JUMP_MID_JUMP) is 40 of
+     * its own steps at 8x, 5 server ticks, as for the 1x control (40 steps, 40 ticks).
+     */
+    @GameTest(template = "empty", batch = "localtime_brain_goat_jump", timeoutTicks = 400)
+    public static void goatLongJumpsAtEightTimes(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        helper.assertValueEqual(fx.manager.activate(owner, EIGHT), ActivationResult.ACTIVATED, "activation");
+        Goat[] g = new Goat[2];
+        int[] start = {-1, -1};
+        int[] jump = {-1, -1};
+        long[] startTick = {-1L, -1L};
+        long[] jumpTick = {-1L, -1L};
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 c = centre(fx);
+                    BlockPos[] base = {
+                        BlockPos.containing(c.x + 1, c.y + 4, c.z),
+                        BlockPos.containing(c.x + ServerConfig.radius() + 8, c.y + 4, c.z)
+                    };
+                    for (int k = 0; k < 2; k++) {
+                        island(fx, base[k], -3, 6, -3, 3, Blocks.STONE);
+                        for (int x = 3; x <= 5; x++) {
+                            for (int z = -1; z <= 1; z++) {
+                                for (int y = 1; y <= 2; y++) {
+                                    fx.level().setBlockAndUpdate(base[k].offset(x, y, z), Blocks.STONE.defaultBlockState());
+                                }
+                            }
+                        }
+                        Goat goat = create(fx, EntityType.GOAT);
+                        goat.getBrain().setMemory(MemoryModuleType.LONG_JUMP_COOLDOWN_TICKS, 1_000_000);
+                        goat.getBrain().setMemory(MemoryModuleType.RAM_COOLDOWN_TICKS, 1_000_000);
+                        goat.setInvulnerable(true);
+                        goat.setPersistenceRequired();
+                        goat.setSilent(true);
+                        goat.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0);
+                        goat.moveTo(base[k].getX() + 0.5, base[k].getY() + 1, base[k].getZ() + 0.5, 0.0F, 0.0F);
+                        g[k] = fx.add(goat);
+                    }
+                    helper.assertTrue(fx.index().resolve(g[0].getX(), g[0].getY(), g[0].getZ()) != null, "goat 0 inside");
+                    helper.assertTrue(fx.index().resolve(g[1].getX(), g[1].getY(), g[1].getZ()) == null, "goat 1 outside");
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(g))
+                .thenIdle(10) // settle on the floor
+                .thenExecute(fx.step(() -> {
+                    for (int k = 0; k < 2; k++) {
+                        Goat goat = g[k];
+                        goat.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+                        goat.getBrain().eraseMemory(MemoryModuleType.LONG_JUMP_COOLDOWN_TICKS);
+                        int kk = k;
+                        TickProbe.everyEntityTick(goat, true, () -> {
+                            if (goat.isRemoved()) {
+                                return true;
+                            }
+                            if (start[kk] < 0 && goat.getBrain().getRunningBehaviors().stream()
+                                    .anyMatch(x -> x instanceof LongJumpToRandomPos)) {
+                                start[kk] = goat.tickCount;
+                                startTick[kk] = fx.level().getGameTime();
+                            }
+                            if (start[kk] >= 0 && goat.getBrain().hasMemoryValue(MemoryModuleType.LONG_JUMP_MID_JUMP)) {
+                                jump[kk] = goat.tickCount;
+                                jumpTick[kk] = fx.level().getGameTime();
+                                return true;
+                            }
+                            return false;
+                        });
+                    }
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(jump[0] >= 0 && jump[1] >= 0, "waiting for both jumps"))
+                .thenExecute(fx.step(() -> {
+                    LocalTime.LOGGER.info("W4d goat long jump: 8x {} own steps / {} ticks from start to jump, control {} "
+                            + "steps / {} ticks", jump[0] - start[0], jumpTick[0] - startTick[0], jump[1] - start[1],
+                            jumpTick[1] - startTick[1]);
+                    helper.assertValueEqual(jump[1] - start[1], 40, "1x: steps from start to jump");
+                    helper.assertValueEqual(jump[0] - start[0], 40, "8x: own steps from start to jump");
+                    helper.assertValueEqual(jumpTick[0] - startTick[0], 5L, "8x: ticks from start to jump");
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
     }
 
     // ---------------------------------------------------------------------------------------------------------------
