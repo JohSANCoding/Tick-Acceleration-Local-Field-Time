@@ -144,7 +144,9 @@ public final class IronsBridge {
     }
 
     private static void onPlayerTickPre(PlayerTickEvent.Pre event) {
-        if (STATES.isEmpty() || !(event.getEntity() instanceof ServerPlayer player)) {
+        // The type test comes first: in single player this event also fires on the client thread for client players,
+        // and STATES (a WeakHashMap, whose size check can remove stale entries) must be touched by the server thread only.
+        if (!(event.getEntity() instanceof ServerPlayer player) || STATES.isEmpty()) {
             return;
         }
         State state = STATES.get(player);
