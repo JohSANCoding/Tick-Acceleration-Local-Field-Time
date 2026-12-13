@@ -4,7 +4,17 @@
   "package": "localtime.mixin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "ServerLevelMixin"
+    "ServerLevelMixin",
+    "LevelBlockEntityTickMixin",
+    "RebindableTickerMixin",
+    "BoundTickerMixin",
+    "LevelChunkTickersMixin",
+    "HopperBlockEntityMixin",
+    "VanillaInventoryCodeHooksMixin",
+    "LocalTimeBeaconMixin",
+    "LocalTimeConduitMixin",
+    "LocalTimeDaylightDetectorMixin",
+    "LocalTimeTrialSpawnerMixin"
   ],
   "injectors": {
     "defaultRequire": 1
