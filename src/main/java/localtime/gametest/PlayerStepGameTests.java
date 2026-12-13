@@ -3,10 +3,13 @@ package localtime.gametest;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -15,6 +18,11 @@ import localtime.clock.StepClock;
 import localtime.config.ServerConfig;
 import localtime.field.ActivationResult;
 import localtime.step.PlayerStepper;
+import net.minecraft.advancements.AdvancementHolder;
+import net.minecraft.advancements.CriteriaTriggers;
+import net.minecraft.advancements.CriterionTrigger;
+import net.minecraft.advancements.critereon.ContextAwarePredicate;
+import net.minecraft.advancements.critereon.PlayerTrigger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -23,12 +31,15 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.ServerPlayerGameMode;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -38,11 +49,18 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.loot.LootContext;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
+import net.minecraft.world.level.storage.loot.predicates.LootItemConditionType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
@@ -845,6 +863,390 @@ public final class PlayerStepGameTests {
                     helper.assertTrue(!rig.fx.manager.isAuthorised(other), "the other player is not an operator");
                     helper.assertValueEqual(rec[0].steps(0), repeat(2, 8), "other player's steps per tick at 2x");
                     helper.assertValueEqual(rec[0].steps(1), repeat(1, 8), "control's steps per tick");
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // The periodic LOCATION trigger stays on the server's clock (finding F1)
+
+    @GameTest(template = "empty", batch = "localtime_player_location_fast", timeoutTicks = 400)
+    public static void locationTriggerFiresEveryTwentyServerTicksAtFourTimes(GameTestHelper helper) {
+        locationTrigger(helper, FAST);
+    }
+
+    @GameTest(template = "empty", batch = "localtime_player_location_quarter", timeoutTicks = 400)
+    public static void locationTriggerFiresEveryTwentyServerTicksAtQuarterRate(GameTestHelper helper) {
+        locationTrigger(helper, QUARTER);
+    }
+
+    /**
+     * {@code ServerPlayer.doTick} fires {@code CriteriaTriggers.LOCATION} when its {@code tickCount % 20 == 0} test
+     * holds, once per server tick. Observed through the trigger itself: a listener on the subject's advancements whose
+     * player condition records the server tick each time the trigger evaluates it (and returns false, so the listener
+     * is never awarded or removed). The subject's counter is set to 4001 (not a multiple of 4) at the end of a server
+     * tick; over the next 100 server ticks the trigger must fire exactly 5 times, 20 server ticks apart. With the local
+     * counter it would never fire at 4x (the counter stays odd) and fire on 4 consecutive ticks at 1/4x.
+     */
+    private static void locationTrigger(GameTestHelper helper, int rate) {
+        Rig rig = new Rig(helper);
+        ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
+        int window = 100;
+        List<Integer> fired = new ArrayList<>();
+        boolean[] recording = {false};
+        int[] ticks = {-1};
+        helper.startSequence()
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject))
+                .thenExecute(rig.fx.step(() -> rig.activate(subject, rate)))
+                .thenIdle(2)
+                .thenExecute(rig.fx.step(() -> {
+                    CriterionTrigger.Listener<PlayerTrigger.TriggerInstance> listener =
+                            locationProbe(subject, fired, recording);
+                    CriteriaTriggers.LOCATION.addPlayerListener(subject.getAdvancements(), listener);
+                    rig.fx.onCleanup(() -> CriteriaTriggers.LOCATION.removePlayerListener(subject.getAdvancements(),
+                            listener));
+                    ConnectionDriver.afterEachServerTick(() -> {
+                        if (ticks[0] < 0) {
+                            subject.tickCount = 4001;
+                            ticks[0] = 0;
+                            recording[0] = true;
+                            return false;
+                        }
+                        if (++ticks[0] < window) {
+                            return false;
+                        }
+                        recording[0] = false;
+                        return true;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(ticks[0] >= window, "waiting for " + window + " server ticks"))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    helper.assertValueEqual(fired.size(), 5, "LOCATION trigger runs in " + window
+                            + " server ticks (server ticks " + fired + ")");
+                    for (int i = 1; i < fired.size(); i++) {
+                        helper.assertValueEqual(fired.get(i) - fired.get(i - 1), 20,
+                                "server ticks between LOCATION trigger runs (" + fired + ")");
+                    }
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    /** A LOCATION listener for {@code subject} that records the server tick of every trigger run while recording. */
+    private static CriterionTrigger.Listener<PlayerTrigger.TriggerInstance> locationProbe(ServerPlayer subject,
+            List<Integer> fired, boolean[] recording) {
+        LootItemCondition probe = new LootItemCondition() {
+            @Override
+            public LootItemConditionType getType() {
+                return null; // never serialised
+            }
+
+            @Override
+            public boolean test(LootContext context) {
+                if (recording[0] && context.getParamOrNull(LootContextParams.THIS_ENTITY) == subject) {
+                    fired.add(subject.server.getTickCount());
+                }
+                return false;
+            }
+        };
+        PlayerTrigger.TriggerInstance instance =
+                new PlayerTrigger.TriggerInstance(Optional.of(ContextAwarePredicate.create(probe)));
+        AdvancementHolder holder =
+                new AdvancementHolder(ResourceLocation.fromNamespaceAndPath(LocalTime.MODID, "test/location_probe"), null);
+        return new CriterionTrigger.Listener<>(instance, holder, "probe");
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // One decision per tick in any level (finding F2)
+
+    /**
+     * At 1/4x, in a tick whose decision is 0 steps, the subject is moved to the nether after its level path (from the
+     * nether's {@code LevelTickEvent.Post}, after the test level's entity loop) and before its connection path. That
+     * tick it must take exactly the decided 0 steps ({@code Player.tick} runs) and its counter must change by 0 from
+     * the snapshot.
+     */
+    @GameTest(template = "empty", batch = "localtime_player_level_change", timeoutTicks = 400)
+    public static void levelChangeBetweenThePathsKeepsTheTicksDecision(GameTestHelper helper) {
+        Rig rig = new Rig(helper);
+        ServerPlayer owner = rig.player("lt-owner", true, rig.ownerFeet(), Layout.FLOOR);
+        ServerPlayer subject = rig.player("lt-subject", false, rig.subjectFeet(), Layout.FLOOR);
+        ServerLevel nether = rig.level().getServer().getLevel(Level.NETHER);
+        // decided, Player.tick runs at the snapshot, counter at the snapshot, runs that tick, counter change, in nether
+        int[] rec = {-1, 0, 0, -1, 0, 0};
+        helper.startSequence()
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, subject))
+                .thenExecute(rig.fx.step(() -> rig.activate(owner, QUARTER)))
+                .thenIdle(6)
+                .thenExecute(rig.fx.step(() -> {
+                    helper.assertTrue(nether != null && nether != rig.level(), "the nether must be another level");
+                    TickProbe.everyLevelTick(rig.level(), false, () -> {
+                        // LevelTickEvent.Pre at normal priority: after this tick's snapshot.
+                        if (PlayerStepper.stepsThisTick(subject) != 0) {
+                            return false;
+                        }
+                        rec[0] = 0;
+                        rec[1] = PlayerProbe.steps(subject);
+                        rec[2] = subject.tickCount;
+                        TickProbe.everyLevelTick(nether, true, () -> {
+                            Vec3 at = subject.position();
+                            subject.teleportTo(nether, at.x, 100.0, at.z, 0.0F, 0.0F);
+                            ConnectionDriver.afterEachServerTick(() -> {
+                                rec[3] = PlayerProbe.steps(subject) - rec[1];
+                                rec[4] = subject.tickCount - rec[2];
+                                rec[5] = subject.level() == nether ? 1 : 0;
+                                rig.place(subject, rig.subjectFeet());
+                                return true;
+                            });
+                            return true;
+                        });
+                        return true;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(rec[3] >= 0, "waiting for the level change"))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    helper.assertValueEqual(rec[5], 1, "the subject was in the nether at its connection path");
+                    helper.assertValueEqual(rec[3], rec[0], "Player.tick runs in the tick decided " + rec[0]);
+                    helper.assertValueEqual(rec[4], rec[3], "tickCount change from the snapshot in that tick");
+                    helper.assertTrue(subject.level() == rig.level(), "the subject is back in the test level");
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // The tick counter when another mod cancels the level path (finding F3)
+
+    @GameTest(template = "empty", batch = "localtime_player_cancelled_fast", timeoutTicks = 400)
+    public static void counterFollowsStepsWhenTheLevelPathIsCancelledAtFourTimes(GameTestHelper helper) {
+        cancelledLevelPath(helper, FAST);
+    }
+
+    @GameTest(template = "empty", batch = "localtime_player_cancelled_quarter", timeoutTicks = 400)
+    public static void counterFollowsStepsWhenTheLevelPathIsCancelledAtQuarterRate(GameTestHelper helper) {
+        cancelledLevelPath(helper, QUARTER);
+    }
+
+    /**
+     * An {@code EntityTickEvent.Pre} listener cancels the subject's level-path tick for 20 server ticks (vanilla has
+     * already incremented the counter by then; {@code ServerPlayer.tick} does not run, so the mining clock does not
+     * move). Over that window the counter must change by exactly the number of {@code Player.tick} runs, which is the
+     * field's 20 * rate / 4.
+     */
+    private static void cancelledLevelPath(GameTestHelper helper, int rate) {
+        Rig rig = new Rig(helper);
+        ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
+        int window = 20;
+        // Player.tick runs, counter, mining clock at the start; their changes over the window; ticks taken
+        int[] rec = {0, 0, 0, -1, 0, 0, -1};
+        rig.fx.onCleanup(() -> CANCELLED_LEVEL_PATH.remove(subject));
+        helper.startSequence()
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject))
+                .thenExecute(rig.fx.step(() -> rig.activate(subject, rate)))
+                .thenIdle(2)
+                .thenExecute(rig.fx.step(() -> ConnectionDriver.afterEachServerTick(() -> {
+                    if (rec[6] < 0) {
+                        rec[0] = PlayerProbe.steps(subject);
+                        rec[1] = subject.tickCount;
+                        rec[2] = gameTicks(subject);
+                        cancelLevelPath(subject);
+                        rec[6] = 0;
+                        return false;
+                    }
+                    if (++rec[6] < window) {
+                        return false;
+                    }
+                    CANCELLED_LEVEL_PATH.remove(subject);
+                    rec[4] = subject.tickCount - rec[1];
+                    rec[5] = gameTicks(subject) - rec[2];
+                    rec[3] = PlayerProbe.steps(subject) - rec[0];
+                    return true;
+                })))
+                .thenWaitUntil(() -> helper.assertTrue(rec[3] >= 0, "waiting for " + window + " server ticks"))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    helper.assertValueEqual(rec[5], 0, "mining clock ticks while the level path is cancelled");
+                    helper.assertValueEqual(rec[3], window * rate / 4, "Player.tick runs in the window");
+                    helper.assertValueEqual(rec[4], rec[3], "tickCount change over the window");
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    /** Players whose {@code EntityTickEvent.Pre} is cancelled (as another mod might). */
+    private static final Set<Entity> CANCELLED_LEVEL_PATH = Collections.newSetFromMap(new IdentityHashMap<>());
+    private static boolean cancelListener;
+
+    private static void cancelLevelPath(ServerPlayer player) {
+        if (!cancelListener) {
+            cancelListener = true;
+            NeoForge.EVENT_BUS.addListener(EntityTickEvent.Pre.class, e -> {
+                if (!CANCELLED_LEVEL_PATH.isEmpty() && CANCELLED_LEVEL_PATH.contains(e.getEntity())) {
+                    e.setCanceled(true);
+                }
+            });
+        }
+        CANCELLED_LEVEL_PATH.add(player);
+    }
+
+    /** The mining clock ({@code ServerPlayerGameMode.gameTicks}): one per run of its {@code tick()}. */
+    private static int gameTicks(ServerPlayer p) {
+        try {
+            java.lang.reflect.Field f = ServerPlayerGameMode.class.getDeclaredField("gameTicks");
+            f.setAccessible(true);
+            return f.getInt(p.gameMode);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("ServerPlayerGameMode.gameTicks", e);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Eligibility rechecked at the first use of the decision (finding F4)
+
+    @GameTest(template = "empty", batch = "localtime_player_recheck_fast", timeoutTicks = 400)
+    public static void mountOrSpectatorAfterTheSnapshotIsOrdinaryAtFourTimes(GameTestHelper helper) {
+        eligibilityRecheck(helper, FAST);
+    }
+
+    @GameTest(template = "empty", batch = "localtime_player_recheck_quarter", timeoutTicks = 400)
+    public static void mountOrSpectatorAfterTheSnapshotIsOrdinaryAtQuarterRate(GameTestHelper helper) {
+        eligibilityRecheck(helper, QUARTER);
+    }
+
+    /**
+     * After the snapshot of a tick whose decision is not one step (4 at 4x; a 0-step tick at 1/4x, where the phase
+     * would also advance) and before the entity loop, the subject is made a passenger of a pig, and in a later such
+     * tick a spectator. In that tick it must take exactly one step on each path (one mining clock tick on the level
+     * path, one {@code Player.tick} on the connection path, counter +1) and its stored phase must be unchanged.
+     */
+    private static void eligibilityRecheck(GameTestHelper helper, int rate) {
+        Rig rig = new Rig(helper);
+        ServerPlayer owner = rig.player("lt-owner", true, rig.ownerFeet(), Layout.FLOOR);
+        ServerPlayer subject = rig.player("lt-subject", false, rig.subjectFeet(), Layout.FLOOR);
+        Pig[] pig = new Pig[1];
+        int[][] res = new int[2][];
+        helper.startSequence()
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, subject))
+                .thenExecute(rig.fx.step(() -> {
+                    Pig p = EntityType.PIG.create(rig.level());
+                    helper.assertTrue(p != null, "pig");
+                    Vec3 at = Vec3.atBottomCenterOf(rig.subjectFeet().east(2));
+                    p.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+                    p.setNoAi(true);
+                    p.setNoGravity(true);
+                    p.setInvulnerable(true);
+                    p.setPersistenceRequired();
+                    p.setSilent(true);
+                    pig[0] = rig.fx.add(p);
+                    rig.activate(owner, rate);
+                }))
+                .thenIdle(4)
+                .thenExecute(rig.fx.step(() -> armRecheck(rig, subject, res, 0, s -> s.startRiding(pig[0], true))))
+                .thenWaitUntil(() -> helper.assertTrue(res[0] != null, "waiting for the mounted tick"))
+                .thenExecute(rig.fx.step(() -> {
+                    helper.assertTrue(subject.getVehicle() == pig[0], "the subject rode the pig");
+                    subject.stopRiding();
+                    rig.place(subject, rig.subjectFeet());
+                }))
+                .thenIdle(4)
+                .thenExecute(rig.fx.step(() -> armRecheck(rig, subject, res, 1, s -> s.setGameMode(GameType.SPECTATOR))))
+                .thenWaitUntil(() -> helper.assertTrue(res[1] != null, "waiting for the spectator tick"))
+                .thenExecute(rig.fx.step(() -> {
+                    subject.setGameMode(GameType.SURVIVAL);
+                    rig.assertNoErrors();
+                    String[] what = {"made a passenger", "made a spectator"};
+                    for (int i = 0; i < 2; i++) {
+                        int[] r = res[i];
+                        helper.assertTrue(r[0] != 1, what[i] + ": the tick's preview must not be one step: " + r[0]);
+                        helper.assertValueEqual(r[3], 1, what[i] + " after the snapshot (preview " + r[0]
+                                + "): Player.tick runs that tick");
+                        helper.assertValueEqual(r[4], 1, what[i] + ": mining clock ticks on the level path");
+                        helper.assertValueEqual(r[5], 1, what[i] + ": tickCount change");
+                        helper.assertValueEqual(r[2], r[1], what[i] + ": stored phase at the end of the tick");
+                    }
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * From the next {@code LevelTickEvent.Pre} (after the snapshot, before the entity loop) whose decision for
+     * {@code subject} is not one step: applies {@code change} and records into {@code res[i]} the preview steps, the
+     * phase before and after the tick, and that tick's {@code Player.tick} runs, mining clock ticks and counter change.
+     */
+    private static void armRecheck(Rig rig, ServerPlayer subject, int[][] res, int i, Consumer<ServerPlayer> change) {
+        TickProbe.everyLevelTick(rig.level(), false, () -> {
+            int preview = PlayerStepper.stepsThisTick(subject);
+            if (preview == 1) {
+                return false;
+            }
+            int[] r = {preview, PlayerStepper.phaseOf(subject), 0, PlayerProbe.steps(subject), gameTicks(subject),
+                    subject.tickCount};
+            change.accept(subject);
+            ConnectionDriver.afterEachServerTick(() -> {
+                res[i] = new int[] {r[0], r[1], PlayerStepper.phaseOf(subject), PlayerProbe.steps(subject) - r[3],
+                        gameTicks(subject) - r[4], subject.tickCount - r[5]};
+                return true;
+            });
+            return true;
+        });
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // Leaving every field while frozen drops the phase (finding F5)
+
+    /**
+     * At 1/4x, with a non-zero phase, the server is frozen; the subject is moved out of every field for 3 frozen ticks
+     * and back in for one more, then the server is unfrozen. The phase must be 0 by then, and the next 4 ticks must
+     * follow the clock from phase 0 (0, 0, 0, 1).
+     */
+    @GameTest(template = "empty", batch = "localtime_player_freeze_exit", timeoutTicks = 400)
+    public static void leavingEveryFieldWhileFrozenDropsThePhase(GameTestHelper helper) {
+        Rig rig = new Rig(helper);
+        ServerPlayer owner = rig.player("lt-owner", true, rig.ownerFeet(), Layout.FLOOR);
+        ServerPlayer b = rig.player("lt-b", false, rig.subjectFeet(), Layout.FLOOR);
+        BlockPos outside = rig.subjectFeet().west(ServerConfig.radius() + 10);
+        rig.floor(outside);
+        PerTick[] after = new PerTick[1];
+        int[] phases = {-1, -1, -1}; // first frozen tick, last frozen tick outside, frozen tick back inside
+        helper.startSequence()
+                .thenWaitUntil(() -> {
+                    rig.fx.assertEntityTicking(owner, b);
+                    rig.fx.assertPositionsTicking(Vec3.atBottomCenterOf(outside));
+                })
+                .thenExecute(rig.fx.step(() -> rig.activate(owner, QUARTER)))
+                .thenWaitUntil(() -> helper.assertTrue(PlayerStepper.phaseOf(b) == 2, "waiting for phase 2"))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.fx.freeze();
+                    int[] k = {0};
+                    ConnectionDriver.afterEachServerTick(() -> {
+                        k[0]++;
+                        if (k[0] == 1) {
+                            phases[0] = PlayerStepper.phaseOf(b);
+                            rig.place(b, outside);
+                        } else if (k[0] == 4) {
+                            phases[1] = PlayerStepper.phaseOf(b);
+                            rig.place(b, rig.subjectFeet());
+                        } else if (k[0] == 5) {
+                            phases[2] = PlayerStepper.phaseOf(b);
+                            rig.fx.unfreezeNow();
+                            after[0] = PerTick.start(rig, 4, b);
+                            return true;
+                        }
+                        return false;
+                    });
+                }))
+                .thenWaitUntil(() -> PerTick.assertDone(helper, after[0]))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    helper.assertTrue(phases[0] != 0, "the phase held while frozen inside the field must not be 0");
+                    helper.assertValueEqual(phases[1], 0, "phase after 3 frozen ticks outside every field (held "
+                            + phases[0] + ")");
+                    helper.assertValueEqual(phases[2], 0, "phase after a frozen tick back inside");
+                    helper.assertValueEqual(after[0].steps(0), expectedSteps(0, QUARTER, 4),
+                            "steps per tick after unfreezing, from phase 0");
                 }))
                 .thenExecute(rig.fx::cleanup)
                 .thenSucceed();
