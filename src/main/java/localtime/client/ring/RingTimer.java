@@ -20,6 +20,8 @@ public final class RingTimer {
     private int radius;
     private int remaining;
     private int shownRate;
+    /** Set by {@link #onClone}: the next tick takes the own field's state as it finds it, without a ring. */
+    private boolean settling;
 
     /**
      * Once per client tick: the own field's state as the server reports it, and the server's radius (0 if unknown,
@@ -33,7 +35,9 @@ public final class RingTimer {
         if (radius > 0) {
             this.radius = radius;
         }
-        if (active != this.active || rate != this.rate) {
+        if (settling) {
+            settling = false;
+        } else if (active != this.active || rate != this.rate) {
             remaining = DURATION_TICKS;
             // A ring for "turned off" carries rate 0; the renderer draws it neutral.
             shownRate = rate;
@@ -49,6 +53,21 @@ public final class RingTimer {
         radius = 0;
         remaining = 0;
         shownRate = 0;
+        settling = false;
+    }
+
+    /**
+     * The local player was replaced (respawn or dimension change): the ring belonged to the old place. Ends any ring,
+     * the persistent outline included, at once, and the next {@link #tick} records the own field's state as it finds it without starting a ring, so
+     * the state the client drops on a transfer does not read as "turned off" at the arrival point. Changes after that
+     * tick ring as usual. The radius, a server setting, is kept.
+     */
+    public void onClone() {
+        active = false;
+        rate = 0;
+        remaining = 0;
+        shownRate = 0;
+        settling = true;
     }
 
     /** Whether a ring should be drawn now. */

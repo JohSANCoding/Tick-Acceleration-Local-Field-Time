@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
 import java.util.UUID;
 import localtime.field.Field;
 import org.junit.jupiter.api.Test;
@@ -83,6 +84,81 @@ class HudLineTest {
         assertEquals("FAST 4× · 8 m", text(line));
         // Without settings there is no radius to show.
         assertNull(HudLine.of(ME, true, 16, 0, null));
+    }
+
+    // ---- resolve: the current own state substituted for the list's own entry ----
+
+    /** The local player stands at (0, 64, 0). */
+    private static HudLine at(boolean ownActive, int ownRate, List<Field> fields) {
+        return HudLine.resolve(ME, ownActive, ownRate, 8, fields, 0, 64, 0);
+    }
+
+    @Test
+    void replyTurningOnNewerThanListIsNotOverriddenByANearbyField() {
+        // Another 2x field centred two blocks away covers the player; the own 4x reply arrived before the list.
+        List<Field> stale = List.of(new Field(OTHER, 2, 64, 0, 8, 8));
+        HudLine line = at(true, 16, stale);
+        assertEquals(HudLine.Kind.OWN, line.kind());
+        assertEquals("FAST 4× · 8 m", text(line));
+    }
+
+    @Test
+    void replyTurningOffNewerThanListShowsTheOtherFieldThatCoversThePlayer() {
+        // The list still has the own 4x entry (which won, at distance zero) and another 2x field two blocks away.
+        List<Field> stale = List.of(new Field(ME, 0, 64, 0, 8, 16), new Field(OTHER, 2, 64, 0, 8, 8));
+        HudLine line = at(false, 0, stale);
+        assertEquals(HudLine.Kind.OTHER, line.kind());
+        assertEquals("FAST 2× · 8 m · another player's field", text(line));
+        // With nothing else around, off shows nothing.
+        assertNull(at(false, 0, List.of(new Field(ME, 0, 64, 0, 8, 16))));
+    }
+
+    @Test
+    void replyChangingTheRateNewerThanListShowsTheNewRate() {
+        HudLine line = at(true, 32, List.of(new Field(ME, 0, 64, 0, 8, 16)));
+        assertEquals("FAST 8× · 8 m", text(line));
+    }
+
+    @Test
+    void listNewerThanReplyIsUsedAsIs() {
+        // The own state already follows the list (ClientFieldState takes the newer); own entry substituted in place.
+        assertEquals(HudLine.Kind.OWN, at(true, 16, List.of(new Field(ME, 0, 64, 0, 8, 16))).kind());
+        assertEquals(HudLine.Kind.OVERRIDDEN,
+                at(true, 16, List.of(new Field(ME, 0, 64, 0, 8, 16), new Field(new UUID(0, 1), 0, 64, 0, 8, 2)))
+                        .kind(), "a coincident field with a lower UUID governs");
+        assertEquals(HudLine.Kind.OWN,
+                at(true, 16, List.of(new Field(ME, 0, 64, 0, 8, 16), new Field(OTHER, 0, 64, 0, 8, 2))).kind(),
+                "a coincident field with a higher UUID does not");
+    }
+
+    @Test
+    void coincidentCentreTieGoesToTheLowerSignedUuid() {
+        // Signed order: a UUID with a negative most-significant half sorts before ME (0, 5).
+        UUID lower = new UUID(-1L, 0L);
+        UUID higher = new UUID(0L, 9L);
+        HudLine lost = at(true, 16, List.of(new Field(lower, 0, 64, 0, 8, 2)));
+        assertEquals(HudLine.Kind.OVERRIDDEN, lost.kind());
+        assertEquals("SLOW ½× · 8 m · another field overrides your 4×", text(lost));
+        HudLine won = at(true, 16, List.of(new Field(higher, 0, 64, 0, 8, 2)));
+        assertEquals(HudLine.Kind.OWN, won.kind());
+        // Not coincident: the own field at distance zero wins whatever the UUIDs.
+        assertEquals(HudLine.Kind.OWN, at(true, 16, List.of(new Field(lower, 0.001, 64, 0, 8, 2))).kind());
+    }
+
+    @Test
+    void ownOnWithoutAnyListUsesTheServersRadius() {
+        assertEquals("FAST 4× · 8 m", text(at(true, 16, List.of())));
+        assertNull(at(false, 0, List.of()));
+        // Settings unknown: the list's own entry lends its radius; with neither there is nothing to show.
+        assertEquals("FAST 4× · 6 m",
+                text(HudLine.resolve(ME, true, 16, 0, List.of(new Field(ME, 0, 64, 0, 6, 16)), 0, 64, 0)));
+        assertNull(HudLine.resolve(ME, true, 16, 0, List.of(), 0, 64, 0));
+    }
+
+    @Test
+    void anotherFieldOutOfReachIsIgnored() {
+        assertNull(at(false, 0, List.of(new Field(OTHER, 20, 64, 0, 8, 8))));
+        assertEquals(HudLine.Kind.OWN, at(true, 16, List.of(new Field(OTHER, 20, 64, 0, 8, 8))).kind());
     }
 
     @Test

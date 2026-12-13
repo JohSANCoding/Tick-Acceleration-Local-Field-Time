@@ -3,15 +3,19 @@ package localtime.client.control;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 
 /**
- * The two key mappings (G toggle, V cycle) in their own "Local Time" category, and their polling. Client only.
+ * The two key mappings (G toggle, V cycle) in their own "Local Time" category, and their input handling. Client only.
  *
- * <p>Registered in {@link RegisterKeyMappingsEvent} (mod bus). Polled from {@code ClientTickEvent.Post} (game bus),
- * which {@code Minecraft.tick} fires once per ordinary client tick: the polling does not depend on the local player's
- * own simulation speed.
+ * <p>Registered in {@link RegisterKeyMappingsEvent} (mod bus). Each press is decided at its input event
+ * ({@link InputEvent.Key} and {@link InputEvent.MouseButton.Post}, game bus, fired on the client main thread right
+ * after vanilla has added the mapping's clicks for that physical event) and queued in a {@link PressQueue}; the queue
+ * is dispatched from {@code ClientTickEvent.Post} (game bus), which {@code Minecraft.tick} fires once per ordinary
+ * client tick, so the dispatch does not depend on the local player's own simulation speed. Going through the mappings
+ * follows rebinding, mouse bindings, menus and debug chords as vanilla decides them.
  */
 public final class ControlKeys {
     public static final String CATEGORY = "key.categories.localtime";
@@ -21,8 +25,7 @@ public final class ControlKeys {
     static final KeyMapping CYCLE = new KeyMapping("key.localtime.cycle", KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM, InputConstants.KEY_V, CATEGORY);
 
-    private static final KeyLatch TOGGLE_LATCH = new KeyLatch();
-    private static final KeyLatch CYCLE_LATCH = new KeyLatch();
+    private static final PressQueue QUEUE = new PressQueue();
 
     private ControlKeys() {
     }
@@ -32,24 +35,42 @@ public final class ControlKeys {
         event.register(CYCLE);
     }
 
+    /** A keyboard key was pressed, repeated or released; vanilla has already handled it. */
+    public static void onKeyInput(InputEvent.Key event) {
+        take(event.getAction());
+    }
+
+    /** A mouse button was pressed or released; vanilla has already handled it. */
+    public static void onMouseButton(InputEvent.MouseButton.Post event) {
+        take(event.getAction());
+    }
+
     /**
-     * Once per client tick. Drains both keys' clicks every tick; acts only when there is a player and a level and no
-     * screen or loading overlay is open, and only on a press that follows a release.
+     * Once per client tick: runs the presses queued since the last tick, in order, if there is a player and a level and
+     * no screen or loading overlay is open; otherwise drops them. Then drains any clicks not taken at an input event,
+     * without acting on them.
      */
     public static void tick(Minecraft mc, FieldControls controls) {
-        int toggleClicks = drain(TOGGLE);
-        int cycleClicks = drain(CYCLE);
-        if (mc.player == null || mc.level == null || mc.screen != null || mc.getOverlay() != null) {
-            TOGGLE_LATCH.suppress();
-            CYCLE_LATCH.suppress();
-            return;
-        }
-        if (TOGGLE_LATCH.poll(toggleClicks, TOGGLE.isDown())) {
-            controls.toggle();
-        }
-        if (CYCLE_LATCH.poll(cycleClicks, CYCLE.isDown())) {
-            controls.cycle();
-        }
+        boolean gameplayInput = mc.player != null && mc.level != null && mc.screen == null && mc.getOverlay() == null;
+        QUEUE.tick(gameplayInput, action -> {
+            switch (action) {
+                case TOGGLE -> controls.toggle();
+                case CYCLE -> controls.cycle();
+            }
+        });
+        drain(TOGGLE);
+        drain(CYCLE);
+    }
+
+    /** Drops queued presses (login, logout). */
+    public static void reset() {
+        QUEUE.clear();
+    }
+
+    /** Takes the clicks this input event added to each mapping and queues at most one action per mapping. */
+    private static void take(int glfwAction) {
+        QUEUE.onInput(PressQueue.Action.TOGGLE, glfwAction, drain(TOGGLE));
+        QUEUE.onInput(PressQueue.Action.CYCLE, glfwAction, drain(CYCLE));
     }
 
     private static int drain(KeyMapping key) {

@@ -100,6 +100,18 @@ public final class ClientFields {
         return STATE.effectiveFieldAt(root.getX(), root.getY(), root.getZ(), entry -> centreOf(level, entry));
     }
 
+    /**
+     * The current dimension's fields as last sent, centred at their owners' root vehicles where the client tracks
+     * them; empty when there is no level. Includes the local player's own entry as the list has it.
+     */
+    public static List<Field> locatedFields() {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null) {
+            return List.of();
+        }
+        return STATE.located(entry -> centreOf(level, entry));
+    }
+
     /** The rate in quarter-steps at the local player: the governing field's, or normal (4). */
     public static int effectiveRateHere() {
         Field f = effectiveFieldHere();

@@ -274,7 +274,21 @@ class FieldControlsTest {
         selected = 8;
         controls.cycle();
         assertEquals(8, selected);
+        assertEquals(0, saves, "an unchanged selection is not written to the config");
         assertEquals("Preset: FAST 2×", lastShown());
+        assertEquals(1, shown.size());
+    }
+
+    @Test
+    void cycleWithSingleEntryNotYetSelectedWritesIt() {
+        settings(List.of(8));
+        selected = 16;
+        controls.cycle();
+        assertEquals(8, selected);
+        assertEquals(1, saves);
+        controls.cycle();
+        assertEquals(1, saves);
+        assertEquals(2, shown.size());
     }
 
     @Test
@@ -311,6 +325,22 @@ class FieldControlsTest {
         accept(last());
         controls.cycle();
         assertEquals(1, sent.size());
+        assertEquals(0, saves);
+        assertEquals("Preset: FAST 4×", lastShown());
+    }
+
+    @Test
+    void cycleWhileOnAtAnotherRateThanTheSingleSelectedPresetStillRequestsIt() {
+        // The field runs at 8x (accepted earlier); the server now offers only 4x, which is already selected.
+        controls.cycle(); // selected 32
+        controls.toggle();
+        accept(last()); // on at 8x
+        settings(List.of(16));
+        selected = 16;
+        int savesBefore = saves;
+        controls.cycle();
+        assertEquals(savesBefore, saves);
+        assertEquals(new Sent(true, 16, 2), last());
     }
 
     @Test

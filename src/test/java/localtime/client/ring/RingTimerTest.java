@@ -100,6 +100,61 @@ class RingTimerTest {
     }
 
     @Test
+    void transferWhileTheRingIsActiveShowsNoRingAfterwards() {
+        timer.tick(true, 16, 8);
+        ticks(5, true, 16);
+        assertTrue(timer.visible(false));
+        // Dimension change: the client drops the own state (off) until the new dimension's list arrives.
+        timer.onClone();
+        assertFalse(timer.visible(false));
+        assertFalse(timer.visible(true));
+        timer.tick(false, 0, 8);
+        assertFalse(timer.visible(false), "no 'turned off' ring at the arrival point");
+        assertFalse(timer.visible(true));
+        ticks(40, false, 0);
+        assertFalse(timer.visible(true));
+        assertEquals(8, timer.radius(), "the server's radius is kept");
+    }
+
+    @Test
+    void transferWhileTheRingIsFadingShowsNoRingAfterwards() {
+        timer.tick(true, 16, 8);
+        timer.tick(false, 0, 8); // turned off: white ring
+        ticks(RingTimer.DURATION_TICKS - RingTimer.FADE_TICKS + 3, false, 0);
+        assertTrue(timer.alpha(0.0F, false) > 0.0F && timer.alpha(0.0F, false) < 1.0F, "fading");
+        timer.onClone();
+        assertFalse(timer.visible(false), "a fading ring does not travel with the player");
+        assertEquals(0.0F, timer.alpha(0.0F, false));
+        timer.tick(false, 0, 8);
+        assertFalse(timer.visible(false));
+    }
+
+    @Test
+    void transferWithPersistentOutlineAndActiveFieldShowsNothingOnceTheFieldIsGone() {
+        timer.tick(true, 16, 8);
+        ticks(100, true, 16);
+        assertTrue(timer.visible(true));
+        timer.onClone();
+        timer.tick(false, 0, 8);
+        assertFalse(timer.visible(true));
+    }
+
+    @Test
+    void afterATransferAChangeRingsAgainAndAnInPlaceOffStillFlashesWhite() {
+        timer.tick(true, 16, 8);
+        timer.onClone();
+        timer.tick(false, 0, 8); // arrival, own state dropped: settles silently
+        timer.tick(true, 32, 8); // turned on in the new dimension
+        assertTrue(timer.visible(false));
+        assertEquals(32, timer.shownRate(false));
+        ticks(40, true, 32);
+        timer.tick(false, 0, 8); // turned off in place
+        assertTrue(timer.visible(false));
+        assertEquals(0, timer.shownRate(false), "neutral (white) 'turned off' ring");
+        assertEquals(1.0F, timer.alpha(0.0F, false));
+    }
+
+    @Test
     void resetClearsEverything() {
         timer.tick(true, 16, 8);
         timer.reset();

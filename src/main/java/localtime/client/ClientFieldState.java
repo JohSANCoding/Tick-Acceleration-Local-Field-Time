@@ -249,8 +249,11 @@ public final class ClientFieldState {
         return FieldOverlap.nearestCovering(located(lookup), x, y, z);
     }
 
-    /** The current fields whose centres {@code lookup} finds and are finite (see {@link #index}). */
-    private List<Field> located(CentreLookup lookup) {
+    /**
+     * The current fields whose centres {@code lookup} finds and are finite (see {@link #index}), as last sent: the
+     * local player's own entry included, as the list has it.
+     */
+    public List<Field> located(CentreLookup lookup) {
         List<FieldStates.Entry> snapshot;
         synchronized (this) {
             snapshot = fields;

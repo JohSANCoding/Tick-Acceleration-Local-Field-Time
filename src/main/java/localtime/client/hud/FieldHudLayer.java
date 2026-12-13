@@ -3,6 +3,7 @@ package localtime.client.hud;
 import localtime.LocalTime;
 import localtime.client.ClientFields;
 import localtime.client.text.HudLine;
+import localtime.client.text.HudLineCache;
 import localtime.client.text.Message;
 import localtime.config.ClientConfig;
 import net.minecraft.client.DeltaTracker;
@@ -12,14 +13,15 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.entity.Entity;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 
 /**
  * The status line above the hotbar ("FAST 4× · 8 m"). Client only.
  *
- * <p>The line is chosen once per client tick ({@link #tick}) from server state and kept as a component; the layer only
- * draws it. Position: centred, one line above the action-bar message. Vanilla (with NeoForge's {@code leftHeight}
+ * <p>The line is chosen once per client tick ({@link #tick}) from server state and kept as a component, rebuilt only
+ * when the line changes; the layer only draws it. Position: centred, one line above the action-bar message. Vanilla (with NeoForge's {@code leftHeight}
  * and {@code rightHeight}) puts the selected-item name with its top at {@code height - max(M, 59)} and centres the
  * action-bar message on {@code height - max(M + 9, 68)}, where {@code M} is the height of the hearts/armour and
  * food/air/mount-health stacks. This line's top is {@value #GAP_ABOVE_OVERLAY} pixels above that centre, so it clears
@@ -36,6 +38,8 @@ public final class FieldHudLayer {
     private static final int FAST_COLOUR = 0xFFFFAA00; // ChatFormatting.GOLD
     private static final int SLOW_COLOUR = 0xFF55FFFF; // ChatFormatting.AQUA
 
+    private static final HudLineCache<Component> CACHE = new HudLineCache<>(hud -> toComponent(hud.message()));
+
     private static Component line;
     private static int colour;
 
@@ -46,24 +50,29 @@ public final class FieldHudLayer {
         event.registerBelow(VanillaGuiLayers.OVERLAY_MESSAGE, ID, FieldHudLayer::render);
     }
 
-    /** Once per client tick: recomputes the line from the server's state. */
+    /**
+     * Once per client tick: resolves which field governs the local player (it moves, and so do the others) from the
+     * server's state, with the current own state substituted ({@link HudLine#resolve}). The component is rebuilt only
+     * when the line changes. Nothing is computed while the HUD line is turned off.
+     */
     public static void tick(Minecraft mc) {
-        if (mc.player == null || mc.level == null) {
-            line = null;
+        if (mc.player == null || mc.level == null || !showHud()) {
+            reset();
             return;
         }
-        HudLine hud = HudLine.of(mc.player.getUUID(), ClientFields.isOwnFieldActive(), ClientFields.ownRateQuarters(),
-                ClientFields.radius(), ClientFields.effectiveFieldHere());
-        if (hud == null) {
-            line = null;
-            return;
+        Entity root = mc.player.getRootVehicle();
+        HudLine hud = HudLine.resolve(mc.player.getUUID(), ClientFields.isOwnFieldActive(),
+                ClientFields.ownRateQuarters(), ClientFields.radius(), ClientFields.locatedFields(),
+                root.getX(), root.getY(), root.getZ());
+        line = CACHE.update(hud);
+        if (hud != null) {
+            colour = hud.fast() ? FAST_COLOUR : SLOW_COLOUR;
         }
-        line = toComponent(hud.message());
-        colour = hud.fast() ? FAST_COLOUR : SLOW_COLOUR;
     }
 
-    /** Forgets the line (login, logout). */
+    /** Forgets the line (login, logout, respawn, dimension change, HUD line turned off). */
     public static void reset() {
+        CACHE.clear();
         line = null;
     }
 
