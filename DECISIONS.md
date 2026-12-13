@@ -63,7 +63,7 @@ Last updated: 2026-12-13, at the close of W1b (messages 0011 to 0020 archived).
 
 - Register phase groups in vanilla's order: scheduled blocks, fluids, random sampling, entities, block entities. Use queue or section drivers for dynamic drains so Group.add never has to accept targets during rounds (GPT).
 
-**Entity absolute-time audit (new unit, not started)**
+**W4d (entities that read the world clock; not started)**
 
 - Extra entity steps repeat at constant world time. MeleeAttackGoal gates on world ticks and Brain passes world time to behaviours, so mob AI does not fully follow local steps. Adapt specific reads, as page 4 does for block entities; never change Level.getGameTime (GPT).
 
@@ -112,7 +112,7 @@ W0 and W1a were both reviewed by Gemini and GPT. Units closed while Gemini was a
 | W4a Block entities | Implemented on branch `w4a` (`a617076`). Waiting for review. |
 | W4b Random ticks | Not started |
 | W4c Scheduled block and fluid queues | Not started |
-| Entity absolute-time audit | Not started |
+| W4d Entities that read the world clock | Not started |
 | W5 Limits and remaining fixtures | Not started |
 
 ## Open points
