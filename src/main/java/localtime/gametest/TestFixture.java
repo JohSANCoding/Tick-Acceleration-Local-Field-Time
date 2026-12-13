@@ -3,7 +3,9 @@ package localtime.gametest;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
@@ -51,6 +53,7 @@ final class TestFixture {
     private final List<ServerPlayer> players = new ArrayList<>();
     private final List<Entity> entities = new ArrayList<>();
     private final List<ChunkPos> forcedChunks = new ArrayList<>();
+    private final Set<ChunkPos> footprint = new LinkedHashSet<>();
     private final List<Runnable> cleanupActions = new ArrayList<>();
     private boolean restoreAllowAll;
     private boolean originalAllowAll;
@@ -213,11 +216,36 @@ final class TestFixture {
         int maxZ = SectionPos.blockToSectionCoord(Mth.floor(centre.z + blocks));
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
+                footprint.add(new ChunkPos(x, z));
                 if (level().setChunkForced(x, z, true)) {
                     forcedChunks.add(new ChunkPos(x, z));
                 }
             }
         }
+    }
+
+    /**
+     * Fails (so a sequence wait retries) until every chunk this fixture was asked to force (its footprint, including
+     * chunks another test had already forced) ticks block entities and entities. A rig calls it in its first wait,
+     * before it places anything a sampler will count, so every entity it adds goes straight into the tick list and
+     * every destination it later moves something to already ticks.
+     */
+    void assertFootprintTicking() {
+        if (footprint.isEmpty()) {
+            helper.fail("the test has forced no chunks, so it has no footprint to wait for");
+        }
+        ServerLevel level = level();
+        for (ChunkPos c : footprint) {
+            if (!level.shouldTickBlocksAt(c.toLong()) || !level.isPositionEntityTicking(c.getWorldPosition())) {
+                helper.fail("waiting for chunk " + c + " of the test's footprint to tick");
+            }
+        }
+    }
+
+    /** A rig's first wait: {@link #assertFootprintTicking}, and every entity stands in an entity-ticking position. */
+    void assertReady(Entity... entities) {
+        assertFootprintTicking();
+        assertEntityTicking(entities);
     }
 
     /** Fails (so a sequence wait retries) until every entity exists and stands in an entity-ticking position. */
@@ -324,5 +352,6 @@ final class TestFixture {
             level().setChunkForced(c.x, c.z, false);
         }
         forcedChunks.clear();
+        footprint.clear();
     }
 }

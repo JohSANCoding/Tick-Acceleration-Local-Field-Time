@@ -86,7 +86,7 @@ public final class BlockEntityStepGameTests {
                     p[0] = at(c, 2, 0);
                     p[1] = at(c, ServerConfig.radius() + 6, 0);
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     be[0] = s.placeBusyFurnace(p[0]);
                     be[1] = s.placeBusyFurnace(p[1]);
@@ -126,7 +126,7 @@ public final class BlockEntityStepGameTests {
                     p[0] = at(c, 2, 0);
                     p[1] = at(c, ServerConfig.radius() + 6, 0);
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     be[0] = s.placeBusyFurnace(p[0]);
                     be[1] = s.placeBusyFurnace(p[1]);
@@ -181,7 +181,7 @@ public final class BlockEntityStepGameTests {
                     p[0] = at(c, 2, 0);
                     p[1] = at(c, ServerConfig.radius() + 6, 0);
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     f[0] = (AbstractFurnaceBlockEntity) s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState());
                     f[1] = (AbstractFurnaceBlockEntity) s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
@@ -271,6 +271,7 @@ public final class BlockEntityStepGameTests {
                     }
                 }))
                 .thenWaitUntil(() -> {
+                    s.fx.assertFootprintTicking();
                     for (BlockPos[] chain : p) {
                         s.fx.assertBlockTicking(chain);
                     }
@@ -355,7 +356,7 @@ public final class BlockEntityStepGameTests {
                     p[0] = at(c, 1, 0);
                     p[1] = at(c, 2, 0);
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     box[0] = (Container) s.blocks.place(p[0], hopper(Direction.EAST));
                     box[1] = (Container) s.blocks.place(p[1], Blocks.CHEST.defaultBlockState());
@@ -406,7 +407,7 @@ public final class BlockEntityStepGameTests {
                     p[0] = pair[0];
                     p[1] = pair[1];
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     be[0] = s.placeBusyFurnace(p[0]);
                     be[1] = s.placeBusyFurnace(p[1]);
@@ -444,7 +445,7 @@ public final class BlockEntityStepGameTests {
                     p[1] = pair[1];
                     p[2] = pair[1].east();
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     box[0] = (Container) s.blocks.place(p[0], hopper(Direction.EAST));
                     box[1] = (Container) s.blocks.place(p[1], hopper(Direction.EAST));
@@ -500,7 +501,7 @@ public final class BlockEntityStepGameTests {
                         p[i] = at(c, 1 + i, 1);
                     }
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     // Victims first, so each victim is earlier than its trigger in vanilla's ticker order.
                     for (int i = 0; i < 6; i++) {
@@ -641,12 +642,10 @@ public final class BlockEntityStepGameTests {
                     Vec3 c = s.centre();
                     p[0] = at(c, 2, 0);
                     p[1] = at(c, -2, 0);
-                    pig[0] = s.fx.stillPig(c.add(0, HEIGHT, 2.5));
                 }))
-                .thenWaitUntil(() -> {
-                    s.fx.assertBlockTicking(p);
-                    s.fx.assertEntityTicking(pig);
-                })
+                .thenWaitUntil(() -> s.assertReady(p))
+                .thenExecute(s.fx.step(() -> pig[0] = s.fx.stillPig(s.centre().add(0, HEIGHT, 2.5))))
+                .thenWaitUntil(() -> s.fx.assertEntityTicking(pig))
                 .thenExecute(s.fx.step(() -> {
                     be[0] = s.placeBusyFurnace(p[0]);
                     be[1] = s.placeBusyFurnace(p[1]);
@@ -693,7 +692,7 @@ public final class BlockEntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> p[0] = at(s.centre(), 2, 0)))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     TickProbe.everyLevelTick(s.level(), false, () -> {
                         be[0] = s.placeBusyFurnace(p[0]);
@@ -726,7 +725,7 @@ public final class BlockEntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> p[0] = at(s.centre(), 2, 0)))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> be[0] = s.placeBusyFurnace(p[0])))
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> w[0] = Window.start(s, 10, be)))
@@ -769,7 +768,7 @@ public final class BlockEntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> p[0] = at(s.centre(), 2, 0)))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState())))
                 .thenWaitUntil(() -> helper.assertTrue(BlockEntityStepper.hasClockAt(s.level(), p[0]), "no clock yet"))
                 .thenExecute(s.fx.step(() -> {
@@ -820,7 +819,7 @@ public final class BlockEntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> p[0] = at(s.centre(), 2, 0)))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> be[0] = s.placeBusyFurnace(p[0])))
                 .thenWaitUntil(() -> helper.assertTrue(BlockEntityStepper.phaseAt(s.level(), p[0]) != 0, "phase 0"))
                 .thenExecute(s.fx.step(() -> {
@@ -875,7 +874,7 @@ public final class BlockEntityStepGameTests {
                     p[0] = at(c, 2, 0);
                     p[1] = at(c, ServerConfig.radius() + 6, 0);
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     be[0] = s.placeBusyFurnace(p[0]);
                     be[1] = s.placeBusyFurnace(p[1]);
@@ -964,6 +963,7 @@ public final class BlockEntityStepGameTests {
                     }
                 }))
                 .thenWaitUntil(() -> {
+                    s.fx.assertFootprintTicking();
                     for (BlockPos[] loop : p) {
                         s.fx.assertBlockTicking(loop);
                     }
@@ -1098,7 +1098,7 @@ public final class BlockEntityStepGameTests {
                     p[0] = at(c, 2, 0);
                     p[1] = at(c, -2, 0);
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> be[0] = s.placeBusyFurnace(p[0])))
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> {
@@ -1180,7 +1180,7 @@ public final class BlockEntityStepGameTests {
                     p[1] = at(c, -2, 0); // furnace in the same field
                     p[2] = at(c, ServerConfig.radius() + 6, 0); // hopper outside the field
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     be[0] = s.placeBusyFurnace(p[0]);
                     be[1] = s.placeBusyFurnace(p[1]);
@@ -1255,7 +1255,7 @@ public final class BlockEntityStepGameTests {
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> centre[0] = at(s.centre(), 4, 0)))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(centre[0].offset(-2, 0, -2), centre[0].offset(2, 0, 2)))
+                .thenWaitUntil(() -> s.assertReady(centre[0].offset(-2, 0, -2), centre[0].offset(2, 0, 2)))
                 .thenExecute(s.fx.step(() -> conduit[0] = buildConduit(s, centre[0])))
                 .thenWaitUntil(() -> helper.assertTrue(conduit[0].isActive(), "waiting for the conduit to activate"))
                 .thenExecute(s.fx.step(() -> {
@@ -1386,7 +1386,7 @@ public final class BlockEntityStepGameTests {
                     helper.assertFalse(border.isWithinBounds(p[1]), "outside furnace beyond the border");
                     helper.assertTrue(border.isWithinBounds(s.owner.blockPosition()), "owner within the border");
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     be[0] = s.placeBusyFurnace(p[0]);
                     be[1] = s.placeBusyFurnace(p[1]);
@@ -1480,6 +1480,7 @@ public final class BlockEntityStepGameTests {
                     p[1][1] = at(c, out + 1, 0);
                 }))
                 .thenWaitUntil(() -> {
+                    s.fx.assertFootprintTicking();
                     s.fx.assertBlockTicking(p[0]);
                     s.fx.assertBlockTicking(p[1]);
                 })
@@ -1592,6 +1593,7 @@ public final class BlockEntityStepGameTests {
                     p[1][1] = at(c, out + 1, 0);
                 }))
                 .thenWaitUntil(() -> {
+                    s.fx.assertFootprintTicking();
                     s.fx.assertBlockTicking(p[0]);
                     s.fx.assertBlockTicking(p[1]);
                 })
@@ -1731,7 +1733,7 @@ public final class BlockEntityStepGameTests {
                     p[0] = at(c, 2, 0);
                     p[1] = at(c, 3, 0);
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     for (int i = 0; i < 2; i++) {
                         m[i] = (AbstractFurnaceBlockEntity) s.placeBusyFurnace(p[i]);
@@ -1915,6 +1917,12 @@ public final class BlockEntityStepGameTests {
         Vec3 centre() {
             centre = fx.fieldCentre(10);
             return centre;
+        }
+
+        /** A test's first wait: every chunk forced by {@link #centre()} ticks, and so do the test's positions. */
+        void assertReady(BlockPos... positions) {
+            fx.assertFootprintTicking();
+            fx.assertBlockTicking(positions);
         }
 
         /**

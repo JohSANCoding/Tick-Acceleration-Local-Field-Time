@@ -93,6 +93,8 @@ public final class BrainTimeGameTests {
         long[][] after = new long[2][1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(20)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(20);
                     v[0] = villager(fx, c.add(2, 3, 0));
@@ -141,6 +143,8 @@ public final class BrainTimeGameTests {
         int[][] steps = new int[2][2];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(20)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(20);
                     v[0] = villager(fx, c.add(2, 3, 0));
@@ -204,6 +208,8 @@ public final class BrainTimeGameTests {
         CountingBehavior[] b = new CountingBehavior[2];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(20)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(20);
                     v[0] = villager(fx, c.add(2, 3, 0));
@@ -346,6 +352,8 @@ public final class BrainTimeGameTests {
         int[] naturalStop = new int[2];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(20)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> v[0] = villager(fx, fx.fieldCentre(20).add(2, 3, 0))))
                 .thenWaitUntil(() -> fx.assertEntityTicking(v))
                 .thenExecute(fx.step(() -> {
@@ -409,6 +417,8 @@ public final class BrainTimeGameTests {
         long[][] got = {{-1L, -1L}, {-1L, -1L}}; // [villager][0 = home, 1 = job site]: game time first seen
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(20)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(20);
                     base[0] = BlockPos.containing(c.x + 3, c.y + 4, c.z);
@@ -542,6 +552,8 @@ public final class BrainTimeGameTests {
         CountingBehavior[] b = new CountingBehavior[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(20)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 at = fx.fieldCentre(20).add(2, 3, 0);
                     Minecart m = EntityType.MINECART.create(fx.level());
@@ -598,6 +610,8 @@ public final class BrainTimeGameTests {
         BoomLog[] log = new BoomLog[2];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(20)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(20);
                     double out = ServerConfig.radius() + 6;
@@ -699,6 +713,8 @@ public final class BrainTimeGameTests {
         GateProbe[] probe = new GateProbe[2];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(20)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(20);
                     double out = ServerConfig.radius() + 6;
@@ -914,6 +930,8 @@ public final class BrainTimeGameTests {
         BirthWatch[] w = new BirthWatch[2];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(20)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(20);
                     BlockPos[] base = {
@@ -997,6 +1015,8 @@ public final class BrainTimeGameTests {
         long[] loveTick = new long[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(20)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(20);
                     double out = ServerConfig.radius() + 6;
@@ -1070,6 +1090,8 @@ public final class BrainTimeGameTests {
         String[] bState = new String[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(20)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(20);
                     double out = ServerConfig.radius() + 8;
@@ -1182,6 +1204,8 @@ public final class BrainTimeGameTests {
         long[] jumpTick = {-1L, -1L};
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(20)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(20);
                     BlockPos[] base = {
@@ -1282,6 +1306,8 @@ public final class BrainTimeGameTests {
         java.lang.reflect.Field last = Reflect.field(Villager.class, "lastGossipTime");
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.forceChunksAround(helper.absoluteVec(new Vec3(1.5, 2.0, 1.5)), 16)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = helper.absoluteVec(new Vec3(1.5, 2.0, 1.5)); // no field, so no field centre
                     fx.forceChunksAround(c, 16);

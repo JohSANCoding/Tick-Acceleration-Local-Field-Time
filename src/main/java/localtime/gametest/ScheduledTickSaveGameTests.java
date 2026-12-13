@@ -164,11 +164,13 @@ public final class ScheduledTickSaveGameTests {
             pos[0] = BlockPos.containing(c.x - 4, c.y + HEIGHT, c.z);
             pos[1] = pos[0].offset(2 * ServerConfig.radius() + 12, 0, 0);
             pos[2] = pos[1].offset(0, 0, 3);
-            fx.forceChunksAround(c, 2 * ServerConfig.radius() + 30);
+            fx.forceChunksAround(c, ServerConfig.radius() + 10); // S and the pig above it
+            fx.forceChunksAround(Vec3.atCenterOf(pos[1]), 12); // C and V
         }
 
+        /** Every forced chunk ticks: the three lamps and the pig lie well inside that area. */
         void assertTicking() {
-            fx.assertChunksTicking(pos);
+            fx.assertFootprintTicking();
         }
 
         void build() {

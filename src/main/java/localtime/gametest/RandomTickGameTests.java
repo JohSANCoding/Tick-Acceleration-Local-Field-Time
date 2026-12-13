@@ -16,7 +16,6 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -415,17 +414,12 @@ public final class RandomTickGameTests {
             return 2 * ServerConfig.radius() + 8;
         }
 
-        /** Fails (so a sequence wait retries) until the field's and the control's chunks pass vanilla's gates. */
+        /**
+         * Fails (so a sequence wait retries) until every forced chunk, the field's and the control's included, is
+         * block- and entity-ticking (vanilla's gates for random ticks).
+         */
         void assertRandomTicked() {
-            int r = ServerConfig.radius();
-            ServerLevel level = level();
-            for (int dx = -r; dx <= controlShift() + r; dx += 4) {
-                for (int dz = -r; dz <= r; dz += 4) {
-                    ChunkPos cp = new ChunkPos(BlockPos.containing(centre.x + dx, centre.y, centre.z + dz));
-                    helper.assertTrue(level.shouldTickBlocksAt(cp.toLong()) && level.isNaturalSpawningAllowed(cp),
-                            "waiting for block- and entity-ticking chunks at " + cp);
-                }
-            }
+            fx.assertFootprintTicking();
         }
 
         /**

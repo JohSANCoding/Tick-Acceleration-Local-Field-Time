@@ -785,11 +785,14 @@ public final class ScheduledTickGameTests {
             centre = new Vec3(f.x(), f.y(), f.z());
             inside = BlockPos.containing(centre.x - 4, centre.y + HEIGHT, centre.z);
             control = inside.offset(2 * ServerConfig.radius() + 12, 0, 0);
-            fx.forceChunksAround(centre, 2 * ServerConfig.radius() + 30);
+            // Each machine spans x -2 to +12 and z -1 to +4 from its origin (boxes included).
+            fx.forceChunksAround(centre, ServerConfig.radius() + 10);
+            fx.forceChunksAround(Vec3.atCenterOf(control).add(5, 0, 0), 12);
         }
 
+        /** Every forced chunk ticks: both machines with all their parts, in x and z, lie well inside that area. */
         void assertTicking() {
-            fx.assertChunksTicking(inside, control, inside.offset(-4, 0, 0), control.offset(12, 0, 0));
+            fx.assertFootprintTicking();
         }
 
         /** Field steps this tick ({@code RandomTickStepper.fieldSteps}); -1 without a stepper. */

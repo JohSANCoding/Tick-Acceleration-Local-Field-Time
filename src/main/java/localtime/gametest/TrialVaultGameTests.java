@@ -152,7 +152,7 @@ public final class TrialVaultGameTests {
                     s.assertInside(p[0], p[1]);
                     s.assertOutside(p[2], p[3]);
                 }))
-                .thenWaitUntil(() -> s.fx.assertBlockTicking(p))
+                .thenWaitUntil(() -> s.assertReady(p))
                 .thenExecute(s.fx.step(() -> {
                     be[0] = s.place(p[0], Blocks.TRIAL_SPAWNER.defaultBlockState());
                     be[1] = s.place(p[1], Blocks.VAULT.defaultBlockState());
@@ -312,7 +312,7 @@ public final class TrialVaultGameTests {
                     }
                 }))
                 .thenWaitUntil(() -> {
-                    s.fx.assertBlockTicking(p);
+                    s.assertReady(p);
                     s.fx.assertBlockTicking(feet);
                 })
                 .thenExecute(s.fx.step(() -> {
@@ -513,7 +513,7 @@ public final class TrialVaultGameTests {
                     s.assertOutside(p[2], p[3]);
                 }))
                 .thenWaitUntil(() -> {
-                    s.fx.assertBlockTicking(p);
+                    s.assertReady(p);
                     s.fx.assertBlockTicking(p[0].south(2), p[1].south(2));
                 })
                 .thenExecute(s.fx.step(() -> {
@@ -823,6 +823,12 @@ public final class TrialVaultGameTests {
         Vec3 centre() {
             centre = fx.fieldCentre(16);
             return centre;
+        }
+
+        /** A test's first wait: every chunk the test forced ticks, and so do its positions. */
+        void assertReady(BlockPos... positions) {
+            fx.assertFootprintTicking();
+            fx.assertBlockTicking(positions);
         }
 
         /**

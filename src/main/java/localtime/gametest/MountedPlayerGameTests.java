@@ -61,7 +61,7 @@ public final class MountedPlayerGameTests {
         Counters[] counters = new Counters[1];
         rig.fx.onCleanup(() -> PlayerStepper.setLevelItemObserver(null));
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenWaitUntil(() -> rig.assertReady(subject, control))
                 .thenExecute(rig.fx.step(() -> {
                     horses[0] = mount(rig, subject, horse(rig, rig.subjectFeet()));
                     horses[1] = mount(rig, control, horse(rig, rig.controlFeet()));
@@ -153,7 +153,7 @@ public final class MountedPlayerGameTests {
         Counters[] counters = new Counters[1];
         int ticks = 16;
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenWaitUntil(() -> rig.assertReady(subject, control))
                 .thenExecute(rig.fx.step(() -> {
                     horses[0] = mount(rig, subject, horse(rig, rig.subjectFeet()));
                     horses[1] = mount(rig, control, horse(rig, rig.controlFeet()));
@@ -211,7 +211,7 @@ public final class MountedPlayerGameTests {
         int[] statGained = {-1, -1};
         List<String> seatErrors = new ArrayList<>();
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenWaitUntil(() -> rig.assertReady(subject, control))
                 .thenExecute(rig.fx.step(() -> {
                     for (int i = 0; i < 2; i++) {
                         for (int dx = -2; dx <= 12; dx++) {
@@ -297,7 +297,7 @@ public final class MountedPlayerGameTests {
         List<String> riding = new ArrayList<>();
         int ticks = 9;
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject))
+                .thenWaitUntil(() -> rig.assertReady(subject))
                 .thenExecute(rig.fx.step(() -> {
                     horse[0] = horse(rig, rig.subjectFeet().east(2));
                     rig.fx.activate(subject, FAST);
@@ -353,7 +353,7 @@ public final class MountedPlayerGameTests {
         Counters[] counters = new Counters[1];
         int ticks = 8;
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, other))
+                .thenWaitUntil(() -> rig.assertReady(owner, other))
                 .thenExecute(rig.fx.step(() -> {
                     Boat b = EntityType.BOAT.create(rig.level());
                     helper.assertTrue(b != null, "boat");
