@@ -32,7 +32,7 @@ class FieldStatesTest {
     @Test
     void entriesRoundTripInOrder() {
         FieldStates s = new FieldStates("localtime:some/dim-1_x.y", List.of(
-                new FieldStates.Entry(B, -7, 2048, 1024),
+                new FieldStates.Entry(B, -7, 2048, 32),
                 new FieldStates.Entry(A, Integer.MAX_VALUE, 1, 1)));
         assertEquals(s, roundTrip(s));
     }
@@ -76,7 +76,7 @@ class FieldStatesTest {
         assertThrows(IllegalArgumentException.class, () -> new FieldStates.Entry(A, 1, 0, 8), "rate 0");
         assertThrows(IllegalArgumentException.class, () -> new FieldStates.Entry(A, 1, 2049, 8), "rate above 512x");
         assertThrows(IllegalArgumentException.class, () -> new FieldStates.Entry(A, 1, 16, 0), "radius 0");
-        assertThrows(IllegalArgumentException.class, () -> new FieldStates.Entry(A, 1, 16, 1025), "radius too big");
+        assertThrows(IllegalArgumentException.class, () -> new FieldStates.Entry(A, 1, 16, 33), "radius too big");
         assertThrows(NullPointerException.class, () -> new FieldStates.Entry(null, 1, 16, 8));
     }
 
@@ -116,6 +116,16 @@ class FieldStatesTest {
         entry(duplicate, A, 1, 16, 8);
         entry(duplicate, A, 2, 16, 8);
         assertThrows(WireException.class, () -> FieldStates.read(duplicate.flip()));
+    }
+
+    @Test
+    void decodeAcceptsRadius32AndRejects33() {
+        ArrayWire ok = header(OVERWORLD, 1);
+        entry(ok, A, 1, 16, 32);
+        assertEquals(32, FieldStates.read(ok.flip()).fields().get(0).radius());
+        ArrayWire tooBig = header(OVERWORLD, 1);
+        entry(tooBig, A, 1, 16, 33);
+        assertThrows(WireException.class, () -> FieldStates.read(tooBig.flip()));
     }
 
     @Test

@@ -23,7 +23,8 @@ import localtime.rate.Rates;
  * squared distances. On an exact tie the field whose owner UUID is lower wins, where "lower" means
  * {@link UUID#compareTo(UUID)} returns a negative value. Note that {@code UUID.compareTo} compares the most and then
  * the least significant 64 bits as <em>signed</em> longs, so this order is not the lexicographic order of the UUID
- * strings. Rates are never multiplied or combined.
+ * strings. Rates are never multiplied or combined. The rule itself is {@link FieldOverlap#beats}, shared with the
+ * direct scan {@link FieldOverlap#nearestCovering}.
  *
  * <p><b>Cost.</b> {@link #resolve}, {@link #rateAt} and their block variants do not allocate. On an empty index they
  * return after one array-length check; otherwise a miss costs one hash probe sequence over a table that is at most
@@ -191,9 +192,7 @@ public final class FieldIndex {
         double bestDistance = 0.0;
         for (Field f : candidates) {
             double d = f.distanceSquared(x, y, z);
-            if (d <= f.radiusSquared()
-                    && (best == null || d < bestDistance
-                        || (d == bestDistance && f.owner().compareTo(best.owner()) < 0))) {
+            if (FieldOverlap.beats(f, d, best, bestDistance)) {
                 best = f;
                 bestDistance = d;
             }

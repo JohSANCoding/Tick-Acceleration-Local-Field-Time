@@ -14,6 +14,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.network.Connection;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
@@ -26,22 +27,32 @@ import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 public final class ClientFields {
     private static final ClientFieldState STATE = new ClientFieldState();
 
-    /** Applies the server's messages; installed with {@code Network.setClientHandler} by {@link LocalTimeClient}. */
+    /**
+     * Applies the server's messages; installed with {@code Network.setClientHandler} by {@link LocalTimeClient}. A
+     * message whose connection is not the client's current one (a callback queued before logout and run after it, or
+     * after the next login) is dropped, so it cannot write into another session's state.
+     */
     static final ClientboundHandler HANDLER = new ClientboundHandler() {
         @Override
-        public void onSettings(ServerSettings settings) {
-            STATE.onSettings(settings);
+        public void onSettings(ServerSettings settings, Connection connection) {
+            if (isCurrent(connection)) {
+                STATE.onSettings(settings);
+            }
         }
 
         @Override
-        public void onFieldStates(FieldStates states) {
-            syncWithGame();
-            STATE.onFieldStates(states);
+        public void onFieldStates(FieldStates states, Connection connection) {
+            if (isCurrent(connection)) {
+                syncWithGame();
+                STATE.onFieldStates(states);
+            }
         }
 
         @Override
-        public void onReply(FieldReply reply) {
-            STATE.onReply(reply);
+        public void onReply(FieldReply reply, Connection connection) {
+            if (isCurrent(connection)) {
+                STATE.onReply(reply);
+            }
         }
     };
 
@@ -123,6 +134,16 @@ public final class ClientFields {
     /** Respawn or dimension change: the client has a new player and possibly a new level. */
     static void onClone(ClientPlayerNetworkEvent.Clone event) {
         STATE.onDimension(dimensionId(event.getNewPlayer().level()));
+    }
+
+    /**
+     * Whether {@code connection} is the client's current game connection: the connection of
+     * {@code Minecraft.getConnection()}, which is the local player's packet listener and is {@code null} when there is
+     * no player (after logout). Each login creates a new {@link Connection}.
+     */
+    private static boolean isCurrent(Connection connection) {
+        ClientPacketListener current = Minecraft.getInstance().getConnection();
+        return ClientFieldState.isCurrentSession(connection, current == null ? null : current.getConnection());
     }
 
     /** Brings the model's player and dimension in line with the game before a field list is applied. */

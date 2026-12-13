@@ -44,14 +44,14 @@ class ServerSettingsTest {
                 all.add(q);
             }
         }
-        ServerSettings s = new ServerSettings(1024, all);
+        ServerSettings s = new ServerSettings(32, all);
         assertEquals(s, roundTrip(s));
     }
 
     @Test
     void constructorRejectsInvalidSettings() {
         assertThrows(IllegalArgumentException.class, () -> new ServerSettings(0, List.of()));
-        assertThrows(IllegalArgumentException.class, () -> new ServerSettings(1025, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> new ServerSettings(33, List.of()));
         assertThrows(IllegalArgumentException.class, () -> new ServerSettings(8, List.of(4)));
         assertThrows(IllegalArgumentException.class, () -> new ServerSettings(8, List.of(0)));
         assertThrows(IllegalArgumentException.class, () -> new ServerSettings(8, List.of(2049)));
@@ -66,6 +66,13 @@ class ServerSettingsTest {
             w.writeVarInt(q);
         }
         return w.flip();
+    }
+
+    @Test
+    void decodeAcceptsRadius32AndRejects33() {
+        assertEquals(32, ServerSettings.read(encoded(32, 0)).radius());
+        assertThrows(WireException.class, () -> ServerSettings.read(encoded(33, 0)), "radius 33");
+        assertThrows(WireException.class, () -> ServerSettings.read(encoded(1024, 0)), "radius 1024");
     }
 
     @Test

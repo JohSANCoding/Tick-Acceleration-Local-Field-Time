@@ -1,6 +1,7 @@
 package localtime.net;
 
 import java.util.Objects;
+import localtime.field.EffectiveTick;
 
 /**
  * Server to client, to the requester only: the outcome of one {@link FieldRequest}. Pure value with its wire encoding.
@@ -17,13 +18,18 @@ import java.util.Objects;
  * earlier. Fields are indexed at the start of each level's tick, so a request handled between ticks, after tick
  * {@code T}, reports {@code T + 1}.
  *
+ * <p>The server's tick counter is a signed int that wraps to negative values after {@link Integer#MAX_VALUE}. Ticks
+ * here are that counter read as an <b>unsigned 32-bit</b> number, and {@code T + 1} is taken modulo {@code 2^32}, so
+ * {@code effectiveTick} is always in 0 to {@link EffectiveTick#MAX} ({@code 2^32 - 1}); after {@code 2^32 - 1} comes 0
+ * ({@link EffectiveTick#of}).
+ *
  * <p><b>Wire format</b> (in order):
  * <ol>
  *   <li>{@code sequence}: int, four bytes big-endian; any value (echoes the request);</li>
  *   <li>{@code active}: one byte, 0 or 1;</li>
  *   <li>{@code rateQuarters}: VarInt; a field rate ({@link Protocol#isFieldRate}) when active, exactly 0 when not;</li>
- *   <li>{@code effectiveTick}: VarLong, at least 0;</li>
- *   <li>{@code reason}: VarInt, a {@link RejectionReason} id (0 to 4).</li>
+ *   <li>{@code effectiveTick}: VarLong, 0 to {@code 2^32 - 1};</li>
+ *   <li>{@code reason}: VarInt, a {@link RejectionReason} id (0 to 5).</li>
  * </ol>
  *
  * @param sequence      the sequence number of the request this answers
@@ -41,8 +47,8 @@ public record FieldReply(int sequence, boolean active, int rateQuarters, long ef
         if (!active && rateQuarters != 0) {
             throw new IllegalArgumentException("an inactive field has rate 0, got " + rateQuarters);
         }
-        if (effectiveTick < 0) {
-            throw new IllegalArgumentException("effective tick must not be negative: " + effectiveTick);
+        if (!EffectiveTick.isValid(effectiveTick)) {
+            throw new IllegalArgumentException("effective tick out of range 0 to 2^32 - 1: " + effectiveTick);
         }
     }
 
