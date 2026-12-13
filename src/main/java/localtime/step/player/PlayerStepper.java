@@ -99,8 +99,8 @@ public final class PlayerStepper {
     }
 
     /**
-     * The connection path's {@code Player.tick()} call in {@code doTick}, which {@code vanilla} runs: makes the decision
-     * final and runs this tick's remaining steps (none on a 0-step tick).
+     * The connection path's {@code Player.tick()} call in {@code doTick}, which {@code vanilla} runs: makes the
+     * decision final and runs this tick's remaining steps (none on a 0-step tick).
      */
     public static void onLivingCall(ServerPlayer self, PlayerStepState s, Runnable vanilla) {
         PlayerItems.onLivingCall(self, s, vanilla);

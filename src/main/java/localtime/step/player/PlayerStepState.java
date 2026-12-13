@@ -183,8 +183,8 @@ public final class PlayerStepState {
     }
 
     /**
-     * Records that the player's level-path tick ran in tick {@code tick}, after the decision's first use: {@code L_1} is
-     * done (none on a 0-step tick) and no living step has run yet. Without it the connection path runs no {@code L}.
+     * Records that the player's level-path tick ran in tick {@code tick}, after the decision's first use: {@code L_1}
+     * is done (none on a 0-step tick) and no living step has run yet. Without it the connection path runs no {@code L}.
      */
     public void markLevelPath(int tick) {
         levelPathTick = tick;
@@ -234,7 +234,7 @@ public final class PlayerStepState {
         return progressTick == tick ? livingDone : 0;
     }
 
-    /** Level-path items ({@code L} items, the level path's own {@code L_1} included) already run in tick {@code tick}. */
+    /** {@code L} items (the level path's own {@code L_1} included) already run in tick {@code tick}. */
     public int levelItemsDone(int tick) {
         return progressTick == tick ? levelDone : 0;
     }
@@ -275,7 +275,7 @@ public final class PlayerStepState {
 
     /**
      * Runs {@code P_(round-1)} from the players' group at the start of round {@code round}, if due and
-     * {@link Items#canContinue} holds; a stop is recorded if it fails before or after. False if it stopped or was not due.
+     * {@link Items#canContinue} holds; a stop is recorded if it fails before or after. False if stopped or not due.
      */
     public boolean runLiving(int tick, int round, Items items) {
         if (!livingDue(tick, round)) {

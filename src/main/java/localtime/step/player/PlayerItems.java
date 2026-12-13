@@ -95,7 +95,7 @@ public final class PlayerItems {
 
     /**
      * The connection path's {@code Player.tick()} call, which {@code vanilla} runs: makes the decision final, records
-     * the allowance, runs the remaining living steps and leaves the tick counter at its snapshot value plus steps taken.
+     * the allowance, runs the remaining living steps and leaves the tick counter at its snapshot plus steps taken.
      */
     static void onLivingCall(ServerPlayer self, PlayerStepState s, Runnable vanilla) {
         if (PlayerStepper.droppable(self, s)) {

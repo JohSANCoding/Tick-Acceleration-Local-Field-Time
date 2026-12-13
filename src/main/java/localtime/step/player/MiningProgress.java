@@ -1,10 +1,10 @@
 package localtime.step.player;
 
 /**
- * The server-side progress of one block break, adding one sample of the current speed per mining-clock call instead of
- * vanilla's {@code sample * (gameTicks - start + 1)}, which prices the whole break at the speed of the moment. Kept as a
- * closed part plus a run of equal samples, so at constant speed the value is bit for bit vanilla's product and passes
- * its thresholds at the same step. An untracked or abandoned break uses vanilla's formula. Pure; server thread only.
+ * The server-side progress of one block break, adding one sample of the current speed per mining-clock call instead
+ * of vanilla's {@code sample * (gameTicks - start + 1)}, which prices the whole break at the speed of the moment. Kept
+ * as a closed part plus a run of equal samples, so at constant speed the value is bit for bit vanilla's product and
+ * passes its thresholds at the same step. An untracked or abandoned break uses vanilla's formula. Server thread only.
  */
 public final class MiningProgress {
     /** Vanilla's acceptance threshold of a finished break at STOP. */
