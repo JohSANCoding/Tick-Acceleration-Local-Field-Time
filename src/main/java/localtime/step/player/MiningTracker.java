@@ -13,10 +13,8 @@ import net.minecraft.world.level.block.state.BlockState;
  * each call needs. Server thread only.
  */
 public final class MiningTracker {
-    /** The active break's accumulated progress. */
     private final MiningProgress active = new MiningProgress();
 
-    /** The delayed break's accumulated progress. */
     private final MiningProgress delayed = new MiningProgress();
 
     /** The sample just read by the hooked {@code getDestroyProgress} call, for the store that follows it. */
@@ -48,7 +46,8 @@ public final class MiningTracker {
 
     /**
      * A mining-clock call on which vanilla visits only the pending delayed break: the tracked active break at
-     * {@code destroyPos} is sampled once, at this call's speed, or abandoned.
+     * {@code destroyPos} is sampled once, at this call's speed, or abandoned, so no call is credited later at another
+     * speed.
      */
     public void sampleActiveDuringDelay(boolean hasDelayedDestroy, boolean isDestroyingBlock, ServerLevel level,
             BlockPos destroyPos, ServerPlayer player, int gameTicks) {
@@ -62,13 +61,13 @@ public final class MiningTracker {
         }
         BlockState state = level.getBlockState(destroyPos);
         if (state.isAir() || !progress.isOn(state.getBlock())) {
-            progress.abandon(); // fix B; vanilla handles the air case when it next visits the break
+            progress.abandon(); // another block type; vanilla handles the air case when it next visits the break
             return;
         }
         progress.addStep(state.getDestroyProgress(player, player.level(), destroyPos), gameTicks);
     }
 
-    /** STOP's progress: the active accumulator plus the W3b slack, or {@code vanilla} for an untracked break. */
+    /** STOP's progress: the active accumulator plus the mining slack, or {@code vanilla} for an untracked break. */
     public float stopValue(float vanilla, ServerPlayer player, boolean isDestroyingBlock, int gameTicks,
             int destroyProgressStart) {
         float sample = this.sample;
@@ -76,7 +75,7 @@ public final class MiningTracker {
         this.sampleBlock = null;
         MiningProgress progress = this.active;
         if (progress.isTracked() && !progress.isOn(block)) {
-            progress.abandon(); // fix B: another block type at the position: vanilla's price from now on
+            progress.abandon(); // another block type at the position: vanilla's price from now on
         }
         if (!isDestroyingBlock || !progress.isTracked()) {
             if (progress.isAbandoned() || !PlayerStepper.coveredThisTick(player)) {
@@ -115,7 +114,7 @@ public final class MiningTracker {
         this.sampleBlock = null;
         if (progress.isTracked()) {
             if (!progress.isOn(block)) {
-                progress.abandon(); // fix B: another block type at the position
+                progress.abandon(); // another block type at the position
                 return vanilla;
             }
             progress.addStep(sample, gameTicks); // at most one sample per call

@@ -1,16 +1,10 @@
 package localtime.step.player;
 
 /**
- * A player's recent step allowances on the server (unit W3b, rules V1 and V2), and the two checks' arithmetic.
- *
- * <p>A client inside a field ticks once per local step and sends one movement packet per client tick, so a server tick
- * can receive up to N packets for an allowance of N, more when the network bunches them. {@link #max} gives the largest
- * allowance of the current server tick and the two before it (at least 1): the client's clock is not in lockstep with
- * the server's, and the round trip after a rate change or a field boundary lags by a tick or two.
- *
- * <p>Ticks are {@code MinecraftServer.getTickCount()} values. A tick without a record counts as 1 (ordinary).
- *
- * <p>No Minecraft types, so this is testable on a plain JVM. Server thread only.
+ * A player's step allowances of the last three server ticks and the arithmetic of the relaxed movement and mining
+ * checks. A client in a field sends one movement packet per local step, and its clock is not in lockstep with the
+ * server's (a rate change reaches it a tick or two late), so the checks use the largest recent allowance. A tick
+ * without a record counts as 1. Pure; server thread only.
  */
 public final class AllowanceWindow {
     /** Server ticks covered: this one and the two before it. */
@@ -22,7 +16,7 @@ public final class AllowanceWindow {
 
     private final int[] ticks = {NEVER, NEVER, NEVER};
     private final int[] steps = new int[TICKS];
-    /** The server tick of {@link #slackUsed} (rule V2). */
+    /** The server tick of {@link #slackUsed}. */
     private int slackTick = NEVER;
     /** Mining slack steps already taken by STOP actions in {@link #slackTick}. */
     private int slackUsed;
@@ -47,8 +41,8 @@ public final class AllowanceWindow {
     }
 
     /**
-     * Rule V1: the packet count above which {@code handleMovePlayer} collapses its count to 1, for the window's largest
-     * allowance {@code allowance}: {@code vanillaCap * max(1, allowance)}.
+     * The packet count above which {@code handleMovePlayer} collapses its count to 1, for the window's largest
+     * allowance: {@code vanillaCap * max(1, allowance)}.
      */
     public static int packetCap(int vanillaCap, int allowance) {
         long cap = (long) vanillaCap * Math.max(1, allowance);
@@ -56,19 +50,16 @@ public final class AllowanceWindow {
     }
 
     /**
-     * Rule V2: the most steps that may be added, in total, to the elapsed counts of a player's finished breaks within
-     * one server tick, for this server tick's allowance {@code allowance}: {@code allowance - 1}, never negative (0 at
-     * normal and slow rates). A client in a fast field may be up to that many steps ahead of the server's last tick.
+     * The most steps that may be added, in total, to the elapsed counts of a player's finished breaks in one server
+     * tick: {@code allowance - 1}, never negative. A client in a fast field may be that many steps ahead of the server.
      */
     public static int miningSlack(int allowance) {
         return Math.max(0, allowance - 1);
     }
 
     /**
-     * Rule V2 (unit W3b round 2, review point 4): one budget of {@link #miningSlack} steps per player per server tick,
-     * shared by all of its STOP actions in that tick. A STOP takes only the steps it needs to reach vanilla's
-     * acceptance ({@link #slackNeeded}), and what it took is no longer available to the next STOP in the same tick;
-     * a STOP that cannot reach acceptance with what is left takes nothing.
+     * Takes from one budget of {@link #miningSlack} steps per player per server tick, shared by all its STOP actions:
+     * a STOP takes only the steps it needs to reach vanilla's acceptance, or nothing if what is left cannot.
      *
      * @param tick            the server tick ({@code MinecraftServer.getTickCount()})
      * @param allowance       the player's step allowance this tick
@@ -83,10 +74,8 @@ public final class AllowanceWindow {
     }
 
     /**
-     * Rule V2 as applied by unit W3d (rule M4): the same per-tick budget, applied to an accumulated break. Each slack
-     * step taken stands for one more sample of {@code sample}, the speed STOP has just read; the STOP takes the fewest
-     * steps that bring {@code progress} to vanilla's acceptance ({@link MiningProgress#valueWith}), and none if what is
-     * left of the budget cannot. {@code progress} is not changed.
+     * The same per-tick budget applied to an accumulated break: each slack step is one more sample of {@code sample},
+     * the speed STOP has just read. {@code progress} is not changed.
      *
      * @return the slack steps taken (to be priced at {@code sample})
      */
@@ -148,23 +137,17 @@ public final class AllowanceWindow {
     public static final float STOP_THRESHOLD = 0.7F;
 
     /**
-     * Rule V1 (unit W3b round 2, review point 6): the "moved too quickly" budget per packet in
-     * {@code handleMovePlayer} ({@code 100.0F}, or {@code 300.0F} while gliding) times the window's largest allowance
-     * {@code allowance}, at least 1, as the packet cap. Vanilla compares the squared distance from the tick's first
-     * position, {@code d10 - d9}, with {@code budget * packets}.
+     * The "moved too quickly" budget per packet in {@code handleMovePlayer} ({@code 100.0F}, or {@code 300.0F} while
+     * gliding) times the window's largest allowance, at least 1, as for the packet cap.
      */
     public static float movementBudget(float vanillaBudget, int allowance) {
         return vanillaBudget * Math.max(1, allowance);
     }
 
     /**
-     * Unit W3c, rule R8: the "moved too quickly" limit of {@code handleMoveVehicle} ({@code 100.0}, a squared distance)
-     * for the window's largest allowance {@code allowance}: {@code vanillaLimit * a * a} with {@code a = max(1,
-     * allowance)}. Vanilla compares the squared distance of each vehicle packet from the vehicle's position at the last
-     * connection tick with the limit, without a packet count; a client taking {@code a} steps per server tick sends
-     * {@code a} packets, the last one up to {@code a} steps away, so the squared distance grows with {@code a * a}. That
-     * is the same growth the player's check gets from {@link #movementBudget} (budget times {@code a}) times its packet
-     * count (up to {@code a} packets).
+     * The "moved too quickly" limit of {@code handleMoveVehicle} (a squared distance) times {@code a * a}, with
+     * {@code a = max(1, allowance)}: vanilla has no packet count there, and the last of {@code a} packets can be
+     * {@code a} steps away, the same growth the player check gets from budget times {@code a} times packets.
      */
     public static double vehicleBudget(double vanillaLimit, int allowance) {
         double a = Math.max(1, allowance);

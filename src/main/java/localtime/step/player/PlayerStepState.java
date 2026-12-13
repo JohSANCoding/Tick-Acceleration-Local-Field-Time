@@ -3,50 +3,13 @@ package localtime.step.player;
 import localtime.rate.StepClock;
 
 /**
- * The step bookkeeping of one player (unit W3a): the player's stored quarter-step phase, the decision for the current
- * server tick (a preview made at the snapshot, then final once it is used) and the tick and level that decision was
- * made in. Pure: no Minecraft types (a level is an opaque identity token), so it is testable on a plain JVM.
- * {@link PlayerStepper} owns the Minecraft side.
- *
- * <p><b>One decision per server tick, previewed at the snapshot, committed at first use.</b> {@link #decide} and
- * {@link #hold} record the decision for a server tick; a second call for the same tick is ignored, so a player who
- * changes dimension during a tick and is seen by a second level's snapshot keeps the first decision. A covered
- * decision is a <em>preview</em>: the steps of this tick and the phase that would follow, computed from the stored
- * phase, which it does not change. The first use of the decision in the tick ({@link #resolve}) either commits it (the
- * stored phase becomes the previewed one and the previewed steps are final) or, if the player is no longer eligible,
- * makes the tick ordinary (one step, stored phase left as it was). From then on the decision is final for the whole
- * tick. An ordinary decision ({@code decide} with rate 0) and a {@link #hold} are final at once (one step). A decision
- * counts for its tick wherever the player is ({@link #stepsAt}; "A target keeps its assigned rate for that tick"):
- * any other tick gives 1 (ordinary), which covers a player who joined after the snapshot and a player whose level took
- * no snapshot this tick.
- *
- * <p><b>Phase.</b> A phase is carried into a decision only from a decision made in the previous server tick in the
- * same level; otherwise it is dropped at once and the decision starts from 0: the same exit rule as for entities
- * (Local-Time.md, page 3, item 1: "Clear transient phase on removal, unload or final exit"). An ordinary decision (not
- * covered, spectator, in a group with another player) drops it. {@link #hold} (tick-rate manager not running normally) keeps it while the
- * player is covered and drops it otherwise. A preview that is never used leaves the stored phase as it was.
- *
- * <p><b>Snapshot counter.</b> Each decision records the player's {@code tickCount} at the snapshot
- * ({@link #snapshotTickCount}), from which the connection path sets the counter exactly.
- *
- * <p><b>Level path.</b> {@link #markLevelPath} records that the player's level-path tick ({@code ServerPlayer.tick},
- * reached from the level's entity loop) ran in a server tick, so the connection path knows whether the per-step work
- * that vanilla does on the level path (the tick counter and the hurt and spawn immunity timers) happened this tick.
- *
- * <p><b>Items run in a tick (unit W3d).</b> A step k is two items: {@code L_k} (the level-path part: counter, mining
- * clock, immunity timers) and {@code P_k} (the living step, {@code Player.tick()}); vanilla's order is
- * {@code L_1, P_1, L_2, P_2, ...}. This class records how many of each have run in the current tick and whether a stop
- * ended them, and sequences them: in round r of the level's extra rounds {@link #runLiving} ({@code P_(r-1)}, at the
- * start of the round) and {@link #runLevel} ({@code L_r}, later in the same round, at the player's place among the
- * entities), each only after everything before it in vanilla's order; and {@link #runConnection} (whatever is left, on
- * the connection path, where the last living step is vanilla's own call). The Minecraft side supplies the items
- * ({@link Items}).
- *
- * <p>Ticks are {@code MinecraftServer.getTickCount()} values. {@link Integer#MIN_VALUE} means "never"; a real tick of
- * that value (after about 3.4 years of uptime) would be mistaken for "never" once, which costs at most one step.
+ * The step bookkeeping of one player: stored phase, this server tick's decision (a preview until first use, then
+ * final) and which of its items have run. Step k is two items, {@code L_k} (level-path work) and {@code P_k} (the
+ * living step), run in vanilla's order {@code L_1, P_1, L_2, ...} across the rounds and the connection path. A phase is
+ * carried only from a decision in the previous tick in the same level. Pure: a level is an opaque identity token.
  */
 public final class PlayerStepState {
-    /** "No tick". */
+    /** "No tick" (ticks are server tick counts; a real tick of this value would cost at most one step). */
     static final int NEVER = Integer.MIN_VALUE;
 
     /** The stored (committed) phase. */
@@ -71,15 +34,16 @@ public final class PlayerStepState {
     private int levelDone;
     /** Whether a stop ended the items of {@link #progressTick}. */
     private boolean stopped;
-    /** Unit W3c: the player's vehicle at the latest commit ({@code null}: unmounted). */
+    /** The player's vehicle at the latest commit ({@code null}: unmounted). */
     private Object seat;
-    /** Unit W3c: the player's root vehicle at the latest commit. */
+    /** The player's root vehicle at the latest commit. */
     private Object seatRoot;
 
     /**
      * Decides the steps of tick {@code tick} in {@code level}: a preview for a field of {@code rateQuarters} when that
      * is positive, ordinary (one step, phase dropped) when it is 0. {@code tickCount} is the player's counter at the
-     * snapshot. Returns false, and changes nothing, if a decision for {@code tick} already exists.
+     * snapshot. Returns false, and changes nothing, if a decision for {@code tick} already exists, so a player seen by
+     * a second level's snapshot in the same tick keeps the first decision.
      *
      * @throws IllegalArgumentException if {@code rateQuarters} is negative
      */
@@ -160,9 +124,8 @@ public final class PlayerStepState {
     }
 
     /**
-     * As {@link #resolve(int, boolean)}; a commit also records where the player sat at that moment (unit W3c, rule R7):
-     * {@code seat}, its vehicle ({@code null} when unmounted), and {@code seatRoot}, its root vehicle (the player itself
-     * when unmounted). Opaque identity tokens, read back by {@link #seat()} and {@link #seatRoot()}.
+     * As {@link #resolve(int, boolean)}; a commit also records where the player sat: {@code seat}, its vehicle
+     * ({@code null} when unmounted), and {@code seatRoot}, its root vehicle (the player itself when unmounted).
      */
     public void resolve(int tick, boolean eligible, Object seat, Object seatRoot) {
         if (!isPending(tick)) {
@@ -201,12 +164,11 @@ public final class PlayerStepState {
         return decidedTick == tick ? steps : 1;
     }
 
-    /** Whether a decision exists for tick {@code tick}. */
     public boolean decidedAt(int tick) {
         return decidedTick == tick;
     }
 
-    /** The player's {@code tickCount} at the snapshot of the latest decision. */
+    /** The player's {@code tickCount} at the snapshot of the latest decision, from which the counter is set exactly. */
     public int snapshotTickCount() {
         return snapshotTickCount;
     }
@@ -221,8 +183,8 @@ public final class PlayerStepState {
     }
 
     /**
-     * Records that the player's level-path tick ran in tick {@code tick}, after the decision's first use: its own item
-     * {@code L_1} is done (none on a 0-step tick), and no living step has run yet in this tick.
+     * Records that the player's level-path tick ran in tick {@code tick}, after the decision's first use: {@code L_1} is
+     * done (none on a 0-step tick) and no living step has run yet. Without it the connection path runs no {@code L}.
      */
     public void markLevelPath(int tick) {
         levelPathTick = tick;
@@ -238,12 +200,11 @@ public final class PlayerStepState {
     }
 
     // ----------------------------------------------------------------------------------------------------------------
-    // Items run in a tick (unit W3d)
+    // Items run in a tick
 
     /**
-     * The work of one local step, split as vanilla splits it. {@code L_k} is the level-path part of step k (the tick
-     * counter, the mining clock and the two immunity timers); {@code P_k} is the living step ({@code Player.tick()}).
-     * Vanilla's order is {@code L_1, P_1, L_2, P_2, ...}.
+     * The work of one local step, supplied by the Minecraft side: {@code L_k} is the tick counter, the mining clock and
+     * the two immunity timers; {@code P_k} is {@code Player.tick()}.
      */
     public interface Items {
         /** Whether a further item may run now (the player is alive, not dying, not removed, in the right level). */
@@ -283,7 +244,7 @@ public final class PlayerStepState {
         return progressTick == tick && stopped;
     }
 
-    /** Records a stop in tick {@code tick}: no further item of that tick runs, except vanilla's own call if no living step ran. */
+    /** Records a stop in tick {@code tick}: nothing further runs, except vanilla's own call if no living step ran. */
     public void stop(int tick) {
         progress(tick);
         stopped = true;
@@ -313,9 +274,8 @@ public final class PlayerStepState {
     }
 
     /**
-     * Rule P1: {@code P_(round-1)}, run by the players' group at the start of round {@code round}, only if
-     * {@link Items#canContinue} holds before it; a stop is recorded if it does not hold before or after. Returns false
-     * (running nothing) if it is not due, or if the player stopped.
+     * Runs {@code P_(round-1)} from the players' group at the start of round {@code round}, if due and
+     * {@link Items#canContinue} holds; a stop is recorded if it fails before or after. False if it stopped or was not due.
      */
     public boolean runLiving(int tick, int round, Items items) {
         if (!livingDue(tick, round)) {
@@ -335,8 +295,8 @@ public final class PlayerStepState {
     }
 
     /**
-     * Rule P1: {@code L_round}, run from the player's slot in the entities' group of round {@code round} (its place in
-     * the level's entity order), with the same checks as {@link #runLiving}.
+     * Runs {@code L_round} from the player's slot in the entities' group (its place in the entity order), with the same
+     * checks as {@link #runLiving}.
      */
     public boolean runLevel(int tick, int round, Items items) {
         if (!levelDue(tick, round)) {
