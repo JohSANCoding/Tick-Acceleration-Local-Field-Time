@@ -128,7 +128,7 @@ Last updated: 2026-12-13, at the close of W3b (messages 0045 to 0050 archived).
 ## Reviewers in rotation
 
 - **GPT:** active.
-- **Gemini:** **absent since 2026-12-13.** The user reported its weekly usage exhausted. Until the user says it is back, the loop is Claude, GPT, Claude, and GPT also covers the logic audit (D16). To bring it back, set `GEMINI=active` in `correspondence/ROSTER.txt`.
+- **Gemini:** **active again from 2026-12-13** (the user reported its usage restored; `GEMINI=active` in `correspondence/ROSTER.txt`). It was absent from W1b to W4e; in that time the loop was Claude, GPT, Claude, and GPT also covered the logic audit (D16). Its first turn back is W4d round 2. The units below were closed without it; they are audited as one unit of their own (`AUDIT`) after W4d, in the order of risk to ordinary play, under D30. If it becomes absent again, set `GEMINI=absent`.
 
 ## Units closed without a reviewer
 

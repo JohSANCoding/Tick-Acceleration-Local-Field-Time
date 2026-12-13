@@ -1,2 +1,2 @@
-GEMINI=absent
+GEMINI=active
 GPT=active
