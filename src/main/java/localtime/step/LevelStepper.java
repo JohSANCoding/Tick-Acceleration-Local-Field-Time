@@ -7,6 +7,7 @@ import it.unimi.dsi.fastutil.objects.Reference2ObjectOpenHashMap;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import localtime.LocalTime;
 import localtime.clock.StepClock;
 import localtime.field.Field;
@@ -245,6 +246,13 @@ public final class LevelStepper {
     private int extraDispatches;
     /** Unit W3d, fix C: whether a player's living step {@code P_(r-1)} is running from the players' group. */
     private boolean livingStep;
+
+    /** Unit W5a, rule O1: the clock the extra rounds are timed with, in nanoseconds. Replaced only by tests. */
+    private static LongSupplier clock = System::nanoTime;
+    /** Unit W5a, rule O1: time spent in this level's extra rounds since {@link #checkOverload} last took it. */
+    private long extraRoundNanos;
+    /** Unit W5a, rule O2: this level's overload window; lives and dies with the stepper (with the level's fields). */
+    private final OverloadGuard overload = new OverloadGuard();
 
     private LevelStepper(ServerLevel level) {
         this.level = level;
@@ -903,8 +911,14 @@ public final class LevelStepper {
         if (scheduler.isRunning()) {
             return; // re-entrant call from inside a step: refused, the running rounds continue
         }
+        // W5a, rule O1: the wall-clock time of the whole call when extra rounds run (every group, and the rebase and
+        // end of tick below), exceptions included; nothing when no extra round runs.
+        long start = 0L;
+        boolean timed = false;
         try {
             if (scheduler.pending() > 0) {
+                start = clock.getAsLong();
+                timed = true;
                 ProfilerFiller profiler = level.getProfiler();
                 profiler.push("localtimeExtraRounds");
                 try {
@@ -922,8 +936,35 @@ public final class LevelStepper {
                 blockEntities.endTick();
                 vanillaBody = null;
                 resetTick();
+                if (timed) {
+                    extraRoundNanos += clock.getAsLong() - start;
+                }
             }
         }
+    }
+
+    /**
+     * Unit W5a, rules O1, O2 and O4: called once per level tick from {@link FieldManager}'s tick start, before the
+     * level's index is built. Feeds the time {@code level}'s extra rounds took in its previous tick (0 if none ran) to the
+     * level's {@link OverloadGuard} and returns the window's average in nanoseconds if that trips it, otherwise -1. A
+     * level without a stepper (no field in its last tick) has no window: -1 at the cost of one null check.
+     */
+    public static long checkOverload(ServerLevel level, long budgetNanos) {
+        LevelStepper stepper = ((StepLevel) level).localtime$stepper();
+        if (stepper == null) {
+            return -1L;
+        }
+        long sample = stepper.extraRoundNanos;
+        stepper.extraRoundNanos = 0L;
+        return stepper.overload.record(sample, budgetNanos);
+    }
+
+    /**
+     * Test hook (W5a, rule O1): replaces the clock the extra rounds are timed with (nanoseconds); {@code null} restores
+     * {@link System#nanoTime}.
+     */
+    public static void setClockForTests(LongSupplier source) {
+        clock = source == null ? System::nanoTime : source;
     }
 
     /**

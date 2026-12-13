@@ -28,6 +28,10 @@ public final class ServerConfig {
     public static final int MAX_RADIUS = 32;
     public static final int DEFAULT_RADIUS = 8;
     public static final int DEFAULT_MAX_FIELDS_PER_DIMENSION = 4;
+    /** Unit W5a, rule O3: the overload budget in milliseconds per tick; 0 turns the protection off. */
+    public static final int MIN_OVERLOAD_BUDGET_MS = 0;
+    public static final int MAX_OVERLOAD_BUDGET_MS = 1000;
+    public static final int DEFAULT_OVERLOAD_BUDGET_MS = 30;
 
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
@@ -70,6 +74,13 @@ public final class ServerConfig {
                     "Everyone inside an active field is affected, including other players. Default: true.")
             .define("requireOperator", true);
 
+    public static final ModConfigSpec.ConfigValue<Number> OVERLOAD_BUDGET_MS = BUILDER
+            .comment("Overload protection. If the extra steps of the fields in one dimension take more than this",
+                    "many milliseconds per server tick on average over 40 ticks (2 seconds), every field in that",
+                    "dimension is switched off and their owners are told. 0 turns the protection off.",
+                    "Whole number from 0 to 1000. Default: 30.")
+            .define("overloadBudgetMs", (Number) DEFAULT_OVERLOAD_BUDGET_MS, ServerConfig::isOverloadBudgetValue);
+
     public static final ModConfigSpec SPEC = BUILDER.build();
 
     /** Usable rates in quarter-steps; empty until the config has loaded. Replaced, never mutated. */
@@ -86,6 +97,11 @@ public final class ServerConfig {
     /** Maximum number of simultaneous fields per dimension (at least 1). */
     public static int maxFieldsPerDimension() {
         return MAX_FIELDS_PER_DIMENSION.get().intValue(); // exact: validation admits only whole numbers in range
+    }
+
+    /** Unit W5a, rule O3: the overload budget in milliseconds per tick (0 to 1000; 0 = protection off). */
+    public static int overloadBudgetMs() {
+        return OVERLOAD_BUDGET_MS.get().intValue(); // exact: validation admits only whole numbers in range
     }
 
     /** The configured maximum rate in quarter-steps. */
@@ -133,6 +149,10 @@ public final class ServerConfig {
 
     private static boolean isMaxFieldsValue(Object value) {
         return ConfigChecks.isWholeInRange(value, 1, Integer.MAX_VALUE);
+    }
+
+    private static boolean isOverloadBudgetValue(Object value) {
+        return ConfigChecks.isWholeInRange(value, MIN_OVERLOAD_BUDGET_MS, MAX_OVERLOAD_BUDGET_MS);
     }
 
     private static boolean isPresetValue(Object value) {

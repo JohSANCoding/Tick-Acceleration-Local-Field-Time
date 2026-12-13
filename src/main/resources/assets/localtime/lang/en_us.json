@@ -20,5 +20,7 @@
   "localtime.rejected.rate_not_usable": "That speed is not usable on this server",
   "localtime.rejected.dimension_full": "Too many time fields are active in this dimension",
   "localtime.rejected.stale": "Request ignored: a newer one was already handled",
-  "localtime.rejected.not_alive": "You cannot start a time field while dead"
+  "localtime.rejected.not_alive": "You cannot start a time field while dead",
+
+  "localtime.overload.switched_off": "Local Time: fields in this dimension were switched off. Their extra steps took %1$s ms per tick on average (limit %2$s ms)."
 }
