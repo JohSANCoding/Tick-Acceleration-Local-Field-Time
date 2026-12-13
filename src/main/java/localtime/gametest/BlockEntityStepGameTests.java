@@ -714,6 +714,59 @@ public final class BlockEntityStepGameTests {
     }
 
     /**
+     * Review 0030, finding 3: a ticker vanilla does not visit keeps no clock once no field covers it. A furnace in a
+     * 4x field has a clock; the server is frozen (so vanilla calls no ticker) and the owner moves so that the field
+     * (still active) no longer covers the furnace; a few frozen ticks later the furnace has taken no step and has no
+     * clock.
+     */
+    @GameTest(template = "empty", batch = "localtime_be_sweep_uncovered", timeoutTicks = TIMEOUT)
+    public static void uncoveredTickerLosesItsClockWithoutBeingVisited(GameTestHelper helper) {
+        Setup s = new Setup(helper, FAST);
+        BlockPos[] p = new BlockPos[1];
+        BlockEntity[] be = new BlockEntity[1];
+        int[] before = new int[1];
+        int[] after = {-1};
+        boolean[] state = new boolean[4]; // covered, stepper active, clock, all recorded
+        int[] frozenTicks = new int[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(s.fx.step(() -> p[0] = at(s.centre(), 2, 0)))
+                .thenWaitUntil(() -> s.assertTicking(p))
+                .thenExecute(s.fx.step(() -> be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState())))
+                .thenWaitUntil(() -> helper.assertTrue(BlockEntityStepper.hasClockAt(s.level(), p[0]), "no clock yet"))
+                .thenExecute(s.fx.step(() -> {
+                    before[0] = s.counter.count(be[0]);
+                    s.fx.freeze();
+                    // Still inside the force-loaded chunks; the furnace ends up radius + 6 from the new centre.
+                    Vec3 home = s.owner.position();
+                    s.owner.moveTo(home.x + ServerConfig.radius() + 8, home.y, home.z);
+                    TickProbe.everyLevelTick(s.level(), true, () -> {
+                        frozenTicks[0]++;
+                        if (frozenTicks[0] < 4) {
+                            return false;
+                        }
+                        state[0] = s.fx.index().resolveBlock(p[0].getX(), p[0].getY(), p[0].getZ()) != null;
+                        state[1] = LevelStepper.isActive(s.level());
+                        state[2] = BlockEntityStepper.hasClockAt(s.level(), p[0]);
+                        state[3] = true;
+                        after[0] = s.counter.count(be[0]);
+                        s.fx.unfreezeNow();
+                        return true;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(state[3], "waiting for the frozen ticks"))
+                .thenExecute(s.fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    helper.assertFalse(state[0], "the field still covers the furnace");
+                    helper.assertTrue(state[1], "the level has a stepper (the field is still active)");
+                    helper.assertValueEqual(after[0], before[0], "furnace steps while frozen");
+                    helper.assertFalse(state[2], "the uncovered furnace still has a clock");
+                }))
+                .thenExecute(s::cleanup)
+                .thenSucceed();
+    }
+
+    /**
      * {@code /tick freeze}: a block entity in a 1/4x field neither steps nor changes phase while frozen; ten frozen
      * level ticks are run by a {@code LevelTickEvent.Post} task, which then unfreezes.
      */
@@ -768,14 +821,13 @@ public final class BlockEntityStepGameTests {
     /**
      * The local time the absolute-time adapters read ({@link BlockEntityStepper#localGameTime}) advances by exactly
      * one per step: a 4x furnace sees four consecutive local times per outer tick, and one outside the field sees the
-     * game time. A trial spawner is placed in the field as well, so its data class (and the trial spawner adapter
-     * mixin, {@code require = 1}) is loaded and validated in this run, and its ticker is stepped at 4x.
+     * game time.
      */
     @GameTest(template = "empty", batch = "localtime_be_local_time", timeoutTicks = TIMEOUT)
     public static void localTimeAdvancesOnePerStep(GameTestHelper helper) {
         Setup s = new Setup(helper, FAST);
-        BlockPos[] p = new BlockPos[3];
-        BlockEntity[] be = new BlockEntity[3];
+        BlockPos[] p = new BlockPos[2];
+        BlockEntity[] be = new BlockEntity[2];
         Map<BlockEntity, List<long[]>> seen = new IdentityHashMap<>();
         Window[] w = new Window[1];
         helper.startSequence()
@@ -784,13 +836,11 @@ public final class BlockEntityStepGameTests {
                     Vec3 c = s.centre();
                     p[0] = at(c, 2, 0);
                     p[1] = at(c, ServerConfig.radius() + 6, 0);
-                    p[2] = at(c, -2, 0);
                 }))
                 .thenWaitUntil(() -> s.assertTicking(p))
                 .thenExecute(s.fx.step(() -> {
                     be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState());
                     be[1] = s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
-                    be[2] = s.blocks.place(p[2], Blocks.TRIAL_SPAWNER.defaultBlockState());
                 }))
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> {
@@ -807,7 +857,6 @@ public final class BlockEntityStepGameTests {
                 .thenWaitUntil(() -> Window.assertDone(helper, w[0]))
                 .thenExecute(s.fx.step(() -> {
                     s.counter.after = null;
-                    helper.assertValueEqual(w[0].total(2), 40, "trial spawner steps at 4x over 10 ticks");
                     List<long[]> inside = seen.get(be[0]);
                     List<long[]> outside = seen.get(be[1]);
                     helper.assertTrue(inside != null && inside.size() >= 40, "inside furnace steps observed");
@@ -825,6 +874,91 @@ public final class BlockEntityStepGameTests {
                     }
                     helper.assertValueEqual(BlockEntityStepper.localGameTime(be[0], 123L), 123L,
                             "no local time outside a step");
+                }))
+                .thenExecute(s::cleanup)
+                .thenSucceed();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Trial spawners and vaults are exempt (review 0030, findings 1 and 2)
+
+    /**
+     * A trial spawner and a vault inside a 4x field take exactly one step per server tick, have no clock and see plain
+     * game time in every step; a furnace beside them in the same field takes four steps per tick.
+     */
+    @GameTest(template = "empty", batch = "localtime_be_exempt_fast", timeoutTicks = TIMEOUT)
+    public static void trialSpawnerAndVaultKeepOneStepPerTickAtFourTimes(GameTestHelper helper) {
+        exemptBlockEntities(helper, FAST);
+    }
+
+    /** The same at 1/4x: one step per tick for the trial spawner and the vault, one every fourth tick for the furnace. */
+    @GameTest(template = "empty", batch = "localtime_be_exempt_quarter", timeoutTicks = TIMEOUT)
+    public static void trialSpawnerAndVaultKeepOneStepPerTickAtQuarterSpeed(GameTestHelper helper) {
+        exemptBlockEntities(helper, QUARTER);
+    }
+
+    private static void exemptBlockEntities(GameTestHelper helper, int rate) {
+        Setup s = new Setup(helper, rate);
+        int ticks = 40;
+        BlockPos[] p = new BlockPos[3]; // trial spawner, vault, furnace
+        BlockEntity[] be = new BlockEntity[3];
+        List<String> wrong = new ArrayList<>();
+        Window[] w = new Window[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(s.fx.step(() -> {
+                    Vec3 c = s.centre();
+                    p[0] = at(c, 2, 0);
+                    p[1] = at(c, -2, 0);
+                    p[2] = at(c, 0, 2);
+                }))
+                .thenWaitUntil(() -> s.assertTicking(p))
+                .thenExecute(s.fx.step(() -> {
+                    be[0] = s.blocks.place(p[0], Blocks.TRIAL_SPAWNER.defaultBlockState());
+                    be[1] = s.blocks.place(p[1], Blocks.VAULT.defaultBlockState());
+                    be[2] = s.blocks.place(p[2], Blocks.FURNACE.defaultBlockState());
+                    for (int k = 0; k < 3; k++) {
+                        helper.assertTrue(s.fx.index().resolveBlock(p[k].getX(), p[k].getY(), p[k].getZ()) != null,
+                                "block " + k + " is in the field");
+                    }
+                }))
+                .thenIdle(3)
+                .thenExecute(s.fx.step(() -> {
+                    ServerLevel level = s.level();
+                    s.counter.after = stepped -> {
+                        if (stepped == be[0] || stepped == be[1]) {
+                            long game = level.getGameTime();
+                            check(wrong, BlockEntityStepper.localGameTime(stepped, game) == game,
+                                    stepped + " sees game time");
+                            check(wrong, BlockEntityStepper.stepRound(stepped) == 1
+                                    && BlockEntityStepper.stepsEarned(stepped) == 1, stepped + " round 1 of 1");
+                        }
+                    };
+                    w[0] = Window.start(s, ticks, be);
+                }))
+                .thenWaitUntil(() -> Window.assertDone(helper, w[0]))
+                .thenExecute(s.fx.step(() -> {
+                    s.counter.after = null;
+                    helper.assertTrue(wrong.isEmpty(), "exempt block entities saw local values: " + wrong);
+                    for (int i = 0; i < ticks; i++) {
+                        helper.assertValueEqual(w[0].delta(i, 0), 1, "trial spawner steps in tick " + i);
+                        helper.assertValueEqual(w[0].delta(i, 1), 1, "vault steps in tick " + i);
+                    }
+                    if (rate == FAST) {
+                        for (int i = 0; i < ticks; i++) {
+                            helper.assertValueEqual(w[0].delta(i, 2), 4, "furnace steps in tick " + i);
+                        }
+                    } else {
+                        helper.assertValueEqual(w[0].total(2), ticks / 4, "furnace steps over " + ticks + " ticks");
+                        for (int i = 0; i + 4 <= ticks; i++) {
+                            int window = w[0].delta(i, 2) + w[0].delta(i + 1, 2) + w[0].delta(i + 2, 2)
+                                    + w[0].delta(i + 3, 2);
+                            helper.assertValueEqual(window, 1, "furnace steps in ticks " + i + " to " + (i + 3));
+                        }
+                    }
+                    helper.assertFalse(BlockEntityStepper.hasClockAt(s.level(), p[0]), "trial spawner has a clock");
+                    helper.assertFalse(BlockEntityStepper.hasClockAt(s.level(), p[1]), "vault has a clock");
+                    helper.assertTrue(BlockEntityStepper.hasClockAt(s.level(), p[2]), "furnace has a clock");
                 }))
                 .thenExecute(s::cleanup)
                 .thenSucceed();
@@ -1087,7 +1221,8 @@ public final class BlockEntityStepGameTests {
                         int round = BlockEntityStepper.stepRound(stepped);
                         maxRound[0] = Math.max(maxRound[0], round);
                         check(wrong, BlockEntityStepper.stepsEarned(stepped) == 4, "furnace earned 4");
-                        check(wrong, BlockEntityStepper.steppingBlockEntity() == stepped, "context is the furnace");
+                        check(wrong, BlockEntityStepper.localGameTime(stepped, Long.MIN_VALUE) != Long.MIN_VALUE,
+                                "context is the furnace");
                         for (int k = 1; k < 3; k++) {
                             check(wrong, BlockEntityStepper.localGameTime(be[k], game) == game,
                                     "block entity " + k + " sees game time");

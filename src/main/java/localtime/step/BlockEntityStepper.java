@@ -13,6 +13,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
+import net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity;
+import net.minecraft.world.level.block.entity.vault.VaultBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 
 /**
@@ -22,7 +24,8 @@ import net.minecraft.world.level.chunk.LevelChunk;
  *
  * <p><b>Targets.</b> A target is one live ticking wrapper of {@code Level.blockEntityTickers} (a chunk's
  * {@code RebindableTickingBlockEntityWrapper}) together with the block entity it is bound to. Any other kind of
- * {@code TickingBlockEntity} a mod may add directly is left to vanilla: one ordinary call per tick, no clock.
+ * {@code TickingBlockEntity} a mod may add directly is left to vanilla: one ordinary call per tick, no clock. Trial
+ * spawners and vaults are never targets ({@link #exemptFromFields}).
  *
  * <p><b>Round one is vanilla's call.</b> {@code LevelBlockEntityTickMixin} conditions vanilla's own
  * {@code ticker.tick()} call in {@code Level.tickBlockEntities} on {@link #roundOne}, which runs after vanilla's
@@ -38,8 +41,9 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * call. The clock ({@link TickerClock}: phase and local elapsed counter) is kept per wrapper and also records the
  * position and block entity it belongs to; a wrapper found bound to a different block entity or position starts a
  * new clock. Clocks are never saved. They are discarded on final exit, swept at the start of each tick once their
- * wrapper is removed (block broken or replaced, chunk unloaded) or rebound to another block entity, and dropped with
- * this object when the level's index becomes empty.
+ * wrapper is removed (block broken or replaced, chunk unloaded) or rebound to another block entity or once no field in
+ * this tick's index covers their position (even if vanilla does not visit the ticker), and dropped with this object
+ * when the level's index becomes empty.
  *
  * <p><b>Field clocks.</b> Each field (by owner) also has a phase of its own ({@link FieldClocks}), advanced by the
  * field's rate once per level tick in {@link #begin} while the level runs normally, kept across rate changes and
@@ -63,7 +67,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * extra steps; it is planned from the next tick on.
  *
  * <p><b>Local time.</b> While a planned target takes a step, {@link #localGameTime} answers that step's local time
- * ({@link TickerClock}); the absolute-time adapters (beacon, conduit, daylight detector, trial spawner) read it instead
+ * ({@link TickerClock}); the absolute-time adapters (beacon, conduit, daylight detector) read it instead
  * of {@code Level.getGameTime()}, and the hopper adapter reads the step's round ({@link #stepRound},
  * {@link #stepsEarned}). The step context names the block entity being stepped, and every adapter passes the block
  * entity it is working for: only that same block entity sees the local values. Anything else ticked or touched from
@@ -84,10 +88,13 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * </ul>
  *
  * <p><b>Cost.</b> With no field in the level there is no stepper and none of this runs. With a field: per level tick,
- * one hash lookup per field for the field clocks; per ticker that a field covers, one chunk lookup
+ * one hash lookup per field for the field clocks and one index lookup per clock for the sweep; per ticker that a field
+ * covers, one chunk lookup
  * ({@code getChunkNow}, which loads nothing) and vanilla's {@code isTicking} (a world-border test, the chunk's full
  * status and one hash lookup of the chunk's entity status); per extra step, one {@code isTicking} more (the chunk is already looked up there).
- * Tickers outside every field pay nothing new.
+ * A ticker outside every field, in a level that has a field, still pays on each vanilla call: unwrapping the ticker,
+ * the "joined this tick" lookup and one spatial query that misses. It pays none of the chunk checks above. Not
+ * measured; a machine room far from the field is a case to profile in W5.
  *
  * <p>Server thread only.
  */
@@ -154,7 +161,10 @@ public final class BlockEntityStepper {
                 .fastIterator();
         while (it.hasNext()) {
             Slot slot = it.next().getValue();
-            if (slot.ticker.isRemoved() || TickerViews.blockEntityOf(slot.ticker) != slot.blockEntity) {
+            if (slot.ticker.isRemoved() || TickerViews.blockEntityOf(slot.ticker) != slot.blockEntity
+                    // No field covers it any more: a final exit even if vanilla does not visit it (chunk not ticking).
+                    || index.resolveBlock(BlockPos.getX(slot.pos), BlockPos.getY(slot.pos), BlockPos.getZ(slot.pos))
+                            == null) {
                 it.remove();
             }
         }
@@ -168,13 +178,19 @@ public final class BlockEntityStepper {
      * call. Vanilla has already checked removal, the tick-rate manager and {@code shouldTickBlocksAt}.
      */
     public boolean roundOne(TickingBlockEntity ticker) {
-        clearContext();
+        if (contextBlockEntity != null) {
+            clearContext();
+        }
         if (scheduler.isRunning()) {
             return true; // never plan from inside a step; vanilla's call goes ahead untouched
         }
         BlockEntity blockEntity = TickerViews.blockEntityOf(ticker);
         if (blockEntity == null) {
             return true; // not a chunk's live wrapper (or bound to nothing): vanilla, no clock
+        }
+        if (exemptFromFields(blockEntity)) {
+            notifyObserver(blockEntity);
+            return true; // exactly vanilla at every rate: one ordinary call, no clock, no local time
         }
         if (joined.contains(ticker)) {
             notifyObserver(blockEntity);
@@ -183,7 +199,9 @@ public final class BlockEntityStepper {
         BlockPos pos = ticker.getPos();
         Field field = index.resolve(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
         if (field == null) {
-            slots.remove(ticker); // final exit: discard the clock; never feed normal speed into it
+            if (!slots.isEmpty()) {
+                slots.remove(ticker); // final exit: discard the clock; never feed normal speed into it
+            }
             notifyObserver(blockEntity);
             return true;
         }
@@ -211,6 +229,19 @@ public final class BlockEntityStepper {
             group.add(slot, steps);
         }
         return true;
+    }
+
+    /**
+     * Whether {@code blockEntity} is never stepped by a field: it takes exactly vanilla's one call per server tick at
+     * every rate, with no clock, no extra steps and no local time. Trial spawners and vaults keep several deadlines as
+     * absolute game times, saved with the block and partly written outside their ticker (player detection, mob spawns,
+     * cooldown, shutter and rewards; vault unlocking, ejection and key insertion), so stepping them at another rate
+     * would mix local steps with world-time deadlines (review 0030, findings 1 and 2). Adapting all of those is not
+     * worth it for two blocks; they behave exactly as vanilla inside a field (the mobs a trial spawner spawns are
+     * entities and are still stepped). The list is deliberately short: other block entities are stepped.
+     */
+    static boolean exemptFromFields(BlockEntity blockEntity) {
+        return blockEntity instanceof TrialSpawnerBlockEntity || blockEntity instanceof VaultBlockEntity;
     }
 
     /** Called at the end of {@code Level.tickBlockEntities}. */
@@ -311,14 +342,6 @@ public final class BlockEntityStepper {
     /** Steps {@code blockEntity} earned in this tick, if it is taking a planned step now; 1 otherwise. */
     public static int stepsEarned(BlockEntity blockEntity) {
         return blockEntity != null && blockEntity == contextBlockEntity ? contextEarned : 1;
-    }
-
-    /**
-     * The block entity taking a planned step right now, or {@code null}. For adapters whose code does not receive
-     * the block entity (the trial spawner's data), which must check that it is their own owner.
-     */
-    public static BlockEntity steppingBlockEntity() {
-        return contextBlockEntity;
     }
 
     private static void setContext(BlockEntity blockEntity, long time, int round, int earned) {
