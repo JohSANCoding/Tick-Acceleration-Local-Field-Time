@@ -26,35 +26,11 @@ import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
 /**
- * Connects the pure {@link FieldRegistry} to a running server and publishes one {@link FieldIndex} per level per
- * server tick.
- *
- * <p><b>Lifetime of this object.</b> One instance belongs to one running server. It is created on
- * {@link ServerAboutToStartEvent} and cleared and dropped on {@link ServerStoppingEvent} / {@link ServerStoppedEvent},
- * so nothing carries over between worlds in single-player.
- *
- * <p><b>Lifetime of a field</b> (Local-Time.md, page 2, "Lifetime"). An owner's field is cleared on death,
- * disconnect, dimension transfer and respawn, and every field is cleared on server stop. In addition, when a level's
- * snapshot is built, a field is dropped if its owner is no longer present and alive in that level, its owner's
- * authority has been revoked, or its rate is no longer usable (for example after a config reload lowered
- * {@code maxRate}).
- *
- * <p><b>Snapshot</b> (page 2, "At each server tick, snapshot centers and rates by dimension"). At the start of each
- * level's tick ({@link LevelTickEvent.Pre}) the index for that level is rebuilt from the registry: the centre is the
- * feet position of the owner's root vehicle (the owner's own position when not mounted) and the radius is
- * {@link ServerConfig#radius()}. The index is then fixed for the rest of that level's tick. A level with no fields
- * gets {@link FieldIndex#EMPTY} without allocating. Building an index reads entity positions only and never loads a
- * chunk.
- *
- * <p><b>Snapshot ordering.</b> The snapshot is built by a {@link LevelTickEvent.Pre} listener registered at
- * {@link EventPriority#HIGHEST}. Rule for future code: anything that needs the current tick's index during
- * {@link LevelTickEvent.Pre} must not rely on listener order (other mods may also listen at {@code HIGHEST}). It
- * must either be invoked from this same callback after the snapshot is built, or run at a lower priority than
- * {@code HIGHEST}. Entity stepping follows the first option: the level's steppers ({@link TickDriver#beginLevel}) are
- * started from this callback right after the level's snapshot, and so is player stepping
- * ({@link TickDriver#beginPlayers}, right after it).
- *
- * <p>All methods are for the server thread.
+ * Connects the pure {@link FieldRegistry} to a running server: activation and authority, field lifetime, and one
+ * {@link FieldIndex} per level built at the start of each level tick. One instance per running server, created on
+ * {@link ServerAboutToStartEvent} and dropped when it stops, so nothing carries over between single-player worlds.
+ * Code that needs this tick's index during {@link LevelTickEvent.Pre} is started from this class's callback after the
+ * snapshot, never by listener order. Server thread only.
  */
 public final class FieldManager {
     private static volatile FieldManager current;
@@ -69,14 +45,14 @@ public final class FieldManager {
     private final List<ChangeListener> changeListeners = new ArrayList<>();
     /** Per level, the server tick count at which its index was last built (see {@link #effectiveTick}). */
     private final Reference2IntOpenHashMap<ServerLevel> snapshotTicks = new Reference2IntOpenHashMap<>();
-    /** W5a: per level, how often overload protection switched its fields off. */
+    /** Per level, how often overload protection switched its fields off. */
     private final Reference2IntOpenHashMap<ServerLevel> overloadTrips = new Reference2IntOpenHashMap<>();
-    /** W5a test hook: the overload budget in milliseconds to use instead of the config value; negative = none. */
+    /** Test hook: the overload budget in milliseconds to use instead of the config value; negative = none. */
     private static volatile int budgetOverrideMs = -1;
 
     private FieldManager(MinecraftServer server) {
         this.server = server;
-        registry.setChangeListener(this::fireChanged); // W2: change notification for client sync
+        registry.setChangeListener(this::fireChanged); // change notification for client sync
     }
 
     /**
@@ -107,9 +83,8 @@ public final class FieldManager {
     }
 
     /**
-     * The field index of {@code level} for the current server tick: built at the start of the level's tick and
-     * unchanged until the next one. {@link FieldIndex#EMPTY} when no field is active there or no server is running.
-     * Does not allocate.
+     * The field index of {@code level} for the current server tick, fixed until the level's next tick;
+     * {@link FieldIndex#EMPTY} when no field is active there or no server is running. Does not allocate.
      */
     public static FieldIndex indexFor(ServerLevel level) {
         FieldManager m = current;
@@ -125,12 +100,9 @@ public final class FieldManager {
     }
 
     /**
-     * Activates {@code player}'s field in the player's current dimension at {@code rateQuarters}, or changes the
-     * rate of the field already active there. Checks, in order: authority, that the player is alive (not dead or
-     * dying: such a field could not survive the next snapshot, and must not take a slot of the per-dimension limit
-     * meanwhile), rate (membership in {@link ServerConfig#usableRates()}), per-dimension limit. The first two are
-     * checked before the registry is touched. The new state appears in the index at the start of the level's next
-     * tick.
+     * Activates {@code player}'s field in the player's dimension at {@code rateQuarters}, or changes its rate. Checks
+     * authority, then that the player is alive (a dying player's field must not take a slot of the dimension limit),
+     * then rate and limit in the registry. The change appears in the index at the level's next tick.
      */
     public ActivationResult activate(ServerPlayer player, int rateQuarters) {
         if (!isAuthorised(player)) {
@@ -158,7 +130,7 @@ public final class FieldManager {
         return registry.get(owner);
     }
 
-    // ---- W2: change notification, active fields per dimension, effective tick ----
+    // ---- Change notification, active fields per dimension, effective tick ----
 
     /** Receives the dimension whose set of active fields changed. */
     @FunctionalInterface
@@ -167,15 +139,9 @@ public final class FieldManager {
     }
 
     /**
-     * Adds a listener that is called, on the server thread, with the affected dimension after every change of this
-     * server's set of active fields, whatever its cause: activation, rate change, deactivation by request, the
-     * lifetime drops (death, disconnect, dimension change, respawn), the snapshot-time drops (owner absent, dead, in
-     * another dimension, no longer authorised, rate no longer usable, centre not finite) and server stop. A change
-     * that moves a field between dimensions calls it once for each. Calls that change nothing do not call it.
-     *
-     * <p>A listener is called synchronously from inside the change, possibly while a level's snapshot is being built,
-     * so it must only record the dimension (for example to send an update later) and must not activate or deactivate
-     * fields.
+     * Adds a listener called with the affected dimension after every change of the active fields, whatever its cause
+     * (request, death, logout, snapshot-time drop, overload, server stop). It runs synchronously inside the change,
+     * possibly during a snapshot, so it must only record the dimension and must not activate or deactivate fields.
      */
     public void addChangeListener(ChangeListener listener) {
         changeListeners.add(Objects.requireNonNull(listener, "listener"));
@@ -198,20 +164,9 @@ public final class FieldManager {
     }
 
     /**
-     * The first server tick ({@link MinecraftServer#getTickCount()}) whose index for {@code level} is built after
-     * this call. A change of the registry made now is included in the index from that tick on, and not before.
-     *
-     * <p>The index of a level is built at the start of its tick (see {@link #snapshot}). If the level's index has
-     * already been built during the current server tick {@code T} (the usual case: requests are handled between
-     * ticks, after every level has ticked), the answer is {@code T + 1}. If this is called during tick {@code T}
-     * before the level's index for {@code T} has been built (for example from a command function or from another
-     * level's tick), the answer is {@code T}. For a level whose index has never been built the answer is
-     * {@code T + 1}, which is exact between ticks and at most one tick late during the server's very first tick.
-     *
-     * <p><b>Wrap-around.</b> The tick counter is a signed int that becomes negative after {@link Integer#MAX_VALUE}.
-     * {@code T} is the counter read as an unsigned 32-bit number, and {@code T + 1} is taken modulo {@code 2^32}
-     * (counter {@code -1} gives {@code 2^32 - 1} before and 0 after the snapshot), so the result is always in 0 to
-     * {@link EffectiveTick#MAX} ({@link EffectiveTick#of}).
+     * The first server tick whose index for {@code level} is built after this call, so a registry change made now
+     * applies from it: {@code T + 1} if the level's index for the current tick {@code T} exists (or never did), else
+     * {@code T}. Unsigned and wrapping, as {@link EffectiveTick#of}.
      */
     public long effectiveTick(ServerLevel level) {
         int now = server.getTickCount();
@@ -220,15 +175,9 @@ public final class FieldManager {
     }
 
     /**
-     * Whether {@code player} may activate a field: always when {@code requireOperator} is false; otherwise only the
-     * single-player owner or a server operator (Local-Time.md, page 2, "Authority").
-     *
-     * <p>"Operator" means exactly what vanilla's {@code PlayerList.isOp} means: a player in the ops list, the
-     * single-player owner when commands are allowed, or any player while {@code PlayerList}'s
-     * "allow commands for all players" flag is set. {@code IntegratedServer.publishServer} sets that flag when a
-     * world is opened to LAN with cheats enabled, so on such a world <b>every</b> player is an operator and may
-     * activate a field. This is deliberate: the host who enables cheats has given every player operator-level command
-     * access, and LocalTime follows that. Clearing the flag drops their fields at the next snapshot.
+     * Whether {@code player} may activate a field: always when {@code requireOperator} is false, otherwise the
+     * single-player owner or an operator as vanilla's {@code PlayerList.isOp} decides. On a LAN world opened with
+     * cheats that is every player, on purpose.
      */
     public boolean isAuthorised(ServerPlayer player) {
         if (!ServerConfig.REQUIRE_OPERATOR.get()) {
@@ -238,9 +187,13 @@ public final class FieldManager {
         return server.isSingleplayerOwner(profile) || server.getPlayerList().isOp(profile);
     }
 
-    /** Rebuilds {@code level}'s index from the registry. Called at the start of each level tick. */
+    /**
+     * Rebuilds {@code level}'s index at the start of its tick, centred on each owner's root vehicle, and drops a field
+     * whose owner is absent, dead, elsewhere or no longer authorised, or whose rate is no longer usable.
+     * Reads entity positions only; never loads a chunk.
+     */
     void snapshot(ServerLevel level) {
-        snapshotTicks.put(level, server.getTickCount()); // W2: for effectiveTick; no allocation for a known level
+        snapshotTicks.put(level, server.getTickCount()); // for effectiveTick; no allocation for a known level
         ResourceKey<Level> dimension = level.dimension();
         if (!registry.hasAnyIn(dimension)) {
             indices.put(level, FieldIndex.EMPTY); // existing key: no allocation
@@ -285,17 +238,12 @@ public final class FieldManager {
         return null;
     }
 
-    // ---- W5a: overload protection ----
+    // ---- Overload protection ----
 
     /**
-     * Rules O3 to O5: feeds the level's overload window with its previous tick's extra-round time and, if that trips
-     * it, switches off every field in the level through {@link #deactivate(UUID)} (the path of a player's own "off":
-     * registry, change listeners, client sync), tells each owner in chat and logs one warning. Called at the level's
-     * tick start, before its index is built, so the tick that tripped has finished all its rounds and nothing is
-     * outstanding: this tick's index is simply empty. The budget is read here on every call, so a config reload takes
-     * effect at the next tick. Called only while the level has a stepper and its dimension still has a field: once
-     * every field there is off there is nothing to switch off, and this tick's snapshot drops the stepper and its
-     * window.
+     * Feeds the level's overload window with its previous tick's extra-round time and, if that trips it, switches off
+     * every field there by the same path as a player's own "off", tells each owner and logs a warning. Runs before
+     * the index is built, so the tripping tick has finished its rounds and this tick's index is simply empty.
      */
     private void checkOverload(ServerLevel level) {
         int override = budgetOverrideMs;
@@ -321,7 +269,7 @@ public final class FieldManager {
         }
     }
 
-    /** Rule O4: how often overload protection has switched off the fields of {@code level} on this server. */
+    /** How often overload protection has switched off the fields of {@code level} on this server. */
     public int overloadTrips(ServerLevel level) {
         return overloadTrips.getInt(level);
     }
@@ -368,12 +316,12 @@ public final class FieldManager {
             FieldIndex index = FieldIndex.EMPTY;
             if (m != null) {
                 if (driver.isActive(level) && m.registry.hasAnyIn(level.dimension())) {
-                    m.checkOverload(level); // W5a, rule O4: before this tick's index is built
+                    m.checkOverload(level); // before this tick's index is built
                 }
                 m.snapshot(level);
                 index = m.index(level);
             }
-            // D19: work that needs this tick's index is started here, after the snapshot, never by listener order.
+            // Work that needs this tick's index is started here, after the snapshot, never by listener order.
             driver.beginLevel(level, index);
             driver.beginPlayers(level, index);
         }
