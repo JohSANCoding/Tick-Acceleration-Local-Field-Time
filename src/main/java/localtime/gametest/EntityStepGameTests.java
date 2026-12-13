@@ -358,7 +358,12 @@ public final class EntityStepGameTests {
                 .thenSucceed();
     }
 
-    /** W1b excludes players: a root group with a player in it, as root or as a passenger at depth two, takes one step. */
+    /**
+     * Unit W3c, rule R1 (this test asserted W1b's exclusion of every group with a player until W3c changed that rule):
+     * a group whose only player rides at depth two (pig on pig, player on top) is a player group and takes the player's
+     * steps, 4 per tick at 4x, every member included; the player's own counter also advances 4 per tick. The unmounted
+     * owner and a control pig without a player are stepped as before.
+     */
     @GameTest(template = "empty", batch = "localtime_step_players", timeoutTicks = TIMEOUT)
     public static void groupsWithAPlayerTakeOneStep(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
@@ -390,11 +395,13 @@ public final class EntityStepGameTests {
                     // Unit W3d: the owner is itself a covered, eligible player at 4x. Its living steps 1 to 3 and level
                     // items 2 to 4 now run in the level's extra rounds, so its counter reads S + 4 at the end of each
                     // level tick even though this mock player's connection path is not driven (before W3d it was
-                    // S + 1, the connection path doing the rest). The group-with-a-player rule is checked below.
+                    // S + 1, the connection path doing the rest). The player-group rule is checked below.
                     helper.assertValueEqual(s[0].total(0), 40, "the owner (a covered player) inside a 4x field");
-                    helper.assertValueEqual(s[0].total(1), 10, "root vehicle of a group with a player");
-                    helper.assertValueEqual(s[0].total(2), 10, "middle of a group with a player");
-                    helper.assertValueEqual(s[0].total(3), 10, "player passenger");
+                    // W3c: the riding player's counter is S + 1 after its rideTick in round one and S + r after its
+                    // level-path item L_r at its passenger place in round r, so S + 4 at the end of the level tick.
+                    helper.assertValueEqual(s[0].total(1), 40, "root vehicle of a player group");
+                    helper.assertValueEqual(s[0].total(2), 40, "middle of a player group");
+                    helper.assertValueEqual(s[0].total(3), 40, "the player of a player group");
                     helper.assertValueEqual(s[0].total(4), 40, "control pig without a player");
                 }))
                 .thenExecute(fx::cleanup)

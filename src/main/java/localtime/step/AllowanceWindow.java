@@ -157,6 +157,20 @@ public final class AllowanceWindow {
         return vanillaBudget * Math.max(1, allowance);
     }
 
+    /**
+     * Unit W3c, rule R8: the "moved too quickly" limit of {@code handleMoveVehicle} ({@code 100.0}, a squared distance)
+     * for the window's largest allowance {@code allowance}: {@code vanillaLimit * a * a} with {@code a = max(1,
+     * allowance)}. Vanilla compares the squared distance of each vehicle packet from the vehicle's position at the last
+     * connection tick with the limit, without a packet count; a client taking {@code a} steps per server tick sends
+     * {@code a} packets, the last one up to {@code a} steps away, so the squared distance grows with {@code a * a}. That
+     * is the same growth the player's check gets from {@link #movementBudget} (budget times {@code a}) times its packet
+     * count (up to {@code a} packets).
+     */
+    public static double vehicleBudget(double vanillaLimit, int allowance) {
+        double a = Math.max(1, allowance);
+        return vanillaLimit * a * a;
+    }
+
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder("AllowanceWindow[");

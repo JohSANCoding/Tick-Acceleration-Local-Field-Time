@@ -752,7 +752,11 @@ public final class PlayerStepGameTests {
     // ------------------------------------------------------------------------------------------------------------
     // 10. Mounted players and spectators stay ordinary; 11. another player's field
 
-    /** Inside a 4x field, a player riding a pig and a spectator take 1 step per tick; the owner is stepped. */
+    /**
+     * Inside a 4x field a spectator takes 1 step per tick and the owner is stepped. Unit W3c changed the rule for the
+     * player riding a pig (this test asserted 1 step per tick for it until then): the pig and its only player are a
+     * player group, so the rider takes 4 steps per tick and so does the pig.
+     */
     @GameTest(template = "empty", batch = "localtime_player_mounted", timeoutTicks = 400)
     public static void mountedPlayerAndSpectatorStayOrdinary(GameTestHelper helper) {
         Rig rig = new Rig(helper);
@@ -789,13 +793,13 @@ public final class PlayerStepGameTests {
                     rig.assertNoErrors();
                     helper.assertTrue(rider.getVehicle() == pig[0], "rider still mounted");
                     helper.assertTrue(spectator.isSpectator(), "spectator");
-                    helper.assertValueEqual(rec[0].steps(0), repeat(1, 8), "mounted player's steps per tick");
-                    helper.assertValueEqual(rec[0].api(0), repeat(1, 8), "mounted player's stepsThisTick");
+                    helper.assertValueEqual(rec[0].steps(0), repeat(4, 8), "mounted player's steps per tick (W3c)");
+                    helper.assertValueEqual(rec[0].api(0), repeat(4, 8), "mounted player's stepsThisTick (W3c)");
                     helper.assertValueEqual(rec[0].phase(0), repeat(0, 8), "mounted player's phase");
                     helper.assertValueEqual(rec[0].steps(1), repeat(1, 8), "spectator's steps per tick");
                     helper.assertValueEqual(rec[0].api(1), repeat(1, 8), "spectator's stepsThisTick");
                     helper.assertValueEqual(rec[0].api(2), repeat(4, 8), "the owner (not driven) is stepped");
-                    helper.assertValueEqual(pig[0].tickCount - pigTicks[0], 8, "the pig carrying a player");
+                    helper.assertValueEqual(pig[0].tickCount - pigTicks[0], 32, "the pig carrying its only player (W3c)");
                 }))
                 .thenExecute(rig.fx::cleanup)
                 .thenSucceed();
@@ -1881,7 +1885,7 @@ public final class PlayerStepGameTests {
     }
 
     /** Steps per tick of a clock starting at {@code phase} with {@code rate} quarters, for {@code ticks} ticks. */
-    private static List<Integer> expectedSteps(int phase, int rate, int ticks) {
+    static List<Integer> expectedSteps(int phase, int rate, int ticks) {
         List<Integer> out = new ArrayList<>();
         int p = phase;
         for (int i = 0; i < ticks; i++) {
@@ -1891,7 +1895,7 @@ public final class PlayerStepGameTests {
         return out;
     }
 
-    private static <T> List<T> repeat(T value, int n) {
+    static <T> List<T> repeat(T value, int n) {
         List<T> out = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             out.add(value);
@@ -1910,7 +1914,7 @@ public final class PlayerStepGameTests {
     // ------------------------------------------------------------------------------------------------------------
     // Scene and players
 
-    private enum Layout {
+    enum Layout {
         /** Nothing: the player stands in the air. */
         NONE,
         /** A 3x3 stone floor. */
@@ -1924,7 +1928,7 @@ public final class PlayerStepGameTests {
     }
 
     /** One test's scene: fixture, base position, created players and every block changed. */
-    private static final class Rig {
+    static final class Rig {
         final GameTestHelper helper;
         final TestFixture fx;
         final BlockPos base;
@@ -2094,7 +2098,7 @@ public final class PlayerStepGameTests {
      * {@link PlayerStepper#stepsThisTick} and {@link PlayerStepper#phaseOf} at the end of the tick, and the health
      * packets its connection tick sent.
      */
-    private static final class PerTick {
+    static final class PerTick {
         final Rig rig;
         final ServerPlayer[] players;
         final int ticks;

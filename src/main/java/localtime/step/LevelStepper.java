@@ -16,6 +16,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.entity.PartEntity;
@@ -45,8 +46,8 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
  * rider takes at most as many steps as its current vehicle is dispatched), never more.
  *
  * <p><b>A. Plan at the snapshot</b> ({@link #beginTick}). The level's entity tick list is walked once. For every root
- * (no vehicle) that a field covers at its feet ({@link FieldIndex#resolve}) and whose group contains no player (players
- * are excluded in unit W1b; unit W3 replaces this) one <em>plan</em> is made: its root, and a <em>preview</em> computed
+ * (no vehicle) that a field covers at its feet ({@link FieldIndex#resolve}) and whose group contains no player (for a
+ * group with exactly one player see G) one <em>plan</em> is made: its root, and a <em>preview</em> computed
  * with {@link StepClock} from the root's stored phase and the field's rate (the steps of this tick and the phase that
  * follows). The preview does not change the stored phase. The root and every passenger at any depth record a reference
  * to that plan (page 2: "A target keeps its assigned rate for that tick"). Nothing is recorded for any other entity, so
@@ -131,8 +132,23 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
  * level-path item {@code L_r} (counter, mining clock, immunity timers) if its decision is due for it
  * ({@code PlayerStepper.itemDue}); it is not a dispatch, records nothing here and has no plan.
  *
+ * <p><b>G. Player groups (unit W3c).</b> A root whose group contains exactly one player, who carries nothing and is
+ * eligible ({@code PlayerStepper}), and that a field covers at the root's feet, gets a plan <em>led by that player</em>
+ * at the snapshot instead of no plan (rule R1; any other group with a player still gets none). Such a plan has no clock
+ * of its own: its steps are the player's decision, committed when the plan is resolved, at the first round-one visit
+ * of any member, before the root's vanilla tick, or at the first round-one dispatch if that comes first (rule R2). If
+ * the player no longer rides the root then, the group is ordinary for the tick (one step). On a 0-step tick every
+ * member is skipped (rule R3). In rounds 2 and up the root's slot dispatches the group as for any plan, except that
+ * vanilla's {@code tickPassenger(vehicle, player)} is cancelled and the player's {@code L_r} and
+ * {@code vehicle.positionRider(player)} run in its place (rule R5); the player has no entity slot of its own. A step
+ * in rounds 2 and up needs the group intact ({@link #groupIntact}, rule R7): the root not removed, not dead or dying,
+ * in this level, and the player riding it as committed; the first failure ends the extra steps of the whole former
+ * group and the player's remaining items for the tick. The rules A to F above apply to these plans with these
+ * exceptions; in B and C, "carries a player" means a group carrying a player that does not lead the entity's own plan.
+ *
  * <p><b>F. Phases at the snapshot.</b> A phase belongs to the clock of a root group. A stored phase is kept only if, at
- * this snapshot, the entity is a root, has no player in its group, is not removed, is in this level and a field covers
+ * this snapshot, the entity is a root, has no player in its group (a player group's clock is its player's, G), is not
+ * removed, is in this level and a field covers
  * its feet: the same rule for entities in the tick list (where it is exactly "has a plan as its root") and outside it
  * (a parked root that is still covered keeps its phase without accruing; one that is outside every field loses it).
  * On a tick without plans (the game not running normally) the rule is checked directly for every entity, so a frozen
@@ -168,6 +184,13 @@ public final class LevelStepper {
         /** Previewed phase after this tick, stored when the plan is committed. */
         int nextPhase;
         byte state;
+        /**
+         * Unit W3c: non-null for a plan led by the only player of a player group. Its steps are that player's decision,
+         * known only when the plan is resolved ({@link #resolvePlayerPlan}); the root stores no phase.
+         */
+        ServerPlayer player;
+        /** Unit W3c, rule R7: the player left the group (or the group changed) after the snapshot or the commit. */
+        boolean broken;
     }
 
     /** Per-tick record of an entity that has a plan (the snapshot root or one of its passengers). Pooled. */
@@ -282,6 +305,11 @@ public final class LevelStepper {
         LevelStepper stepper = ((StepLevel) player.serverLevel()).localtime$stepper();
         if (stepper == null || stepper.scheduler.isRunning() || steps < 2) {
             return false;
+        }
+        if (player.isPassenger()) {
+            // W3c, rule R5: a riding player's L_r runs at its place among its group's passengers, from its root's
+            // dispatch (mayStepPassenger), not from a slot of its own.
+            return stepper.players.add(player, steps);
         }
         Member slot = stepper.newRecord();
         slot.entity = player;
@@ -418,7 +446,9 @@ public final class LevelStepper {
         }
         members.clear();
         for (int i = 0; i < planCount; i++) {
-            planPool.get(i).root = null;
+            Plan p = planPool.get(i);
+            p.root = null;
+            p.player = null;
         }
         planCount = 0;
         for (int i = 0; i < memberCount; i++) {
@@ -435,21 +465,35 @@ public final class LevelStepper {
         if (entity.isPassenger() || entity.isRemoved() || entity instanceof Player || entity instanceof PartEntity<?>) {
             return;
         }
+        ServerPlayer leader = null;
         if (entity.isVehicle() && hasPlayerPassenger(entity)) {
-            return; // W1b: a group with a player is excluded; unit W3 replaces this
+            // W3c, rule R1: a player group follows its player's decision; any other group with a player is ordinary.
+            leader = PlayerStepper.soloRiderOf(entity);
+            if (leader == null) {
+                return;
+            }
         }
         Field field = index.resolve(entity.getX(), entity.getY(), entity.getZ());
         if (field == null) {
             return; // ordinary: no plan
         }
-        int rate = field.rateQuarters();
-        int phase = phases.getInt(entity);
         Plan plan = planCount < planPool.size() ? planPool.get(planCount) : addPlan();
         planCount++;
         plan.root = entity;
-        plan.steps = StepClock.steps(phase, rate);
-        plan.nextPhase = StepClock.nextPhase(phase, rate);
+        plan.player = leader;
+        plan.broken = false;
         plan.state = UNRESOLVED;
+        if (leader == null) {
+            int rate = field.rateQuarters();
+            int phase = phases.getInt(entity);
+            plan.steps = StepClock.steps(phase, rate);
+            plan.nextPhase = StepClock.nextPhase(phase, rate);
+        } else {
+            // W3c, rule R2: the player's decision (PlayerStepper.beginTick makes it right after this walk, from the
+            // same field at this root's feet), committed when the plan is resolved. Until then one step.
+            plan.steps = 1;
+            plan.nextPhase = 0;
+        }
         addMember(entity, plan);
         if (entity.isVehicle()) {
             addPassengers(entity, plan);
@@ -513,7 +557,7 @@ public final class LevelStepper {
             boolean keep;
             Member m = planned ? members.get(e) : null;
             if (m != null) {
-                keep = m.plan.root == e;
+                keep = m.plan.root == e && m.plan.player == null; // W3c: a player group's clock is its player's
             } else if (e.isRemoved() || e.level() != level || (planned && access.localtime$isInTickList(e))) {
                 keep = false; // a tick-list entity without its own plan is a passenger, uncovered or with a player
             } else {
@@ -547,6 +591,10 @@ public final class LevelStepper {
             return;
         }
         Member m = members.get(entity);
+        if (m != null && m.plan.player != null && level.tickRateManager().runsNormally()) {
+            roundOnePlayerGroup(entity, m, vanilla);
+            return;
+        }
         if (m == null || !level.tickRateManager().runsNormally() || ordinaryNow(entity, m)) {
             // No plan, frozen after the snapshot, or its own snapshot group now carries a player: vanilla's body,
             // which the dispatch rule limits; nothing is committed or queued here.
@@ -574,6 +622,72 @@ public final class LevelStepper {
             return;
         }
         vanilla.accept(entity);
+    }
+
+    /**
+     * Unit W3c: round one for a member of a plan led by a player. The first visit of any member resolves the plan
+     * (rule R2: the player's decision is committed here, before the root's vanilla tick). On a 0-step tick every member
+     * is skipped (rule R3: only the discard rule). Otherwise it is treated as a member of any plan: a slot for rounds 2
+     * and up if the steps are 2 or more (not for the player, whose level-path items run at its passenger place, rule
+     * R5) and vanilla's body.
+     */
+    private void roundOnePlayerGroup(Entity entity, Member m, Consumer<Entity> vanilla) {
+        Plan plan = m.plan;
+        resolvePlayerPlan(plan);
+        if (plan.steps == 0) {
+            skipStep(entity);
+            return;
+        }
+        if (entity != plan.player) {
+            queue(m);
+        }
+        if (!isRiding(entity) && m.lastRound >= ROUND_ONE) {
+            skipStep(entity); // already stepped in round one (as a rider, before it was dismounted)
+            return;
+        }
+        vanilla.accept(entity);
+    }
+
+    /**
+     * Unit W3c, rule R2: resolves a plan led by a player, once. If the player still rides the plan's root, the player's
+     * decision is committed now ({@link PlayerStepper#useGroupDecision}) and becomes the plan's steps for every
+     * member; otherwise (it left the group after the snapshot) the group is ordinary this tick (one step) and the
+     * player's own decision is left to its own first use. No phase is stored for the root.
+     */
+    private void resolvePlayerPlan(Plan plan) {
+        if (plan.state != UNRESOLVED) {
+            return;
+        }
+        plan.state = COMMITTED;
+        ServerPlayer p = plan.player;
+        if (!plan.root.isRemoved() && p.level() == level && p.getRootVehicle() == plan.root) {
+            plan.steps = PlayerStepper.useGroupDecision(p);
+        } else {
+            plan.steps = 1;
+            plan.broken = true;
+        }
+    }
+
+    /**
+     * Unit W3c, rule R7: whether the player group of {@code plan} is still as it was committed, for a step in rounds 2
+     * and up: the root is not removed, not dead or dying and in this level, and the player still rides it as committed
+     * ({@link PlayerStepper#ridesAsCommitted}). The first failure is final for the tick and stops the player's
+     * remaining items.
+     */
+    private boolean groupIntact(Plan plan) {
+        if (plan.broken || plan.state == UNRESOLVED) {
+            return false;
+        }
+        Entity root = plan.root;
+        boolean ok = !root.isRemoved()
+                && root.level() == level
+                && !(root instanceof LivingEntity living && living.isDeadOrDying())
+                && PlayerStepper.ridesAsCommitted(plan.player, root, level);
+        if (!ok) {
+            plan.broken = true;
+            PlayerStepper.stopItems(plan.player);
+        }
+        return ok;
     }
 
     /** Gives {@code m}'s entity its slot for rounds 2 and up, once per tick, if its allowance is 2 or more. */
@@ -629,6 +743,13 @@ public final class LevelStepper {
 
     /** Whether vanilla's loop would really tick the root group {@code root} now (requirement list of W1b, item 7). */
     private boolean eligible(Entity root) {
+        return eligibleIgnoringPlayers(root)
+                // W1b: a root carrying a player takes no planned step (W3c: unless its plan is led by that player).
+                && !(root.isVehicle() && hasPlayerPassenger(root));
+    }
+
+    /** {@link #eligible} without the player check: for the root of a plan led by a player (unit W3c). */
+    private boolean eligibleIgnoringPlayers(Entity root) {
         return !root.isRemoved()
                 && root.level() == level
                 && !root.isPassenger()
@@ -637,9 +758,7 @@ public final class LevelStepper {
                 && !level.tickRateManager().isEntityFrozen(root)
                 // The same chunk-ticket lookup vanilla's loop uses; it never loads a chunk.
                 && level.getChunkSource().chunkMap.getDistanceManager()
-                        .inEntityTickingRange(root.chunkPosition().toLong())
-                // W1b: a root carrying a player takes no planned step.
-                && !(root.isVehicle() && hasPlayerPassenger(root));
+                        .inEntityTickingRange(root.chunkPosition().toLong());
     }
 
     /** Whether a passenger at any depth below {@code vehicle} is a player. */
@@ -679,6 +798,21 @@ public final class LevelStepper {
                 || !(passenger instanceof Player || access.localtime$isInTickList(passenger))) {
             return true; // vanilla does not tick it (it stops riding, or does nothing): leave that to vanilla
         }
+        int round = currentRound();
+        if (round != ROUND_ONE && passenger instanceof ServerPlayer player) {
+            Member m = members.get(player);
+            if (m != null && m.plan.player == player) {
+                // W3c, rule R5: never the player's rideTick again (ServerPlayer.tick runs once per server tick, as in
+                // vanilla); at its place among the passengers: its L_r, then vanilla's seating of it on its vehicle.
+                if (mayDispatch(player)) {
+                    if (PlayerStepper.itemDue(player, level, round, false)) {
+                        PlayerStepper.runItem(player, level, round, false);
+                    }
+                    vehicle.positionRider(player);
+                }
+                return false;
+            }
+        }
         return mayDispatch(passenger);
     }
 
@@ -704,6 +838,23 @@ public final class LevelStepper {
         int cap; // the highest round in which e may step now
         if (!level.tickRateManager().runsNormally()) {
             cap = ROUND_ONE; // C1: frozen after the snapshot: ordinary, nothing committed
+        } else if (plan.player != null) {
+            // W3c: a plan led by a player. Round one: resolved now at the latest (another caller may dispatch before
+            // vanilla's loop visits a member), then at most one step, none on a 0-step tick. Rounds 2 and up: only
+            // while the group is intact (rule R7), and not for a member now in another group that carries a player.
+            if (round == ROUND_ONE) {
+                resolvePlayerPlan(plan);
+                cap = Math.min(plan.steps, ROUND_ONE);
+            } else {
+                if (!groupIntact(plan)) {
+                    return false;
+                }
+                Entity root = e.getRootVehicle();
+                if (root != plan.root && carriesPlayer(root)) {
+                    return false;
+                }
+                cap = plan.steps;
+            }
         } else {
             Entity root = e.getRootVehicle();
             if (carriesPlayer(root)) {
@@ -792,6 +943,10 @@ public final class LevelStepper {
             return;
         }
         Entity entity = m.entity;
+        if (m.plan.player != null) {
+            extraStepInPlayerGroup(m);
+            return;
+        }
         if (!level.tickRateManager().runsNormally() || carriesPlayer(entity.getRootVehicle())) {
             return; // frozen after the snapshot, or its group carries a player: no step in rounds 2 and up
         }
@@ -809,6 +964,35 @@ public final class LevelStepper {
         }
         if (eligible(entity)) {
             vanillaBody.accept(entity); // the step is claimed, or refused, at vanilla's dispatch
+        }
+    }
+
+    /**
+     * Unit W3c, rule R5: the slot of a member of a plan led by a player, in an extra round. Nothing while the game is
+     * frozen, the group is no longer intact (rule R7) or the member is now in another group carrying a player.
+     * Otherwise as for any planned member: a rider gets vanilla's body (its despawn check), a root that has not stepped
+     * in this round and that vanilla's loop would tick gets vanilla's body, whose dispatch rule claims the step.
+     */
+    private void extraStepInPlayerGroup(Member m) {
+        Entity entity = m.entity;
+        if (!level.tickRateManager().runsNormally() || !groupIntact(m.plan)) {
+            return;
+        }
+        Entity root = entity.getRootVehicle();
+        if (root != m.plan.root && carriesPlayer(root)) {
+            return;
+        }
+        if (isRiding(entity)) {
+            if (access.localtime$isInTickList(entity)) {
+                vanillaBody.accept(entity);
+            }
+            return;
+        }
+        if (m.lastRound >= currentRound()) {
+            return;
+        }
+        if (eligibleIgnoringPlayers(entity)) {
+            vanillaBody.accept(entity);
         }
     }
 

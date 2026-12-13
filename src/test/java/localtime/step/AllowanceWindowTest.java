@@ -5,6 +5,16 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.junit.jupiter.api.Test;
 
 class AllowanceWindowTest {
+    /** Unit W3c, rule R8: the vehicle's squared-distance limit grows with the square of the allowance. */
+    @Test
+    void vehicleLimitGrowsWithTheSquareOfTheAllowance() {
+        assertEquals(100.0, AllowanceWindow.vehicleBudget(100.0, 1));
+        assertEquals(100.0, AllowanceWindow.vehicleBudget(100.0, 0), "a 0-step tick: at least vanilla's");
+        assertEquals(1600.0, AllowanceWindow.vehicleBudget(100.0, 4));
+        assertEquals(6400.0, AllowanceWindow.vehicleBudget(100.0, 8));
+        assertEquals(400.0, AllowanceWindow.vehicleBudget(25.0, 4), "applied to another mod's value");
+    }
+
     @Test
     void largestOfThisTickAndTheTwoBefore() {
         AllowanceWindow w = new AllowanceWindow();
