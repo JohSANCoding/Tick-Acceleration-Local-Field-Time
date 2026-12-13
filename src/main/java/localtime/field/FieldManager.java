@@ -1,10 +1,12 @@
 package localtime.field;
 
 import com.mojang.authlib.GameProfile;
+import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
@@ -61,8 +63,14 @@ public final class FieldManager {
     private final FieldRegistry<ResourceKey<Level>> registry = new FieldRegistry<>();
     private final Map<ServerLevel, FieldIndex> indices = new IdentityHashMap<>();
 
+    /** Told with the affected dimension whenever the registry's contents change. Server thread only. */
+    private final List<ChangeListener> changeListeners = new ArrayList<>();
+    /** Per level, the server tick count at which its index was last built (see {@link #effectiveTick}). */
+    private final Reference2IntOpenHashMap<ServerLevel> snapshotTicks = new Reference2IntOpenHashMap<>();
+
     private FieldManager(MinecraftServer server) {
         this.server = server;
+        registry.setChangeListener(this::fireChanged); // W2: change notification for client sync
     }
 
     /** Registers the game-bus listeners. Called once from the mod constructor. */
@@ -132,6 +140,62 @@ public final class FieldManager {
         return registry.get(owner);
     }
 
+    // ---- W2: change notification, active fields per dimension, effective tick ----
+
+    /** Receives the dimension whose set of active fields changed. */
+    @FunctionalInterface
+    public interface ChangeListener {
+        void fieldsChanged(ResourceKey<Level> dimension);
+    }
+
+    /**
+     * Adds a listener that is called, on the server thread, with the affected dimension after every change of this
+     * server's set of active fields, whatever its cause: activation, rate change, deactivation by request, the
+     * lifetime drops (death, disconnect, dimension change, respawn), the snapshot-time drops (owner absent, dead, in
+     * another dimension, no longer authorised, rate no longer usable, centre not finite) and server stop. A change
+     * that moves a field between dimensions calls it once for each. Calls that change nothing do not call it.
+     *
+     * <p>A listener is called synchronously from inside the change, possibly while a level's snapshot is being built,
+     * so it must only record the dimension (for example to send an update later) and must not activate or deactivate
+     * fields.
+     */
+    public void addChangeListener(ChangeListener listener) {
+        changeListeners.add(Objects.requireNonNull(listener, "listener"));
+    }
+
+    /** Removes a listener added with {@link #addChangeListener}. Returns true if it was registered. */
+    public boolean removeChangeListener(ChangeListener listener) {
+        return changeListeners.remove(listener);
+    }
+
+    private void fireChanged(ResourceKey<Level> dimension) {
+        for (int i = 0; i < changeListeners.size(); i++) {
+            changeListeners.get(i).fieldsChanged(dimension);
+        }
+    }
+
+    /** A copy of the active fields registered in {@code dimension}, in activation order. */
+    public List<FieldRegistry.ActiveField<ResourceKey<Level>>> activeIn(ResourceKey<Level> dimension) {
+        return registry.activeIn(dimension);
+    }
+
+    /**
+     * The first server tick ({@link MinecraftServer#getTickCount()}) whose index for {@code level} is built after
+     * this call. A change of the registry made now is included in the index from that tick on, and not before.
+     *
+     * <p>The index of a level is built at the start of its tick (see {@link #snapshot}). If the level's index has
+     * already been built during the current server tick {@code T} (the usual case: requests are handled between
+     * ticks, after every level has ticked), the answer is {@code T + 1}. If this is called during tick {@code T}
+     * before the level's index for {@code T} has been built (for example from a command function or from another
+     * level's tick), the answer is {@code T}. For a level whose index has never been built the answer is
+     * {@code T + 1}, which is exact between ticks and at most one tick late during the server's very first tick.
+     */
+    public long effectiveTick(ServerLevel level) {
+        int now = server.getTickCount();
+        boolean builtThisTick = !snapshotTicks.containsKey(level) || snapshotTicks.getInt(level) == now;
+        return builtThisTick ? now + 1L : now;
+    }
+
     /**
      * Whether {@code player} may activate a field: always when {@code requireOperator} is false; otherwise only the
      * single-player owner or a server operator (Local-Time.md, page 2, "Authority").
@@ -153,6 +217,7 @@ public final class FieldManager {
 
     /** Rebuilds {@code level}'s index from the registry. Called at the start of each level tick. */
     void snapshot(ServerLevel level) {
+        snapshotTicks.put(level, server.getTickCount()); // W2: for effectiveTick; no allocation for a known level
         ResourceKey<Level> dimension = level.dimension();
         if (!registry.hasAnyIn(dimension)) {
             indices.put(level, FieldIndex.EMPTY); // existing key: no allocation

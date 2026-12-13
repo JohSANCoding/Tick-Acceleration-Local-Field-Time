@@ -26,5 +26,6 @@ public final class LocalTime {
         modBus.addListener(ModConfigEvent.Unloading.class, ServerConfig::onConfigEvent);
         FieldManager.registerEvents();
         LevelStepper.registerEvents();
+        localtime.net.Network.register(modBus);
     }
 }
