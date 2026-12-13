@@ -25,13 +25,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for an item entity near the end of its life inside a field (leftover fixture 1).
- *
- * <p>{@code ItemEntity.tick} adds 1 to {@code age} per step and discards the item in the step in which {@code age}
- * reaches its lifespan (6000 for an ordinary stack). Both items of a test are set to {@link #START_AGE} at the end of
- * one level tick (tick 0); from then on the item inside the field must take exactly 40 local steps to despawn, and the
- * control outside exactly 40 game ticks. Ticks are counted at the end of each level tick ({@code LevelTickEvent.Post}),
- * or for the pickup test after the server's player work ({@link ConnectionDriver#afterEachServerTick}).
+ * Covers an item entity near the end of its life in a field. Rig: an item in the field and a control outside, both set
+ * to age {@link #START_AGE} at the end of tick 0, so the item must despawn after exactly 40 local steps and the control
+ * after 40 ticks (lifespan 6000). Ticks are counted at the end of each level tick, or for the pickup test after the
+ * server's player work.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -49,15 +46,15 @@ public final class ItemDespawnGameTests {
     // ---------------------------------------------------------------------------------------------------------------
     // 1. Despawn after 40 local steps
 
-    /** At 4x the item in the field is gone at the end of tick 10 (40 steps), alive at tick 9; the control at tick 40. */
+    /** At 4x the item in the field is gone at the end of tick 10 (40 steps), alive at tick 9; the control at 40. */
     @GameTest(template = "empty", batch = "localtime_item_despawn_fast", timeoutTicks = TIMEOUT)
     public static void itemDespawnsAfterFortyLocalStepsAtFourTimes(GameTestHelper helper) {
         despawn(helper, FAST, 10);
     }
 
     /**
-     * At 1/4x, with the ages set at the end of a tick in which the item stepped, its next steps fall on ticks 4, 8, ...:
-     * it is alive with age 5999 at the end of tick 156 (39 steps), still alive at tick 159, and gone at tick 160.
+     * At 1/4x, with the ages set at the end of a tick in which the item stepped, its next steps are ticks 4, 8, ...:
+     * age 5999 at tick 156 (39 steps), still alive at tick 159, gone at tick 160.
      */
     @GameTest(template = "empty", batch = "localtime_item_despawn_quarter", timeoutTicks = TIMEOUT)
     public static void itemDespawnsAfterFortyLocalStepsAtQuarterRate(GameTestHelper helper) {
@@ -113,7 +110,7 @@ public final class ItemDespawnGameTests {
                 .thenSucceed();
     }
 
-    /** Sets both items to {@link #START_AGE} at the end of a tick in which the subject stepped, then records each tick. */
+    /** Sets both items to {@link #START_AGE} at the end of a tick in which the subject stepped, then records ticks. */
     private static final class Race {
         final TestFixture fx;
         final ItemEntity[] items;
@@ -192,13 +189,9 @@ public final class ItemDespawnGameTests {
     // 2. Pickup just before the despawn
 
     /**
-     * A survival player in a 4x field, driven through its real connection path, is moved onto the item (age 5960 at
-     * tick 0, no pickup delay) at the end of tick 7 (item age 5988, 12 steps left). In tick 8 the item takes its
-     * round-one step (age 5989) in vanilla's entity loop; round 2 starts with the player's first living step
-     * ({@code Player.tick}, run there by the mod's player interleaving, unit W3d, as vanilla's next player step follows
-     * the item's step), which touches the item: it is picked up within the level tick at age 5989, is in the player's
-     * inventory exactly once at the end of tick 8, and through tick 12 (past tick 10, when it would have despawned) the
-     * count stays 1 and no item entity of it is left in the world. The control item outside ages one per tick.
+     * A survival player in a 4x field is moved onto the item at the end of tick 7 (age 5988, 12 steps left). In tick 8
+     * the item takes its round-one step (5989) and round 2 starts with the player's first living step, which picks it
+     * up within the level tick. It is held exactly once through tick 12, past tick 10 when it would have despawned.
      */
     @GameTest(template = "empty", batch = "localtime_item_pickup_fast", timeoutTicks = TIMEOUT)
     public static void survivalPlayerPicksUpAnItemJustBeforeItDespawnsAtFourTimes(GameTestHelper helper) {
@@ -318,7 +311,7 @@ public final class ItemDespawnGameTests {
         return fx.add(e);
     }
 
-    /** {@code ItemEntity.age} has no setter (Mojang names at run time in this development environment). */
+    /** {@code ItemEntity.age} has no setter. */
     private static void setAge(ItemEntity e, int age) {
         Reflect.setInt(e, ItemEntity.class, "age", age);
         if (e.getAge() != age) {

@@ -16,16 +16,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for {@link FieldManager}: activation, the per-tick snapshot, the per-dimension limit and field lifetime.
- *
- * <p>Mock players are not operators. Tests that need an authorised player add the mock player to the server's real
- * operator list ({@link PlayerList#op}) and remove it again afterwards, so the production authority check runs
- * unchanged. On the GameTest server this writes {@code ops.json} in the run directory. {@link TestFixture} registers
- * its clean-up on the test in its constructor, before any mock player exists, so a failed or timed-out test cannot
- * leave one in the ops list.
- *
- * <p>Every test has its own batch so that no two tests share the overworld at the same time: fields are
- * per-dimension, and a concurrent test's field would otherwise count against the limit or cover a probed position.
+ * Covers {@link FieldManager}: activation, the per-tick snapshot, the per-dimension limit and field lifetime. An
+ * authorised mock player is put on the server's real operator list, so the production authority check runs unchanged.
+ * Each test has its own batch because fields are per dimension: a concurrent test's field would count against the
+ * limit or cover a probed position.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -175,9 +169,8 @@ public final class FieldGameTests {
     }
 
     /**
-     * "Operator" is vanilla's {@link PlayerList#isOp}: on a world opened to LAN with cheats enabled,
-     * {@code IntegratedServer.publishServer} calls {@link PlayerList#setAllowCommandsForAllPlayers}, and every player
-     * then counts. This pins that LocalTime follows it, in both directions.
+     * "Operator" is vanilla's {@link PlayerList#isOp}, so on a LAN world with cheats on, where every player counts,
+     * every player may hold a field; and loses it when the flag is cleared.
      */
     @GameTest(template = "empty", batch = "localtime_field_lan_cheats")
     public static void allowCommandsForAllPlayersMakesEveryPlayerAnOperator(GameTestHelper helper) {

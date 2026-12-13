@@ -6,10 +6,7 @@ import net.minecraft.gametest.framework.GameTestHelper;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
-/**
- * Proves the GameTest harness runs (localtime namespace, gameTestServer run). Real fixtures arrive in later units.
- * Template: data/localtime/structure/empty.nbt (1x1x1 air).
- */
+/** Proves the GameTest harness runs in the localtime namespace with the 1x1x1 {@code empty} template. */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
 public final class ScaffoldGameTests {

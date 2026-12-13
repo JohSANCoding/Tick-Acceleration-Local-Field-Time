@@ -37,15 +37,10 @@ import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Shared set-up and guaranteed clean-up for LocalTime GameTests.
- *
- * <p>The constructor registers a {@link GameTestListener} on the test <em>before</em> anything else is created, so
- * {@link #cleanup()} runs when the test passes, fails (including an assertion outside {@link #step}) or times out. A
- * failed test therefore cannot leave a mock player in the server's real ops list, a field active, a spawned entity in
- * the world, a chunk force-loaded or the server frozen. {@link #cleanup()} is idempotent.
- *
- * <p>Mock players are not operators. {@link #player(boolean) player(true)} adds the mock player to the server's real
- * operator list ({@link PlayerList#op}), so the production authority check runs unchanged.
+ * Shared set-up and guaranteed clean-up for GameTests. The constructor registers a listener before anything else is
+ * created, so the idempotent {@link #cleanup()} runs on pass, failure and timeout: no test can leave a mock player on
+ * the real ops list, a field on, an entity spawned, a chunk forced or the server frozen. {@code player(true)} puts the
+ * mock player on the real operator list, so the production authority check runs unchanged.
  */
 final class TestFixture {
     final GameTestHelper helper;
@@ -93,18 +88,15 @@ final class TestFixture {
         PlayerProbe.takeError();
         ConnectionDriver.takeError();
         helper.onEachTick(this::failOnProbeError);
-        // Every probe task registered from now on is cancelled in clean-up, so one left running by a timeout does not
-        // hold this test's players and entities for the rest of the run.
+        // Probe tasks registered from now on are cancelled in clean-up, so one left by a timeout holds nothing.
         TickProbe.sendCancellationsTo(cancellations);
         PlayerProbe.sendCancellationsTo(cancellations);
         ConnectionDriver.sendCancellationsTo(cancellations);
     }
 
     /**
-     * Fails the test with the cause as soon as a probe task has thrown. Probe tasks run inside the server tick, and the
-     * test's per-tick tasks run before its sequences, so this sees the error before any wait could take it and retry.
-     * A sampler that died therefore fails the test in the same tick, not at the timeout, and never lets a test pass
-     * on the numbers of another sampler.
+     * Fails the test as soon as a probe task has thrown. The test's per-tick tasks run before its sequences, so a dead
+     * sampler fails the test in the same tick, before any wait could retry, and never at the timeout.
      */
     private void failOnProbeError() {
         Throwable e = TickProbe.peekError();
@@ -129,10 +121,7 @@ final class TestFixture {
         return player;
     }
 
-    /**
-     * Takes over clean-up of a mock player the test created itself (already placed through the real
-     * {@link PlayerList}), exactly as for {@link #player(boolean)}; {@code operator} adds it to the real ops list.
-     */
+    /** Takes over clean-up of a mock player the test created and placed itself, as for {@link #player(boolean)}. */
     <P extends ServerPlayer> P adopt(P player, boolean operator) {
         players.add(player);
         if (operator) {
@@ -141,11 +130,7 @@ final class TestFixture {
         return player;
     }
 
-    /**
-     * Places {@code player} (made by the test from {@code cookie}) in the real {@link PlayerList} on an embedded
-     * connection, as {@code GameTestHelper.makeMockServerPlayerInLevel} does, and takes over its clean-up as
-     * {@link #adopt} does.
-     */
+    /** Places a test-made player on an embedded connection, as the helper's mock factory does, and adopts it. */
     <P extends ServerPlayer> P join(P player, CommonListenerCookie cookie, boolean operator) {
         Connection connection = new Connection(PacketFlow.SERVERBOUND);
         new EmbeddedChannel(connection);
@@ -170,10 +155,7 @@ final class TestFixture {
         return index.fields().get(0);
     }
 
-    /**
-     * The centre of the test's one field in this tick's index. Also force-loads the chunks around it, out to the
-     * radius plus {@code margin} blocks.
-     */
+    /** The centre of the test's one field; also force-loads chunks out to the radius plus {@code margin} blocks. */
     Vec3 fieldCentre(int margin) {
         Field f = onlyField();
         Vec3 c = new Vec3(f.x(), f.y(), f.z());
@@ -215,10 +197,7 @@ final class TestFixture {
         return entity;
     }
 
-    /**
-     * Records {@link PlayerList#isAllowCommandsForAllPlayers()} now and restores it in {@link #cleanup()}. Only the LAN
-     * test needs this.
-     */
+    /** Records {@link PlayerList#isAllowCommandsForAllPlayers()} now and restores it in {@link #cleanup()}. */
     void restoreAllowCommandsForAllPlayersWhenDone() {
         originalAllowAll = server.getPlayerList().isAllowCommandsForAllPlayers();
         restoreAllowAll = true;
@@ -238,8 +217,8 @@ final class TestFixture {
     }
 
     /**
-     * Force-loads every chunk within {@code blocks} of {@code centre} (horizontally) that is not already forced, so test
-     * entities placed there are entity-ticking wherever the test happens to run. {@link #cleanup()} releases them.
+     * Force-loads every chunk within {@code blocks} of {@code centre} horizontally, so entities placed there tick
+     * wherever the test runs. {@link #cleanup()} releases the ones it forced.
      */
     void forceChunksAround(Vec3 centre, int blocks) {
         int minX = SectionPos.blockToSectionCoord(Mth.floor(centre.x - blocks));
@@ -257,10 +236,9 @@ final class TestFixture {
     }
 
     /**
-     * Fails (so a sequence wait retries) until every chunk this fixture was asked to force (its footprint, including
-     * chunks another test had already forced) ticks block entities and entities. A rig calls it in its first wait,
-     * before it places anything a sampler will count, so every entity it adds goes straight into the tick list and
-     * every destination it later moves something to already ticks.
+     * Fails (so a wait retries) until every chunk of the fixture's footprint ticks block entities and entities. A rig
+     * calls it before placing anything a sampler counts, so every entity goes straight into the tick list and every
+     * later destination already ticks.
      */
     void assertFootprintTicking() {
         if (footprint.isEmpty()) {
@@ -320,9 +298,8 @@ final class TestFixture {
     }
 
     /**
-     * Wraps a test step so that any failure inside it cleans up before propagating. An unexpected exception (not a
-     * {@link GameTestAssertException}) is logged and rethrown as one, because {@code GameTestSequence} only catches
-     * that type: anything else would escape the GameTest ticker and crash the whole test server.
+     * Wraps a test step so a failure cleans up first. Other exceptions are rethrown as
+     * {@link GameTestAssertException}, the only type a sequence catches; anything else would crash the test server.
      */
     Runnable step(Runnable body) {
         return () -> {

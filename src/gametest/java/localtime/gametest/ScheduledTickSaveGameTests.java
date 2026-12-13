@@ -34,29 +34,11 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for a pending scheduled block tick that goes through a save, an unload and a re-entry (leftover fixture 2;
- * DECISIONS.md, D38: entries keep an ordinary absolute trigger, {@code trigger - gameTime} is the remaining delay in
- * local steps).
- *
- * <p><b>Method.</b> Three lit redstone lamps are placed with no neighbour updates, so nothing but an explicit
- * {@code scheduleTick} turns them off: S inside a 4x field, C (the saved control) and V (a vanilla control that is never
- * saved) outside every field. At the end of tick 0 each gets {@code scheduleTick(pos, REDSTONE_LAMP, 100)}. At the end
- * of tick {@link #SAVE_AT} the chunks of S and C are serialised by the real chunk serialiser
- * ({@code ChunkSerializer.write}, which writes {@code block_ticks} with {@code LevelChunkTicks.save(gameTime, ...)}),
- * and the two entries are removed from the level's queue, as an unload removes the chunk's container. At the end of
- * tick {@link #RELOAD_AT} the saved {@code block_ticks} lists are read back as {@code ChunkSerializer.read} does
- * ({@code LevelChunkTicks.load}), unpacked with the current game time as {@code ServerLevel.startTickingChunk} does, and
- * the two entries are put back into the level's queue.
- *
- * <p><b>Why not a real unload.</b> A field is centred on its owner and moves with it; the owner's chunks are kept loaded
- * by its player ticket, so the chunk of a position inside a field cannot unload while the field is there. A real
- * unload therefore needs the owner to leave (the position is then outside the field) and a re-entry loads the chunk
- * again. The round trip here runs the real serialiser on a live chunk and the real parse and unpack, but not
- * {@code ChunkMap}'s unload and load.
- *
- * <p>The local step at which S fires is observed by a pig standing in the field: in round {@code r} of a tick the pig
- * steps after the scheduled ticks of that round, so the pig's step count at its first step that sees S unlit is the
- * local step in which S fired.
+ * Covers a pending scheduled block tick in a field through a save and reload. Rig: lit lamps placed without updates,
+ * S in a 4x field, C (saved control) and V (never saved) outside, each scheduled to go off in 100. At tick
+ * {@link #SAVE_AT} the chunks of S and C go through the real chunk serialiser and their entries leave the queue; at
+ * {@link #RELOAD_AT} they are loaded and unpacked as vanilla does. A real unload cannot happen inside a field, whose
+ * owner's ticket keeps the chunk loaded. A pig in the field, stepping after each round's scheduled ticks, dates S.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -74,19 +56,15 @@ public final class ScheduledTickSaveGameTests {
     }
 
     /**
-     * The field stays on. At the save S has taken 40 local steps (10 ticks) and has 60 left: the saved delay is 60, C's
-     * is 90. After the reload S fires in its 60th local step after the reload (tick 12 + 15 = 27, round 4), C in tick
-     * 102 (90 ticks after the reload; vanilla's queue does not run while unloaded) and V in tick 100. None fires twice.
+     * At the save S has taken 40 local steps and has 60 left (saved delay 60, C's 90). After the reload S fires in its
+     * 60th local step (tick 12 + 15 = 27), C in tick 102 (nothing runs while unloaded), V in tick 100.
      */
     @GameTest(template = "empty", batch = "localtime_sched_save_fast", timeoutTicks = TIMEOUT)
     public static void pendingTickInAFieldSurvivesSaveUnloadAndReentry(GameTestHelper helper) {
         run(helper, false);
     }
 
-    /**
-     * The same, with the field switched off right after the save: S, saved with 60 local steps left, fires 60 game
-     * ticks after the reload (tick 72), C in tick 102, V in tick 100. None is lost or fires twice.
-     */
+    /** With the field off after the save, S fires 60 game ticks after the reload (tick 72), C in 102, V in 100. */
     @GameTest(template = "empty", batch = "localtime_sched_save_off", timeoutTicks = TIMEOUT)
     public static void pendingTickSavedInAFieldFiresAtNormalSpeedWhenTheFieldIsOffAtReload(GameTestHelper helper) {
         run(helper, true);
@@ -169,7 +147,7 @@ public final class ScheduledTickSaveGameTests {
             fx.forceChunksAround(Vec3.atCenterOf(pos[1]), 12); // C and V
         }
 
-        /** Every forced chunk ticks: the three lamps and the pig lie well inside that area. */
+        /** Every forced chunk ticks; the three lamps and the pig lie well inside that area. */
         void assertTicking() {
             fx.assertFootprintTicking();
         }

@@ -22,13 +22,9 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for unit W3c: a group with exactly one player (a <em>player group</em>) follows that player's field.
- *
- * <p>Players are created and driven as in {@link PlayerStepGameTests} (its {@code Rig}: survival mock players placed
- * through the real player list, the connection path run by {@link ConnectionDriver}, living steps counted by
- * {@link PlayerProbe}). The subject is the field's owner and rides; its field is centred on its root vehicle. The
- * control rides the same kind of vehicle 48 blocks away, outside every field. Each test has its own batch: fields are
- * per dimension.
+ * Covers ride groups with exactly one player, which follow that player's field. Rig ({@link PlayerStepGameTests}'s):
+ * the riding subject owns the field, centred on its vehicle; the control rides the same kind of vehicle 48 blocks away
+ * outside every field. Each test has its own batch, since fields are per dimension.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -40,12 +36,9 @@ public final class MountedPlayerGameTests {
     }
 
     /**
-     * Case 1, rules R2, R4, R5, R6: a saddled horse controlled by its rider, 4x. One recorded server tick has the order
-     * {@code H1 L P H2 L P H3 L P H4 L P}: the horse's step r (the dispatch rule's round r), then the rider's level-path
-     * item {@code L_r} at its passenger place (vanilla's {@code rideTick} for {@code L_1}), then its living step
-     * {@code P_r} before round r + 1 ({@code P_4} on the connection path). The control gives vanilla's {@code H1 L P}.
-     * Over 8 more ticks the horse's and the rider's counters rise by 4 per tick and the rider takes 4 living steps per
-     * tick (the control: 1 each), and the rider's level-path items of rounds 2 to 4 run 3 times per tick.
+     * A saddled horse controlled by its rider at 4x. One tick runs {@code H1 L P H2 L P H3 L P H4 L P}: horse step r,
+     * the rider's level-path work at its passenger place, its living step before round r + 1 (the last on the
+     * connection path); the control gives vanilla's {@code H1 L P}. Over 8 more ticks every counter rises 4 per tick.
      */
     @GameTest(template = "empty", batch = "localtime_mounted_horse_fast", timeoutTicks = 400)
     public static void controlledHorseAtFourTimes(GameTestHelper helper) {
@@ -139,9 +132,8 @@ public final class MountedPlayerGameTests {
     }
 
     /**
-     * Case 2, rule R3: the same at 1/4x. From phase 0 the horse, the rider's counter and the rider's living steps follow
-     * the clock (0, 0, 0, 1, four times): on the zero-step ticks nothing of the group ticks, the horse included. The
-     * control takes 1 of each per tick.
+     * The same at 1/4x: from phase 0 the horse and the rider follow the clock (0, 0, 0, 1); on zero-step ticks nothing
+     * of the group ticks, the horse included.
      */
     @GameTest(template = "empty", batch = "localtime_mounted_horse_quarter", timeoutTicks = 400)
     public static void controlledHorseAtQuarterRate(GameTestHelper helper) {
@@ -187,13 +179,9 @@ public final class MountedPlayerGameTests {
     }
 
     /**
-     * Case 3, rules R5 and R6: a minecart the server moves, rolling on a straight rail at 4x with its owner aboard. Both
-     * carts are set rolling at 0.15 blocks per step at the same tick boundary; the subject's cart after 10 server ticks
-     * (40 steps) must be where the control's cart is after 40 server ticks (40 steps), and both riders must sit exactly
-     * on their cart's seat at the end of every server tick. Tolerance for the distances: 1e-6 blocks. The two tracks
-     * are the same shape 48 blocks apart, so the arithmetic is the same step for step except for rounding of the
-     * absolute coordinates (about 1e-15 per operation); 1e-6 is far above that and far below any real difference (a
-     * single missing or extra step changes the distance by about 0.15).
+     * Both carts roll at 0.15 blocks per step from the same tick; the subject's after 10 ticks at 4x (40 steps) must be
+     * where the control's is after 40 ticks, riders on their seats every tick. The tolerance 1e-6 is far above the
+     * rounding of absolute coordinates (about 1e-15) and far below one missing step (about 0.15).
      */
     @GameTest(template = "empty", batch = "localtime_mounted_minecart", timeoutTicks = 400)
     public static void minecartRiderAtFourTimesMatchesTheControlAfterEqualSteps(GameTestHelper helper) {
@@ -267,7 +255,7 @@ public final class MountedPlayerGameTests {
                     helper.assertTrue(travelled[1].x > 3.0, "the control's cart rolled: " + travelled[1]);
                     helper.assertTrue(travelled[0].distanceTo(travelled[1]) < 1.0e-6, "distance after 40 steps: subject "
                             + travelled[0] + " in 10 ticks, control " + travelled[1] + " in 40 ticks");
-                    // Review round 1: the distance statistic is credited per step, as vanilla's rideTick credits it.
+                    // The distance statistic is credited per step, as vanilla's rideTick credits it.
                     helper.assertTrue(statGained[1] > 300, "the control's minecart distance statistic rose: " + statGained[1]);
                     helper.assertValueEqual(statGained[0], statGained[1], "minecart distance statistic after 40 steps");
                 }))
@@ -280,12 +268,9 @@ public final class MountedPlayerGameTests {
     }
 
     /**
-     * Case 5, rule R7, at 4x: the owner on foot next to a horse; between server ticks it boards the horse, later
-     * dismounts, boards again; then it sneaks, so vanilla's {@code rideTick} dismounts it in round one of the next tick.
-     * Per tick, the rider's living steps and counter and the horse's counter are 4 on foot, 4 mounted and 4 across the
-     * between-tick boards and dismounts (the horse alone is an ordinary covered entity, 4 per tick). In the tick of the
-     * sneak dismount the rider and the horse take one step each (the horse's round one before the dismount; nothing
-     * after it), and the next tick is 4 again. No tick has more than its decision.
+     * At 4x the owner boards, dismounts and boards a horse between ticks: every tick is 4 steps for rider and horse.
+     * Then it sneaks, so vanilla's {@code rideTick} dismounts it in round one: that tick both take one step (missed
+     * rounds are not made up), and the next is 4 again.
      */
     @GameTest(template = "empty", batch = "localtime_mounted_board_and_dismount", timeoutTicks = 400)
     public static void boardingAndDismountingKeepEveryTicksSteps(GameTestHelper helper) {
@@ -339,10 +324,7 @@ public final class MountedPlayerGameTests {
                 .thenSucceed();
     }
 
-    /**
-     * Case 6, rule R1: two players in one boat inside the owner's 4x field (the owner is one of them) are an ordinary
-     * group: both players and the boat take one step per tick, as outside every field.
-     */
+    /** Two players in one boat in the owner's 4x field are an ordinary group: one step per tick each. */
     @GameTest(template = "empty", batch = "localtime_mounted_two_players", timeoutTicks = 400)
     public static void twoPlayersInOneBoatStayOrdinary(GameTestHelper helper) {
         PlayerStepGameTests.Rig rig = new PlayerStepGameTests.Rig(helper);

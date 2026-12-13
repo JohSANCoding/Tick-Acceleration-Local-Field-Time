@@ -30,23 +30,16 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
-import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for the server side of the protocol: {@link FieldRequests#handle} (the reply as a value), the
- * {@link FieldManager} change notification that drives {@link FieldSync}, and the payload codecs through a real
- * {@link FriendlyByteBuf}.
- *
- * <p>Mock players have no negotiated connection, so nothing is actually sent to them ({@link FieldSync#send} skips
- * them); these tests check the decisions and the messages as values. Operators are made through the real
- * {@link PlayerList} ops list, as in {@code FieldGameTests}, and every fixture removes its players, ops entries and
- * listener when the test passes, fails or times out.
- *
- * <p>Every test has its own batch, so no two tests share the overworld at the same time.
+ * Covers the server side of the protocol: request handling (the reply as a value), the change notification that
+ * drives {@link FieldSync}, and the payload codecs through a real {@link FriendlyByteBuf}. Mock players have no
+ * negotiated channel, so nothing is really sent; the decisions and messages are checked as values. Each test has its
+ * own batch, so no two share the overworld.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -489,10 +482,7 @@ public final class SyncGameTests {
             return fx.player(operator);
         }
 
-        /**
-         * A new session for {@code profile}'s UUID: a new player object placed in the player list exactly as
-         * {@code GameTestHelper.makeMockServerPlayerInLevel} does, but with the given profile.
-         */
+        /** A new session for {@code profile}'s UUID: a new player object, placed as the helper's mock factory does. */
         ServerPlayer reconnect(GameProfile profile, boolean operator) {
             CommonListenerCookie cookie = CommonListenerCookie.createInitial(profile, false);
             return fx.join(new ServerPlayer(server, helper.getLevel(), profile, cookie.clientInformation()), cookie,
@@ -515,9 +505,8 @@ public final class SyncGameTests {
         }
 
         /**
-         * Waits for the first tick whose index has {@code owner}'s field at {@code rate}, and checks that this tick is
-         * exactly {@code effective[0]}. The wait condition runs every tick after the levels have ticked, so the first
-         * tick it passes is the first tick whose snapshot includes the change.
+         * Checks that the first tick whose index has {@code owner}'s field at {@code rate} is {@code effective[0]}. The
+         * wait runs after the levels tick, so the first tick it passes is the first snapshot with the change.
          */
         void expectFirstTickWith(GameTestSequence sequence, ServerPlayer owner, int rate, long[] effective) {
             long[] seenAt = {-1};
@@ -538,7 +527,6 @@ public final class SyncGameTests {
             return fx.step(body);
         }
 
-        /** Idempotent. */
         void cleanup() {
             fx.cleanup();
         }
