@@ -99,7 +99,8 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  * <p>Overload protection is switched off for the whole run ({@link FieldManager#setOverloadBudgetForTests}); every
  * measurement asserts at its end that the expected fields are still on with their rate and that no overload trip
  * happened. Natural mob spawning, cramming damage, the daylight cycle (fixed at noon) and the weather cycle are
- * switched off for the run and restored afterwards. A measurement during which other processes used more than
+ * switched off for the run, randomTickSpeed (0 on the GameTest server) is set to vanilla's 3, and all are restored
+ * afterwards. A measurement during which other processes used more than
  * {@value #BUSY} of all CPUs (machine load minus this process's load, from the platform OperatingSystemMXBean) is
  * logged as {@code DISCARDED} and repeated. Each scene is left to settle for 600 ticks after it is built.
  */
@@ -253,6 +254,11 @@ public final class PerfBenchmarkGameTests {
             GameRules.BooleanValue weather = level.getGameRules().getRule(GameRules.RULE_WEATHER_CYCLE);
             boolean weatherBefore = weather.get();
             weather.set(false, level.getServer());
+            // The GameTest server sets randomTickSpeed to 0; the scenes need vanilla's default 3 (farmland, wheat).
+            GameRules.IntegerValue randomTicks = level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING);
+            int randomTicksBefore = randomTicks.get();
+            randomTicks.set(3, level.getServer());
+            fx.onCleanup(() -> randomTicks.set(randomTicksBefore, level.getServer()));
             level.setDayTime(6000L);
             level.setWeatherParameters(12000, 0, false, false);
             FieldManager.setOverloadBudgetForTests(0);
@@ -304,6 +310,7 @@ public final class PerfBenchmarkGameTests {
                     System.getProperty("java.version"), System.getProperty("java.vm.name"), rt.availableProcessors(),
                     rt.maxMemory() / (1024 * 1024), System.getProperty("os.name"), System.getProperty("os.version"));
             log("jvm args: {}", ManagementFactory.getRuntimeMXBean().getInputArguments());
+            log("randomTickSpeed {} (set for the run)", level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING));
             log("scene positions: pen {} room {} far owner {}; warm-up {} measured {} rounds {}", p1, p2, far, warmup,
                     measure, rounds);
         }
@@ -825,6 +832,7 @@ public final class PerfBenchmarkGameTests {
             long gcCount0;
             long gcTime0;
             long dispatchSum;
+            long randomDrawSum;
             Recording recording;
             int attempt;
             double sysLoadSum;
@@ -862,6 +870,7 @@ public final class PerfBenchmarkGameTests {
                 }
                 samples[n++] = lastTickNanos;
                 dispatchSum += LevelStepper.extraDispatches(level);
+                randomDrawSum += localtime.step.RandomTickStepper.acceptedExtraDraws(level);
                 if (n % 100 == 0) {
                     midWindowTopUp();
                 }
@@ -933,10 +942,12 @@ public final class PerfBenchmarkGameTests {
                 checkStillOn(cfg);
                 double[] st = stats(samples);
                 log("RESULT scene={} config={} round={} mean={} median={} p95={} max={} ms ticks={} wallTps={} "
-                                + "extraDispatchesPerTick={} gc={} gcMs={} attempt={}{} fieldStillOn=yes{}",
+                                + "extraDispatchesPerTick={} extraRandomDrawsPerTick={} gc={} gcMs={} attempt={}{} "
+                                + "fieldStillOn=yes{}",
                         scene, cfg.label(), round, ms(st[0]), ms(st[1]), ms(st[2]), ms(st[3]), n,
                         String.format(Locale.ROOT, "%.1f", n / (wall / 1e9)),
-                        String.format(Locale.ROOT, "%.1f", dispatchSum / (double) n), gc[0] - gcCount0,
+                        String.format(Locale.ROOT, "%.1f", dispatchSum / (double) n),
+                        String.format(Locale.ROOT, "%.2f", randomDrawSum / (double) n), gc[0] - gcCount0,
                         gc[1] - gcTime0, attempt, load, sceneState(cfg));
                 results.computeIfAbsent(scene, k -> new LinkedHashMap<>())
                         .computeIfAbsent(cfg.label(), k -> new ArrayList<>()).add(samples);
