@@ -26,7 +26,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * example when another block entity's step calls this hopper's ticker directly).</li>
  * <li>{@link #localtime$destinationKey} and {@link #localtime$sourceKey}: the two {@code GETFIELD tickedGameTime} in
  * {@code tryMoveInItem}, the destination's first and the source's second (javap: offsets 163 and 168, exactly two
- * reads in that method). Each is selected by ordinal with {@code require = 1, allow = 1}.</li>
+ * reads in that method). Each is selected by ordinal with {@code require = 1, allow = 1}. A destination whose stored
+ * time is another mod's mark (Lithium's sleeping hopper, {@link HopperClock#marked}) is keyed by
+ * {@link HopperClock#markedDestinationKey} from the steps its position earns this tick.</li>
  * </ul>
  */
 @Mixin(HopperBlockEntity.class)
@@ -58,9 +60,12 @@ public abstract class HopperBlockEntityMixin implements TickerViews.HopperStep {
             require = 1,
             allow = 1)
     private static long localtime$destinationKey(HopperBlockEntity destination, Operation<Long> original) {
+        long ticked = original.call(destination);
+        if (HopperClock.marked(ticked)) {
+            return HopperClock.markedDestinationKey(BlockEntityStepper.stepsThisTick(destination));
+        }
         TickerViews.HopperStep step = (TickerViews.HopperStep) (Object) destination;
-        return HopperClock.destinationKey(original.call(destination), step.localtime$round(),
-                step.localtime$earnedSteps());
+        return HopperClock.destinationKey(ticked, step.localtime$round(), step.localtime$earnedSteps());
     }
 
     @WrapOperation(

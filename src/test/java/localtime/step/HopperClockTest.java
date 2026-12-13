@@ -59,6 +59,34 @@ class HopperClockTest {
     }
 
     @Test
+    void markedTimeSaturatesInsteadOfOverflowing() {
+        // Lithium puts Long.MAX_VALUE in a sleeping hopper's tickedGameTime: vanilla reads it as "already ticked".
+        long mark = Long.MAX_VALUE;
+        assertTrue(HopperClock.marked(mark));
+        assertFalse(HopperClock.marked(HopperClock.LAST_GAME_TIME));
+        assertTrue(HopperClock.marked(HopperClock.LAST_GAME_TIME + 1));
+        for (int round = 1; round <= 4; round++) {
+            assertTrue(alreadyStepped(mark, round, 4, 123_456L, 2), "round " + round);
+            assertTrue(alreadyStepped(mark, 1, 1, HopperClock.LAST_GAME_TIME, 512));
+        }
+        // Both marked: vanilla's MAX >= MAX.
+        assertTrue(alreadyStepped(mark, 1, 1, mark, 1));
+        // A marked source ranks after every real destination, as MAX does in vanilla.
+        assertFalse(alreadyStepped(HopperClock.LAST_GAME_TIME, 1, 1, mark, 1));
+    }
+
+    @Test
+    void markedDestinationIsAlreadySteppedOnlyWhenItTakesOneStepThisTick() {
+        long[] sources = {HopperClock.sourceKey(0, 1), HopperClock.sourceKey(10, 3),
+                HopperClock.sourceKey(HopperClock.LAST_GAME_TIME, 512)};
+        for (long source : sources) {
+            assertTrue(HopperClock.markedDestinationKey(1) >= source, "one step: vanilla's cooldown 7");
+            assertFalse(HopperClock.markedDestinationKey(0) >= source, "slow field, no step this tick: 8");
+            assertFalse(HopperClock.markedDestinationKey(4) >= source, "fast field, steps still to take: 8");
+        }
+    }
+
+    @Test
     void largestRoundStaysBelowTheFinishedMarker() {
         assertFalse(alreadyStepped(10, 511, 512, 10, 512));
         assertTrue(alreadyStepped(10, 512, 512, 10, 512));

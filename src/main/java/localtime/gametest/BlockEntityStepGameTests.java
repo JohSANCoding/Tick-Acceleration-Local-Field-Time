@@ -40,6 +40,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.ConduitBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.border.WorldBorder;
@@ -91,8 +92,8 @@ public final class BlockEntityStepGameTests {
                 }))
                 .thenWaitUntil(() -> s.assertTicking(p))
                 .thenExecute(s.fx.step(() -> {
-                    be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState());
-                    be[1] = s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
+                    be[0] = s.placeBusyFurnace(p[0]);
+                    be[1] = s.placeBusyFurnace(p[1]);
                 }))
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> w[0] = Window.start(s, 80, be)))
@@ -131,8 +132,8 @@ public final class BlockEntityStepGameTests {
                 }))
                 .thenWaitUntil(() -> s.assertTicking(p))
                 .thenExecute(s.fx.step(() -> {
-                    be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState());
-                    be[1] = s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
+                    be[0] = s.placeBusyFurnace(p[0]);
+                    be[1] = s.placeBusyFurnace(p[1]);
                 }))
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> w[0] = Window.start(s, 80, be)))
@@ -339,13 +340,18 @@ public final class BlockEntityStepGameTests {
                 .thenSucceed();
     }
 
-    /** A fast hopper stops when its destination is full: exactly the free room is filled, nothing is lost or made. */
+    /**
+     * A fast hopper stops when its destination is full: exactly the free room is filled, nothing is lost or made. The
+     * hopper takes all 160 steps of the 40 ticks; next to a mod that puts the idle hopper to sleep (Lithium) it takes
+     * at least the steps its three pushes need, and no more than 160.
+     */
     @GameTest(template = "empty", batch = "localtime_be_hopper_full", timeoutTicks = TIMEOUT)
     public static void fastHopperStopsWhenDestinationIsFull(GameTestHelper helper) {
         Setup s = new Setup(helper, FAST);
         BlockPos[] p = new BlockPos[2];
         Container[] box = new Container[2];
         Window[] w = new Window[1];
+        boolean[] slept = new boolean[1];
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> {
@@ -363,10 +369,20 @@ public final class BlockEntityStepGameTests {
                     box[1].setItem(box[1].getContainerSize() - 1, new ItemStack(Items.COBBLESTONE, 61));
                     box[0].setItem(0, new ItemStack(Items.COBBLESTONE, 10));
                     w[0] = Window.start(s, 40, (BlockEntity) box[0]);
+                    int[] k = {0};
+                    TickProbe.everyLevelTick(s.level(), true, () -> {
+                        slept[0] |= !awake(s.level(), p[0]);
+                        return ++k[0] > 40;
+                    });
                 }))
                 .thenWaitUntil(() -> Window.assertDone(helper, w[0]))
                 .thenExecute(s.fx.step(() -> {
-                    helper.assertValueEqual(w[0].total(0), 160, "hopper steps at 4x over 40 ticks");
+                    if (!slept[0]) {
+                        helper.assertValueEqual(w[0].total(0), 160, "hopper steps at 4x over 40 ticks");
+                    } else {
+                        int steps = w[0].total(0);
+                        helper.assertTrue(steps >= 17 && steps < 160, "steps of a hopper that slept: " + steps);
+                    }
                     helper.assertValueEqual(count(box[0], Items.COBBLESTONE), 7, "cobblestone left in the hopper");
                     helper.assertValueEqual(count(box[1], Items.COBBLESTONE), 64, "cobblestone in the full chest");
                     helper.assertValueEqual(count(box[1], Items.DIRT), 64 * (box[1].getContainerSize() - 1),
@@ -396,8 +412,8 @@ public final class BlockEntityStepGameTests {
                 }))
                 .thenWaitUntil(() -> s.assertTicking(p))
                 .thenExecute(s.fx.step(() -> {
-                    be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState());
-                    be[1] = s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
+                    be[0] = s.placeBusyFurnace(p[0]);
+                    be[1] = s.placeBusyFurnace(p[1]);
                 }))
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> w[0] = Window.start(s, 10, be)))
@@ -420,7 +436,9 @@ public final class BlockEntityStepGameTests {
         BlockPos[] p = new BlockPos[3];
         Container[] box = new Container[3];
         Window[] w = new Window[1];
-        int total = 20;
+        // More than the inside hopper can push in the window (one per 8 local steps, 20 in 160), so it never runs dry
+        // and goes idle (a mod that puts idle hoppers to sleep would stop it before the window ends).
+        int total = 64;
         helper.startSequence()
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> {
@@ -490,7 +508,7 @@ public final class BlockEntityStepGameTests {
                 .thenExecute(s.fx.step(() -> {
                     // Victims first, so each victim is earlier than its trigger in vanilla's ticker order.
                     for (int i = 0; i < 6; i++) {
-                        be[i] = s.blocks.place(p[i], Blocks.FURNACE.defaultBlockState());
+                        be[i] = s.placeBusyFurnace(p[i]);
                     }
                 }))
                 .thenIdle(2)
@@ -576,14 +594,35 @@ public final class BlockEntityStepGameTests {
                 level.removeBlock(victim, false);
                 level.setBlock(victim, Blocks.FURNACE.defaultBlockState(), Block.UPDATE_ALL);
                 fresh[0] = level.getBlockEntity(victim);
+                keepBusy(fresh[0]);
             }
             default -> {
                 BlockState state = level.getBlockState(victim);
                 FurnaceBlockEntity replacement = new FurnaceBlockEntity(victim, state);
                 level.setBlockEntity(replacement);
                 fresh[1] = replacement;
+                keepBusy(replacement);
             }
         }
+    }
+
+    /** Loads a furnace with 64 cobblestone and a lava bucket: lit and cooking for 12,800 steps. Other kinds: no-op. */
+    private static void keepBusy(BlockEntity be) {
+        if (be instanceof AbstractFurnaceBlockEntity furnace) {
+            furnace.setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+            furnace.setItem(1, new ItemStack(Items.LAVA_BUCKET));
+            furnace.setChanged();
+        }
+    }
+
+    /**
+     * Whether the live wrapper at {@code pos} is bound to a vanilla bound ticker now. False while another mod has
+     * rebound it to a stand-in (Lithium's sleeping block entities); always true for a ticking block entity without
+     * such a mod.
+     */
+    private static boolean awake(ServerLevel level, BlockPos pos) {
+        Object wrapper = ((TickerViews.ChunkTickers) level.getChunkAt(pos)).localtime$tickersInLevel().get(pos);
+        return wrapper instanceof TickingBlockEntity t && TickerViews.blockEntityOf(t) != null;
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -613,8 +652,8 @@ public final class BlockEntityStepGameTests {
                     s.fx.assertEntityTicking(pig);
                 })
                 .thenExecute(s.fx.step(() -> {
-                    be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState());
-                    be[1] = s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
+                    be[0] = s.placeBusyFurnace(p[0]);
+                    be[1] = s.placeBusyFurnace(p[1]);
                 }))
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> {
@@ -661,7 +700,7 @@ public final class BlockEntityStepGameTests {
                 .thenWaitUntil(() -> s.assertTicking(p))
                 .thenExecute(s.fx.step(() -> {
                     TickProbe.everyLevelTick(s.level(), false, () -> {
-                        be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState());
+                        be[0] = s.placeBusyFurnace(p[0]);
                         return true;
                     });
                     int[] calls = {0};
@@ -692,7 +731,7 @@ public final class BlockEntityStepGameTests {
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> p[0] = at(s.centre(), 2, 0)))
                 .thenWaitUntil(() -> s.assertTicking(p))
-                .thenExecute(s.fx.step(() -> be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState())))
+                .thenExecute(s.fx.step(() -> be[0] = s.placeBusyFurnace(p[0])))
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> w[0] = Window.start(s, 10, be)))
                 .thenWaitUntil(() -> Window.assertDone(helper, w[0]))
@@ -786,7 +825,7 @@ public final class BlockEntityStepGameTests {
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> p[0] = at(s.centre(), 2, 0)))
                 .thenWaitUntil(() -> s.assertTicking(p))
-                .thenExecute(s.fx.step(() -> be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState())))
+                .thenExecute(s.fx.step(() -> be[0] = s.placeBusyFurnace(p[0])))
                 .thenWaitUntil(() -> helper.assertTrue(BlockEntityStepper.phaseAt(s.level(), p[0]) != 0, "phase 0"))
                 .thenExecute(s.fx.step(() -> {
                     before[0] = s.counter.count(be[0]);
@@ -842,8 +881,8 @@ public final class BlockEntityStepGameTests {
                 }))
                 .thenWaitUntil(() -> s.assertTicking(p))
                 .thenExecute(s.fx.step(() -> {
-                    be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState());
-                    be[1] = s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
+                    be[0] = s.placeBusyFurnace(p[0]);
+                    be[1] = s.placeBusyFurnace(p[1]);
                 }))
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> {
@@ -919,7 +958,7 @@ public final class BlockEntityStepGameTests {
                 .thenExecute(s.fx.step(() -> {
                     be[0] = s.blocks.place(p[0], Blocks.TRIAL_SPAWNER.defaultBlockState());
                     be[1] = s.blocks.place(p[1], Blocks.VAULT.defaultBlockState());
-                    be[2] = s.blocks.place(p[2], Blocks.FURNACE.defaultBlockState());
+                    be[2] = s.placeBusyFurnace(p[2]);
                     for (int k = 0; k < 3; k++) {
                         helper.assertTrue(s.fx.index().resolveBlock(p[k].getX(), p[k].getY(), p[k].getZ()) != null,
                                 "block " + k + " is in the field");
@@ -975,6 +1014,11 @@ public final class BlockEntityStepGameTests {
      * one tick apart, in both ticker orders (A first, B first). In each loop both hoppers step on the same outer ticks
      * (they share the field's phase), A pushes every 14 of its local steps, and after every number K of local steps
      * the loop equals an identical control loop outside the field after K ticks (items and both cooldowns).
+     *
+     * <p>Next to Lithium the empty hopper of each loop is asleep when the item arrives; then the item's first hop is
+     * the case Lithium marks with {@code tickedGameTime = Long.MAX_VALUE} and "sleep until the next tick", and the
+     * control loops check that LocalTime keeps vanilla's period there (14 ticks) as well. Ticks on which a hopper is
+     * asleep are left out of the "same outer ticks" check.
      */
     @GameTest(template = "empty", batch = "localtime_be_loop_quarter", timeoutTicks = TIMEOUT)
     public static void hopperLoopAtQuarterSpeedKeepsTheVanillaPeriod(GameTestHelper helper) {
@@ -1030,7 +1074,13 @@ public final class BlockEntityStepGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(box[3][0] != null && box[3][1] != null, "waiting for hoppers"))
                 .thenIdle(12)
                 .thenExecute(s.fx.step(() -> {
-                    int[][] start = new int[4][2];
+                    // Per loop: each hopper's step count at the last tick end, whether it was awake then, and K, the
+                    // loop's local steps so far (per tick the larger of the two hoppers' steps; at least the hopper
+                    // holding the item is always awake, and without a mod that puts hoppers to sleep both step
+                    // together, so K is A's step count).
+                    int[][] last = new int[4][2];
+                    boolean[][] wasAwake = new boolean[4][2];
+                    int[] localSteps = new int[4];
                     boolean[] first = {true};
                     TickProbe.everyLevelTick(s.level(), true, () -> {
                         if (first[0]) {
@@ -1038,7 +1088,8 @@ public final class BlockEntityStepGameTests {
                             for (int loop = 0; loop < 4; loop++) {
                                 box[loop][0].setItem(0, new ItemStack(Items.COBBLESTONE, 1));
                                 for (int h = 0; h < 2; h++) {
-                                    start[loop][h] = s.counter.count((BlockEntity) box[loop][h]);
+                                    last[loop][h] = s.counter.count((BlockEntity) box[loop][h]);
+                                    wasAwake[loop][h] = awake(s.level(), p[loop][h]);
                                 }
                                 state[loop][0] = LoopState.of(box[loop]);
                             }
@@ -1046,16 +1097,28 @@ public final class BlockEntityStepGameTests {
                         }
                         boolean all = true;
                         for (int loop = 0; loop < 4; loop++) {
-                            int a = s.counter.count((BlockEntity) box[loop][0]) - start[loop][0];
-                            int b = s.counter.count((BlockEntity) box[loop][1]) - start[loop][1];
-                            if (a != b && outOfStep.size() < 10) {
+                            int[] d = new int[2];
+                            boolean bothAwake = true;
+                            for (int h = 0; h < 2; h++) {
+                                int n = s.counter.count((BlockEntity) box[loop][h]);
+                                d[h] = n - last[loop][h];
+                                last[loop][h] = n;
+                                boolean now = awake(s.level(), p[loop][h]);
+                                bothAwake &= now && wasAwake[loop][h];
+                                wasAwake[loop][h] = now;
+                            }
+                            // A hopper that another mod has put to sleep (bound to a stand-in ticker at the start or
+                            // end of the tick) is idle and is not counted; without such a mod this checks every tick.
+                            if (d[0] != d[1] && bothAwake && outOfStep.size() < 10) {
                                 outOfStep.add("loop " + loop + " at game time " + s.level().getGameTime() + ": A "
-                                        + a + " steps, B " + b);
+                                        + d[0] + " steps, B " + d[1]);
                             }
-                            if (a <= steps && state[loop][a] == null) {
-                                state[loop][a] = LoopState.of(box[loop]);
+                            localSteps[loop] += Math.max(d[0], d[1]);
+                            int k = localSteps[loop];
+                            if (k <= steps && state[loop][k] == null) {
+                                state[loop][k] = LoopState.of(box[loop]);
                             }
-                            all &= a >= steps;
+                            all &= k >= steps;
                         }
                         if (all) {
                             done[0] = true;
@@ -1125,7 +1188,7 @@ public final class BlockEntityStepGameTests {
                     p[1] = at(c, -2, 0);
                 }))
                 .thenWaitUntil(() -> s.assertTicking(p))
-                .thenExecute(s.fx.step(() -> be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState())))
+                .thenExecute(s.fx.step(() -> be[0] = s.placeBusyFurnace(p[0])))
                 .thenIdle(2)
                 .thenExecute(s.fx.step(() -> {
                     ServerLevel level = s.level();
@@ -1144,7 +1207,7 @@ public final class BlockEntityStepGameTests {
                         }
                         after[0]++;
                         if (after[0] == 3) {
-                            be[1] = s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
+                            be[1] = s.placeBusyFurnace(p[1]);
                             start[0] = s.counter.count(be[0]);
                             start[1] = s.counter.count(be[1]);
                             return false;
@@ -1208,8 +1271,8 @@ public final class BlockEntityStepGameTests {
                 }))
                 .thenWaitUntil(() -> s.assertTicking(p))
                 .thenExecute(s.fx.step(() -> {
-                    be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState());
-                    be[1] = s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
+                    be[0] = s.placeBusyFurnace(p[0]);
+                    be[1] = s.placeBusyFurnace(p[1]);
                     be[2] = s.blocks.place(p[2], hopper(Direction.EAST));
                 }))
                 .thenIdle(3)
@@ -1438,8 +1501,8 @@ public final class BlockEntityStepGameTests {
                 }))
                 .thenWaitUntil(() -> s.assertTicking(p))
                 .thenExecute(s.fx.step(() -> {
-                    be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState());
-                    be[1] = s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
+                    be[0] = s.placeBusyFurnace(p[0]);
+                    be[1] = s.placeBusyFurnace(p[1]);
                 }))
                 .thenIdle(4)
                 .thenExecute(s.fx.step(() -> w[0] = Window.start(s, 16, be)))
@@ -1490,6 +1553,267 @@ public final class BlockEntityStepGameTests {
                 }))
                 .thenExecute(s::cleanup)
                 .thenSucceed();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Machines that go idle and wake (Lithium's sleeping block entities); these pass with and without such a mod
+
+    /**
+     * A hopper feeding a chest in a 4x field, loaded with 64 items between two ticks at the same time as an identical
+     * control outside: after n ticks the inside hopper and chest equal the control's after 4n ticks (n = 10, 20, 30),
+     * exactly (both take one local step per step, from the same state).
+     */
+    @GameTest(template = "empty", batch = "localtime_be_feed_fast", timeoutTicks = TIMEOUT)
+    public static void hopperFeedingAChestAtFourTimesMatchesControl(GameTestHelper helper) {
+        hopperFeedAgainstControl(helper, FAST);
+    }
+
+    /** The same at 1/4x: the inside after 4n ticks (n local steps: one in every 4 ticks) equals the control after n. */
+    @GameTest(template = "empty", batch = "localtime_be_feed_quarter", timeoutTicks = TIMEOUT)
+    public static void hopperFeedingAChestAtQuarterSpeedMatchesControl(GameTestHelper helper) {
+        hopperFeedAgainstControl(helper, QUARTER);
+    }
+
+    private static void hopperFeedAgainstControl(GameTestHelper helper, int rate) {
+        Setup s = new Setup(helper, rate);
+        int total = 64;
+        int last = 120;
+        BlockPos[][] p = new BlockPos[2][2]; // [inside, control][hopper, chest]
+        Container[][] box = new Container[2][2];
+        FeedState[][] state = new FeedState[2][last + 1];
+        boolean[] done = new boolean[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(s.fx.step(() -> {
+                    Vec3 c = s.centre();
+                    int out = ServerConfig.radius() + 6;
+                    p[0][0] = at(c, 2, 0);
+                    p[0][1] = at(c, 3, 0);
+                    p[1][0] = at(c, out, 0);
+                    p[1][1] = at(c, out + 1, 0);
+                }))
+                .thenWaitUntil(() -> {
+                    s.assertTicking(p[0]);
+                    s.assertTicking(p[1]);
+                })
+                .thenExecute(s.fx.step(() -> {
+                    for (int i = 0; i < 2; i++) {
+                        box[i][0] = (Container) s.blocks.place(p[i][0], hopper(Direction.EAST));
+                        box[i][1] = (Container) s.blocks.place(p[i][1], Blocks.CHEST.defaultBlockState());
+                    }
+                }))
+                .thenIdle(5) // empty and idle: next to Lithium both hoppers are asleep by now
+                .thenExecute(s.fx.step(() -> {
+                    int[] k = {0};
+                    TickProbe.everyLevelTick(s.level(), true, () -> {
+                        for (int i = 0; i < 2; i++) {
+                            if (k[0] == 0) {
+                                box[i][0].setItem(0, new ItemStack(Items.COBBLESTONE, total));
+                            }
+                            state[i][k[0]] = FeedState.of(box[i]);
+                        }
+                        if (k[0] == last) {
+                            done[0] = true;
+                            return true;
+                        }
+                        k[0]++;
+                        return false;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(done[0], "waiting for the hoppers"))
+                .thenExecute(s.fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    for (int n = 10; n <= 30; n += 10) {
+                        int inside = rate == FAST ? n : 4 * n;
+                        int control = rate == FAST ? 4 * n : n;
+                        helper.assertValueEqual(state[0][inside], state[1][control],
+                                "inside after " + inside + " ticks vs control after " + control);
+                    }
+                    FeedState in = state[0][last];
+                    FeedState out = state[1][last];
+                    helper.assertValueEqual(in.hopper() + in.chest(), total, "items inside");
+                    helper.assertValueEqual(out.hopper() + out.chest(), total, "items in the control");
+                    helper.assertTrue(in.chest() > 0 && in.hopper() > 0, "inside is mid-transfer: " + in);
+                    if (rate == FAST) {
+                        helper.assertTrue(in.chest() > out.chest(), "inside moved more: " + in + " vs " + out);
+                    } else {
+                        helper.assertTrue(in.chest() < out.chest(), "inside moved less: " + in + " vs " + out);
+                    }
+                }))
+                .thenExecute(s::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * A hopper inside a 1/4x field that has gone idle (next to Lithium: asleep) is given 64 items during a tick on
+     * which the field takes no step, together with an identical idle control hopper outside. From that tick on the
+     * inside hopper takes exactly the field's steps in every tick (no step on the tick it was given the items, so its
+     * first transfer falls on the field's next step), and after k of its steps hopper and chest equal the control's
+     * after k of the control's steps.
+     */
+    @GameTest(template = "empty", batch = "localtime_be_wake_hopper_quarter", timeoutTicks = TIMEOUT)
+    public static void idleHopperGivenItemsFollowsTheFieldAtQuarterSpeed(GameTestHelper helper) {
+        wakeFollowsTheField(helper, QUARTER, false);
+    }
+
+    /** The same at 4x: four steps in the tick it is given the items, and every tick after. */
+    @GameTest(template = "empty", batch = "localtime_be_wake_hopper_fast", timeoutTicks = TIMEOUT)
+    public static void idleHopperGivenItemsFollowsTheFieldAtFourTimes(GameTestHelper helper) {
+        wakeFollowsTheField(helper, FAST, false);
+    }
+
+    /**
+     * A blast furnace inside a 1/4x field smelts one raw iron on two sticks (exactly enough fuel), goes out and idles
+     * (next to Lithium: asleep), and is refilled during a tick on which the field takes no step, together with an
+     * identical control outside that went through the same. From that tick on the inside furnace takes exactly the
+     * field's steps in every tick, and after k of its steps its whole state equals the control's after k steps.
+     */
+    @GameTest(template = "empty", batch = "localtime_be_wake_furnace_quarter", timeoutTicks = 2 * TIMEOUT)
+    public static void finishedFurnaceRefilledFollowsTheFieldAtQuarterSpeed(GameTestHelper helper) {
+        wakeFollowsTheField(helper, QUARTER, true);
+    }
+
+    /** The same at 4x. */
+    @GameTest(template = "empty", batch = "localtime_be_wake_furnace_fast", timeoutTicks = TIMEOUT)
+    public static void finishedFurnaceRefilledFollowsTheFieldAtFourTimes(GameTestHelper helper) {
+        wakeFollowsTheField(helper, FAST, true);
+    }
+
+    private static void wakeFollowsTheField(GameTestHelper helper, int rate, boolean furnace) {
+        Setup s = new Setup(helper, rate);
+        // Ticks in which every step of the inside machine is checked against the field (a 4x furnace finishes its
+        // refill after 101 steps and would go idle again); local steps compared with the control; ticks sampled.
+        int follow = rate == FAST ? 20 : 160;
+        int compare = rate == FAST ? 80 : 40;
+        int ticks = rate == FAST ? 80 : 160;
+        String what = furnace ? "blast furnace" : "hopper";
+        BlockPos[][] p = new BlockPos[2][2]; // [inside, control][machine, chest]
+        BlockEntity[] m = new BlockEntity[2];
+        Container[] chest = new Container[2];
+        List<String> wrong = new ArrayList<>();
+        List<Map<Integer, Object>> states = List.of(new java.util.HashMap<>(), new java.util.HashMap<>());
+        boolean[] asleepBefore = new boolean[2];
+        boolean[] done = new boolean[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(s.fx.step(() -> {
+                    Vec3 c = s.centre();
+                    int out = ServerConfig.radius() + 6;
+                    p[0][0] = at(c, 2, 0);
+                    p[0][1] = at(c, 3, 0);
+                    p[1][0] = at(c, out, 0);
+                    p[1][1] = at(c, out + 1, 0);
+                }))
+                .thenWaitUntil(() -> {
+                    s.assertTicking(p[0]);
+                    s.assertTicking(p[1]);
+                })
+                .thenExecute(s.fx.step(() -> {
+                    for (int i = 0; i < 2; i++) {
+                        if (furnace) {
+                            m[i] = s.blocks.place(p[i][0], Blocks.BLAST_FURNACE.defaultBlockState());
+                            loadSmeltOnce((AbstractFurnaceBlockEntity) m[i]);
+                        } else {
+                            m[i] = s.blocks.place(p[i][0], hopper(Direction.EAST));
+                            chest[i] = (Container) s.blocks.place(p[i][1], Blocks.CHEST.defaultBlockState());
+                        }
+                    }
+                }))
+                .thenWaitUntil(() -> {
+                    if (furnace) {
+                        for (BlockEntity f : m) {
+                            helper.assertTrue(((Container) f).getItem(2).getCount() == 1
+                                    && !f.getBlockState().getValue(BlockStateProperties.LIT), "waiting for smelting");
+                        }
+                    }
+                })
+                .thenIdle(furnace ? 8 : 20) // idle: next to Lithium both machines are asleep by now
+                .thenExecute(s.fx.step(() -> {
+                    ServerLevel level = s.level();
+                    int[] start = new int[2];
+                    int[] cumulative = new int[2];
+                    int[] t = {-1};
+                    // At the start of a tick (after the snapshot, so during the level's tick) on which the inside
+                    // machine's field takes no step (at 4x every tick has four).
+                    TickProbe.everyLevelTick(level, false, () -> {
+                        if (rate == QUARTER && BlockEntityStepper.stepsThisTick(level, p[0][0]) != 0) {
+                            return false;
+                        }
+                        for (int i = 0; i < 2; i++) {
+                            asleepBefore[i] = !awake(level, p[i][0]);
+                            if (furnace) {
+                                loadSmeltOnce((AbstractFurnaceBlockEntity) m[i]);
+                            } else {
+                                ((Container) m[i]).setItem(0, new ItemStack(Items.COBBLESTONE, 64));
+                            }
+                            start[i] = s.counter.count(m[i]);
+                            states.get(i).put(0, machineState(m[i], chest[i]));
+                        }
+                        t[0] = 0;
+                        LocalTime.LOGGER.info("LocalTime GameTest: idle {} given work at rate {}; asleep before: "
+                                + "inside {}, control {}", what, rate, asleepBefore[0], asleepBefore[1]);
+                        return true;
+                    });
+                    TickProbe.everyLevelTick(level, true, () -> {
+                        if (t[0] < 0) {
+                            return false;
+                        }
+                        t[0]++;
+                        int before = cumulative[0];
+                        for (int i = 0; i < 2; i++) {
+                            cumulative[i] = s.counter.count(m[i]) - start[i];
+                            states.get(i).putIfAbsent(cumulative[i], machineState(m[i], chest[i]));
+                        }
+                        int expected = BlockEntityStepper.stepsThisTick(level, p[0][0]);
+                        if (t[0] <= follow && cumulative[0] - before != expected && wrong.size() < 10) {
+                            wrong.add("tick " + t[0] + " after the wake: " + (cumulative[0] - before)
+                                    + " steps, field " + expected);
+                        }
+                        if (t[0] == ticks) {
+                            done[0] = true;
+                            return true;
+                        }
+                        return false;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(done[0], "waiting for the " + what))
+                .thenExecute(s.fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    helper.assertTrue(wrong.isEmpty(), what + " did not follow the field after waking: " + wrong);
+                    int compared = 0;
+                    for (int k = 0; k <= compare; k++) {
+                        Object inside = states.get(0).get(k);
+                        Object control = states.get(1).get(k);
+                        if (inside != null && control != null) {
+                            helper.assertValueEqual(inside, control, what + " after " + k + " local steps vs control");
+                            compared++;
+                        }
+                    }
+                    int minimum = rate == FAST ? compare / 4 + 1 : compare + 1;
+                    helper.assertTrue(compared >= minimum, "states compared: " + compared);
+                    Object end = states.get(0).get(compare);
+                    if (furnace) {
+                        helper.assertTrue(((FurnaceState) end).cookTime() > 0, "inside furnace cooking: " + end);
+                    } else {
+                        helper.assertTrue(((FeedState) end).chest() >= 5, "inside hopper transferred: " + end);
+                    }
+                }))
+                .thenExecute(s::cleanup)
+                .thenSucceed();
+    }
+
+    /** One raw iron and two sticks: a blast furnace smelts it in 100 steps and goes out on the 101st. */
+    private static void loadSmeltOnce(AbstractFurnaceBlockEntity furnace) {
+        furnace.setItem(0, new ItemStack(Items.RAW_IRON, 1));
+        furnace.setItem(1, new ItemStack(Items.STICK, 2));
+        furnace.setChanged();
+    }
+
+    private static Object machineState(BlockEntity machine, Container chest) {
+        if (machine instanceof AbstractFurnaceBlockEntity f) {
+            return FurnaceState.of(f);
+        }
+        return FeedState.of(new Container[] {(Container) machine, chest});
     }
 
     /** A static world border whose east edge is at block x {@code edgeX}, reaching 1000 blocks west and north-south. */
@@ -1635,6 +1959,16 @@ public final class BlockEntityStepGameTests {
             for (BlockPos p : positions) {
                 helper.assertTrue(p != null && level().shouldTickBlocksAt(p), "waiting for block-ticking positions");
             }
+        }
+
+        /**
+         * A furnace kept busy (lit, cooking) for the whole test, so it is a step counter that a mod putting idle block
+         * entities to sleep (Lithium) leaves awake. Steps are counted the same way; only the furnace's work differs.
+         */
+        BlockEntity placeBusyFurnace(BlockPos pos) {
+            BlockEntity be = blocks.place(pos, Blocks.FURNACE.defaultBlockState());
+            keepBusy(be);
+            return be;
         }
 
         void loadFurnace(AbstractFurnaceBlockEntity furnace) {
@@ -1812,6 +2146,15 @@ public final class BlockEntityStepGameTests {
         int burnSteps() {
             int lit = 4 - fuel;
             return lit == 0 ? 0 : (lit - 1) * COAL_BURN + (COAL_BURN - burnTime) + 1;
+        }
+    }
+
+    /** Items in a hopper and the chest it feeds, and the hopper's transfer cooldown. */
+    private record FeedState(int hopper, int chest, int cooldown) {
+        /** {@code pair} is hopper, chest. */
+        static FeedState of(Container[] pair) {
+            return new FeedState(count(pair[0], Items.COBBLESTONE), count(pair[1], Items.COBBLESTONE),
+                    ChainState.cooldown(pair[0]));
         }
     }
 

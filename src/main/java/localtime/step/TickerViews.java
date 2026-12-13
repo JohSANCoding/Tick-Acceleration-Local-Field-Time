@@ -23,6 +23,14 @@ public final class TickerViews {
     public interface Wrapper {
         /** The ticker this wrapper currently delegates to. */
         TickingBlockEntity localtime$bound();
+
+        /**
+         * The block entity this wrapper was last bound to through a vanilla bound ticker, kept while it is bound to any
+         * other ticker (another mod's stand-in, such as Lithium's sleeping ticker); {@code null} if never bound.
+         */
+        BlockEntity localtime$lastBlockEntity();
+
+        void localtime$setLastBlockEntity(BlockEntity blockEntity);
     }
 
     /** Implemented by {@code LevelChunk.BoundTickingBlockEntity}: one block entity with its ticker. */
