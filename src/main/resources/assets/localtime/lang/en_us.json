@@ -1,0 +1,23 @@
+{
+  "key.categories.localtime": "Local Time",
+  "key.localtime.toggle": "Toggle field",
+  "key.localtime.cycle": "Cycle preset",
+
+  "localtime.hud.own.fast": "FAST %1$s · %2$s m",
+  "localtime.hud.own.slow": "SLOW %1$s · %2$s m",
+  "localtime.hud.other.fast": "FAST %1$s · %2$s m · another player's field",
+  "localtime.hud.other.slow": "SLOW %1$s · %2$s m · another player's field",
+  "localtime.hud.overridden.fast": "FAST %1$s · %2$s m · another field overrides your %3$s",
+  "localtime.hud.overridden.slow": "SLOW %1$s · %2$s m · another field overrides your %3$s",
+
+  "localtime.message.selected.fast": "Preset: FAST %s",
+  "localtime.message.selected.slow": "Preset: SLOW %s",
+  "localtime.message.no_rates": "No speed presets are usable on this server",
+  "localtime.message.not_usable": "%s is not usable on this server; press the cycle key to choose another preset",
+  "localtime.message.unavailable": "Local Time is not available on this server",
+
+  "localtime.rejected.not_authorised": "You are not allowed to start a time field here",
+  "localtime.rejected.rate_not_usable": "That speed is not usable on this server",
+  "localtime.rejected.dimension_full": "Too many time fields are active in this dimension",
+  "localtime.rejected.stale": "Request ignored: a newer one was already handled"
+}
