@@ -16,12 +16,16 @@
     "LocalTimeDaylightDetectorMixin",
     "ServerGamePacketListenerImplAccessor",
     "ServerPlayerMixin",
-    "ServerLevelRandomTickMixin"
+    "ServerLevelRandomTickMixin",
+    "ServerGamePacketListenerImplMixin",
+    "ServerPlayerGameModeMixin",
+    "LivingEntityLerpMixin"
   ],
   "client": [
     "client.ClientLevelMixin",
     "client.LevelRendererMixin",
-    "client.AbstractArrowAccessor"
+    "client.AbstractArrowAccessor",
+    "client.MinecraftMixin"
   ],
   "injectors": {
     "defaultRequire": 1

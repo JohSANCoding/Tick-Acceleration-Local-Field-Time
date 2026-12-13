@@ -1,0 +1,65 @@
+package localtime.client;
+
+import java.util.List;
+import localtime.clock.ClientRate;
+import localtime.clock.RelativeClock;
+import localtime.field.Field;
+import localtime.field.FieldOverlap;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.neoforged.neoforge.client.event.ClientTickEvent;
+
+/**
+ * The local player's clock on the client (unit W3b): decides {@link ClientRate} once at the start of every client tick
+ * and keeps the client's world-time clock (rule C4). Client only, client main thread only.
+ *
+ * <p><b>The rate.</b> The server's rule and eligibility ({@code localtime.step.PlayerStepper}): a living player (not
+ * removed, not dead or dying), not a spectator, riding nothing, carrying nothing, in a level whose tick-rate manager
+ * runs normally, covered by a field at its feet ({@link FieldOverlap#nearestCovering} over
+ * {@link ClientFields#locatedFields}) takes that field's rate; otherwise 4. Everything in the tick reads that one value;
+ * the frame timer reads it between ticks (rule C1).
+ *
+ * <p><b>World time (rule C4).</b> The client's per-tick advance of game and day time ({@code ClientLevel.tickTime}) runs
+ * {@code 4 / clientRate} times per client tick on average, from a quarter-step clock of its own, so the sky and the
+ * world clock keep the server's pace between its time packets.
+ */
+public final class LocalPlayerClock {
+    private static final RelativeClock WORLD_TIME = new RelativeClock();
+
+    private LocalPlayerClock() {
+    }
+
+    /** {@code ClientTickEvent.Pre}: decides this client tick's rate. */
+    static void onClientTickPre(ClientTickEvent.Pre event) {
+        ClientRate.set(rateNow(Minecraft.getInstance()));
+    }
+
+    /** Forgets the rate and the world-time phase (login, logout, respawn, dimension change). */
+    static void reset() {
+        ClientRate.reset();
+        WORLD_TIME.reset();
+    }
+
+    /** How many times vanilla's world-time advance runs in this client tick (rule C4): 0, 1 or more. */
+    public static int worldTimeCalls() {
+        return WORLD_TIME.advance(ClientRate.NORMAL, ClientRate.quarters());
+    }
+
+    private static int rateNow(Minecraft mc) {
+        LocalPlayer player = mc.player;
+        ClientLevel level = mc.level;
+        if (player == null || level == null) {
+            return ClientRate.NORMAL;
+        }
+        boolean eligible = player.isAlive() && !player.isDeadOrDying() && !player.isSpectator()
+                && !player.isPassenger() && !player.isVehicle() && level.tickRateManager().runsNormally();
+        if (!eligible) {
+            return ClientRate.NORMAL;
+        }
+        List<Field> fields = ClientFields.locatedFields();
+        Field field = fields.isEmpty() ? null
+                : FieldOverlap.nearestCovering(fields, player.getX(), player.getY(), player.getZ());
+        return ClientRate.decide(true, field == null ? 0 : field.rateQuarters());
+    }
+}
