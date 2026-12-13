@@ -217,7 +217,8 @@ public final class EntityStepper {
 
     /**
      * The snapshot of one tick-list entity: a covered root makes a plan for its whole group, with steps previewed from
-     * its stored phase. The preview changes nothing; the phase is committed only when vanilla really dispatches the root.
+     * its stored phase. The preview changes nothing; the phase is committed only when vanilla really dispatches the
+     * root.
      */
     private void snapshotRoot(Entity entity) {
         if (entity.isPassenger() || entity.isRemoved() || entity instanceof Player || entity instanceof PartEntity<?>) {
@@ -457,7 +458,8 @@ public final class EntityStepper {
 
     /**
      * Round one for an entity that takes no step now: no despawn check and no tick, but vanilla's discard rule (server
-     * policy, not simulation) still applies. Peaceful removal is in {@code checkDespawn}, so it waits for the next step.
+     * policy, not simulation) still applies. Peaceful removal is in {@code checkDespawn}, so it waits for the next
+     * step.
      */
     private void skipStep(Entity entity) {
         if (access.localtime$shouldDiscard(entity)) {
@@ -544,8 +546,8 @@ public final class EntityStepper {
     }
 
     /**
-     * Whether {@code entity} may take a step now as a root, from the head of {@code tickNonPassenger}; false cancels the
-     * call and so also withholds its riders. True records the step in the current round.
+     * Whether {@code entity} may take a step now as a root, from the head of {@code tickNonPassenger}; false cancels
+     * the call and so also withholds its riders. True records the step in the current round.
      */
     public boolean mayTickNonPassenger(Entity entity) {
         return mayDispatch(entity);
@@ -576,8 +578,8 @@ public final class EntityStepper {
     }
 
     /**
-     * The dispatch rule, shared by the root and the passenger dispatch: an entity steps at most once per round and never
-     * beyond its snapshot allowance. It applies to every caller while this tick's plans exist.
+     * The dispatch rule, shared by the root and the passenger dispatch: an entity steps at most once per round and
+     * never beyond its snapshot allowance. It applies to every caller while this tick's plans exist.
      */
     private boolean mayDispatch(Entity e) {
         int round = currentRound();
