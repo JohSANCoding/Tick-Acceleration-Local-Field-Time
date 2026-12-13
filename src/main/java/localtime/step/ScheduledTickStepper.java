@@ -145,11 +145,6 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
     /** S11: each field owner's redstone-torch toggles, in that field's local steps. Never saved. */
     private final HashMap<UUID, List<RedstoneTorchBlock.Toggle>> torchToggles = new HashMap<>();
 
-    /** This tick's counts (reset when the next tick begins); for tests and diagnostics. */
-    private int held;
-    private int pulled;
-    private int rebased;
-
     @SuppressWarnings("unchecked")
     ScheduledTickStepper(ServerLevel level, RoundScheduler scheduler) {
         this.level = level;
@@ -205,9 +200,6 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         this.clocks = clocks;
         driverAdded = false;
         maxSteps = 0;
-        held = 0;
-        pulled = 0;
-        rebased = 0;
         zeroChunks.clear();
         fastChunks.clear();
         if (!torchToggles.isEmpty()) {
@@ -281,8 +273,8 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         LongIterator it = zeroChunks.iterator();
         while (it.hasNext()) {
             long key = it.next();
-            held += rewrite(blockQueue, key, true, k);
-            held += rewrite(fluidQueue, key, true, k);
+            rewrite(blockQueue, key, true, k);
+            rewrite(fluidQueue, key, true, k);
         }
     }
 
@@ -302,20 +294,20 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         ObjectIterator<Long2IntMap.Entry> it = fastChunks.long2IntEntrySet().fastIterator();
         while (it.hasNext()) {
             long key = it.next().getLongKey();
-            rebased += rewrite(blockQueue, key, false, k);
-            rebased += rewrite(fluidQueue, key, false, k);
+            rewrite(blockQueue, key, false, k);
+            rewrite(fluidQueue, key, false, k);
         }
     }
 
     /**
      * Rewrites, in the eligible container of chunk {@code key}, every entry held by S1 ({@code hold}) or rebased by S5
-     * (otherwise). Returns the number of entries rewritten.
+     * (otherwise).
      */
     @SuppressWarnings("unchecked")
-    private <T> int rewrite(TickQueueView<T> queue, long key, boolean hold, long k) {
+    private <T> void rewrite(TickQueueView<T> queue, long key, boolean hold, long k) {
         LevelChunkTicks<T> container = queue.localtime$containers().get(key);
         if (container == null || container.peek() == null || !queue.localtime$tickCheck().test(key)) {
-            return 0;
+            return;
         }
         List<ScheduledTick<T>> found = (List<ScheduledTick<T>>) (List<?>) hits;
         found.clear();
@@ -331,7 +323,7 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         });
         int count = found.size();
         if (count == 0) {
-            return 0;
+            return;
         }
         for (int i = 0; i < count; i++) {
             ScheduledTick<T> t = found.get(i);
@@ -342,7 +334,6 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         }
         found.clear();
         publishHead(queue, key, container);
-        return count;
     }
 
     /** Sets vanilla's {@code nextTickForContainer} entry of a container to its current head, as {@code clearArea} does. */
@@ -433,7 +424,6 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
             return;
         }
         toRun.addAll(candidates);
-        pulled += candidates.size();
         candidates.clear();
         ProfilerFiller profiler = level.getProfiler();
         profiler.push("localtimeScheduled");
@@ -494,26 +484,5 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         }
         int round = s.scheduler.isRunning() ? s.scheduler.currentRound() : 1;
         return s.clocks.fieldClocks().elapsedBefore(f.owner()) + round;
-    }
-
-    // ---------------------------------------------------------------------------------------------------------------
-    // Tests and diagnostics
-
-    /** Entries held by S1 in {@code level}'s current (or last) tick; 0 without a stepper. */
-    public static int heldEntries(ServerLevel level) {
-        ScheduledTickStepper s = forLevel(level);
-        return s == null ? 0 : s.held;
-    }
-
-    /** Entries pulled by S3 in {@code level}'s current (or last) tick; 0 without a stepper. */
-    public static int pulledEntries(ServerLevel level) {
-        ScheduledTickStepper s = forLevel(level);
-        return s == null ? 0 : s.pulled;
-    }
-
-    /** Entries rebased by S5 in {@code level}'s current (or last) tick; 0 without a stepper. */
-    public static int rebasedEntries(ServerLevel level) {
-        ScheduledTickStepper s = forLevel(level);
-        return s == null ? 0 : s.rebased;
     }
 }

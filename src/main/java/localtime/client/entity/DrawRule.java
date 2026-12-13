@@ -66,13 +66,8 @@ public final class DrawRule {
         return Math.min(1.0F, (phaseAfter + rate * pt) / base);
     }
 
-    /** {@link #leadProgress(int, int, int, float)} with the client at normal speed. */
-    public static float leadProgress(int phaseBefore, int rate, float pt) {
-        return leadProgress(phaseBefore, rate, NORMAL, pt);
-    }
-
     /** Lead mode's progress {@code g} through the next (or current) step, in steps. */
-    public static float leadProgress(int phaseBefore, int rate, int base, float pt) {
+    private static float leadProgress(int phaseBefore, int rate, int base, float pt) {
         return (phaseBefore + rate * pt) / base;
     }
 

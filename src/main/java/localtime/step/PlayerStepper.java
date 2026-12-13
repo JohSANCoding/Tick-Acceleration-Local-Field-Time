@@ -279,7 +279,7 @@ public final class PlayerStepper {
      * same vehicle (none when unmounted), the same root vehicle, still a player group. A player who dismounted, was
      * thrown off, boarded something, was boarded or was joined by another player in its group has changed.
      */
-    static boolean ridingUnchanged(ServerPlayer player, PlayerStepState s) {
+    private static boolean ridingUnchanged(ServerPlayer player, PlayerStepState s) {
         Entity vehicle = player.getVehicle();
         if (vehicle != s.seat()) {
             return false;
@@ -294,7 +294,7 @@ public final class PlayerStepper {
      * Not removed and not dead or dying ({@code isAlive()} and not {@code isDeadOrDying()}). A step loop stops after a
      * step that left the player otherwise: no further step of that tick runs.
      */
-    public static boolean isLiving(ServerPlayer player) {
+    private static boolean isLiving(ServerPlayer player) {
         return player.isAlive() && !player.isDeadOrDying();
     }
 
@@ -458,6 +458,25 @@ public final class PlayerStepper {
         return true;
     }
 
+    /**
+     * Unit W3c, rule R5: a riding {@code player}'s turn at its place among the passengers of {@code vehicle} in round
+     * {@code round} of {@code level}, in place of vanilla's {@code tickPassenger}: its {@code L_round}, then vanilla's
+     * seating of it on its vehicle.
+     */
+    static void stepRidingPlayer(ServerPlayer player, Entity vehicle, ServerLevel level, int round) {
+        if (itemDue(player, level, round, false)) {
+            runItem(player, level, round, false);
+        }
+        // As ServerPlayer.rideTick does around its own seating: the distance the seat moved in this step
+        // counts for the riding statistics (a cart or other vehicle the server moves). A mount the client
+        // moves does not move here, and its distance is credited in handleMoveVehicle.
+        double x = player.getX();
+        double y = player.getY();
+        double z = player.getZ();
+        vehicle.positionRider(player);
+        player.checkRidingStatistics(player.getX() - x, player.getY() - y, player.getZ() - z);
+    }
+
     /** The items of a round's slots; reused (server thread only, rounds are not re-entrant). */
     private static final RoundItems ROUND_ITEMS = new RoundItems();
 
@@ -489,6 +508,41 @@ public final class PlayerStepper {
             items.player = null;
             items.level = null;
             items.state = null;
+        }
+    }
+
+    /**
+     * The connection path's {@code Player.tick()} call in {@code doTick} for {@code self} with state {@code s}:
+     * {@code vanilla} runs that call. Makes the decision final, records the allowance, and runs this tick's remaining
+     * living steps (or none on a 0-step tick), leaving the tick counter at its snapshot value plus the steps taken.
+     */
+    public static void onLivingCall(ServerPlayer self, PlayerStepState s, Runnable vanilla) {
+        if (droppable(self, s)) {
+            // No covered decision this tick: ordinary (one step), and both paths of this tick are done with the state.
+            vanilla.run();
+            ((StepPlayer) self).localtime$clearStepState();
+            return;
+        }
+        int steps = useDecision(self, s);
+        recordAllowance(self, steps);
+        if (steps == 1) {
+            vanilla.run();
+            return;
+        }
+        boolean levelPath = levelPathRan(self, s);
+        // The counter is set from its snapshot value only if vanilla's level path advanced it this tick.
+        boolean counter = counterAdvanced(self, s, levelPath);
+        int base = s.snapshotTickCount();
+        if (steps <= 0) {
+            if (counter) {
+                self.tickCount = base;
+            }
+            return; // a 0-step tick: no living simulation; the rest of doTick still runs once
+        }
+        // W3d: what the level's rounds left of this tick's items (normally only P_N, vanilla's own call).
+        int taken = runConnection(self, s, steps, levelPath, counter, vanilla);
+        if (counter) {
+            self.tickCount = base + taken;
         }
     }
 

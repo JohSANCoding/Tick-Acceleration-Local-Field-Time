@@ -2,9 +2,8 @@ package localtime.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import localtime.step.BlockEntityStepper;
 import localtime.step.HopperClock;
-import localtime.step.TickerViews;
+import localtime.step.HopperKeys;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.neoforged.neoforge.items.VanillaInventoryCodeHooks;
 import org.spongepowered.asm.mixin.Mixin;
@@ -29,12 +28,7 @@ public abstract class VanillaInventoryCodeHooksMixin {
             require = 1,
             allow = 1)
     private static long localtime$destinationKey(HopperBlockEntity destination, Operation<Long> original) {
-        long ticked = original.call(destination);
-        if (HopperClock.marked(ticked)) {
-            return HopperClock.markedDestinationKey(BlockEntityStepper.stepsThisTick(destination));
-        }
-        TickerViews.HopperStep step = (TickerViews.HopperStep) (Object) destination;
-        return HopperClock.destinationKey(ticked, step.localtime$round(), step.localtime$earnedSteps());
+        return HopperKeys.destination(destination, original.call(destination));
     }
 
     @WrapOperation(
@@ -45,6 +39,6 @@ public abstract class VanillaInventoryCodeHooksMixin {
             require = 1,
             allow = 1)
     private static long localtime$sourceKey(HopperBlockEntity source, Operation<Long> original) {
-        return HopperClock.sourceKey(original.call(source), ((TickerViews.HopperStep) (Object) source).localtime$round());
+        return HopperKeys.source(source, original.call(source));
     }
 }

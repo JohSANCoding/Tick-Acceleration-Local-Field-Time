@@ -256,11 +256,11 @@ public final class FieldIndex {
     }
 
     /** Section coordinate of a block coordinate: floor division by 16. Saturates for values beyond int range. */
-    static int sectionOf(double v) {
+    private static int sectionOf(double v) {
         return ((int) Math.floor(v)) >> SECTION_SHIFT;
     }
 
-    static long pack(int sx, int sy, int sz) {
+    private static long pack(int sx, int sy, int sz) {
         return ((long) (sx & 0x3FFFFF) << 42) | ((long) (sz & 0x3FFFFF) << 20) | (sy & 0xFFFFF);
     }
 

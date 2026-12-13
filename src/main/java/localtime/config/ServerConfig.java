@@ -113,7 +113,7 @@ public final class ServerConfig {
     }
 
     /** The configured maximum rate in quarter-steps. */
-    public static int maxRateQuarters() {
+    private static int maxRateQuarters() {
         OptionalInt q = Rates.toQuarters(MAX_RATE.get().doubleValue());
         return q.orElse(Rates.STANDARD_LIMIT); // unreachable after validation; 8x is the safe fallback
     }

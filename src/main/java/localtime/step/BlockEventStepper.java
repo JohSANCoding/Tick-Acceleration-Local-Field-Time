@@ -46,7 +46,6 @@ final class BlockEventStepper {
 
     private final ServerLevel level;
     private final ScheduledTickLevel access;
-    private final RoundScheduler scheduler;
     private final ScheduledTickStepper steps;
     private final RoundScheduler.Group<Object> group;
     /** Events run in extra rounds this tick (reset when the next tick begins); for tests and diagnostics. */
@@ -55,7 +54,6 @@ final class BlockEventStepper {
     BlockEventStepper(ServerLevel level, RoundScheduler scheduler, ScheduledTickStepper steps) {
         this.level = level;
         this.access = (ScheduledTickLevel) level;
-        this.scheduler = scheduler;
         this.steps = steps;
         this.group = scheduler.addGroup("blockEvents", new RoundScheduler.Stepper<>() {
             @Override

@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import localtime.step.BlockEntityStepper;
 import localtime.step.HopperClock;
+import localtime.step.HopperKeys;
 import localtime.step.TickerViews;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
@@ -60,12 +61,7 @@ public abstract class HopperBlockEntityMixin implements TickerViews.HopperStep {
             require = 1,
             allow = 1)
     private static long localtime$destinationKey(HopperBlockEntity destination, Operation<Long> original) {
-        long ticked = original.call(destination);
-        if (HopperClock.marked(ticked)) {
-            return HopperClock.markedDestinationKey(BlockEntityStepper.stepsThisTick(destination));
-        }
-        TickerViews.HopperStep step = (TickerViews.HopperStep) (Object) destination;
-        return HopperClock.destinationKey(ticked, step.localtime$round(), step.localtime$earnedSteps());
+        return HopperKeys.destination(destination, original.call(destination));
     }
 
     @WrapOperation(
@@ -77,7 +73,7 @@ public abstract class HopperBlockEntityMixin implements TickerViews.HopperStep {
             require = 1,
             allow = 1)
     private static long localtime$sourceKey(HopperBlockEntity source, Operation<Long> original) {
-        return HopperClock.sourceKey(original.call(source), ((TickerViews.HopperStep) (Object) source).localtime$round());
+        return HopperKeys.source(source, original.call(source));
     }
 
     @Override

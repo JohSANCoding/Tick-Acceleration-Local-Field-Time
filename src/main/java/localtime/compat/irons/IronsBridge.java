@@ -89,7 +89,6 @@ public final class IronsBridge {
     private static Boolean followOverride;
     private static int h1Calls;
     private static int h2Calls;
-    private static int h3Calls;
     private static int drivenSteps;
 
     private IronsBridge() {
@@ -167,7 +166,6 @@ public final class IronsBridge {
 
     /** H3: the game time recast windows read; during a driven step, the player's recast clock. */
     public static long recastClock(long original) {
-        h3Calls++;
         State s = steppingState;
         return s != null ? s.recastClock : original;
     }
@@ -240,7 +238,6 @@ public final class IronsBridge {
         ticker = null;
         h1Calls = 0;
         h2Calls = 0;
-        h3Calls = 0;
         drivenSteps = 0;
     }
 
@@ -250,10 +247,6 @@ public final class IronsBridge {
 
     public static int h2CallsForTests() {
         return h2Calls;
-    }
-
-    public static int h3CallsForTests() {
-        return h3Calls;
     }
 
     /** Test only: driven steps run since the last {@link #resetForTests}. */

@@ -9,7 +9,6 @@ import localtime.net.FieldRequest;
 import localtime.net.FieldStates;
 import localtime.net.Payloads;
 import localtime.net.ServerSettings;
-import localtime.rate.Rates;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.multiplayer.ClientPacketListener;
