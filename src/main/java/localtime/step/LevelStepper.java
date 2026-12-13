@@ -87,9 +87,9 @@ public final class LevelStepper {
     }
 
     /**
-     * Gives {@code player}, whose decision this tick is {@code steps} (2 or more), its slots for the extra rounds: one in
-     * the players' group and one in the entities' group at its place in the entity order. Called from the player's level
-     * path during the entity loop; does nothing without a stepper or while rounds run.
+     * Gives {@code player}, whose decision this tick is {@code steps} (2 or more), its slots for the extra rounds: one
+     * in the players' group and one in the entities' group at its place in the entity order. Called from the player's
+     * level path during the entity loop; does nothing without a stepper or while rounds run.
      */
     public static void addPlayer(ServerPlayer player, int steps) {
         LevelStepper stepper = ((StepLevel) player.serverLevel()).localtime$stepper();
@@ -205,7 +205,7 @@ public final class LevelStepper {
         if (scheduler.isRunning()) {
             return; // re-entrant call from inside a step: refused, the running rounds continue
         }
-        // Times the whole call when extra rounds run (every group, the rebase and the end of tick), exceptions included.
+        // Times the whole call when extra rounds run (every group, the rebase, the end of tick), exceptions included.
         long start = 0L;
         boolean timed = false;
         try {

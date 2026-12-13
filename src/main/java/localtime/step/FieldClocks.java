@@ -8,9 +8,9 @@ import localtime.rate.StepClock;
 
 /**
  * The clock of each field in one level: a quarter-step phase per field owner, advanced once per level tick. A ticker
- * that starts its own clock in a field starts at {@link #phaseBefore}, so all tickers of a field step on the same ticks.
- * The phase survives rate changes of the owner's field and is dropped when the owner has no field in the index; a frozen
- * tick advances nothing. Pure and not thread-safe.
+ * that starts its own clock in a field starts at {@link #phaseBefore}, so all tickers of a field step on the same
+ * ticks. The phase survives rate changes of the owner's field and is dropped when the owner has no field in the index;
+ * a frozen tick advances nothing. Pure and not thread-safe.
  */
 public final class FieldClocks {
     private static final class Entry {
@@ -64,8 +64,8 @@ public final class FieldClocks {
     }
 
     /**
-     * Steps {@code field} earns this tick: {@code (phaseBefore(owner) + rateQuarters) div 4}, the number every ticker in
-     * step with the field earns.
+     * Steps {@code field} earns this tick: {@code (phaseBefore(owner) + rateQuarters) div 4}, the number every ticker
+     * in step with the field earns.
      */
     public int steps(Field field) {
         return StepClock.steps(phaseBefore(field.owner()), field.rateQuarters());
