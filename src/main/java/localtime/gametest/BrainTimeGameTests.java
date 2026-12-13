@@ -10,6 +10,8 @@ import localtime.field.ActivationResult;
 import localtime.field.Field;
 import localtime.field.FieldIndex;
 import localtime.step.OwnTime;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
@@ -30,7 +32,12 @@ import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.monster.warden.WardenAi;
 import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.entity.schedule.Activity;
+import net.minecraft.world.entity.vehicle.Minecart;
+import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -219,9 +226,28 @@ public final class BrainTimeGameTests {
         final List<Integer> runs = new ArrayList<>();
         /** Owner steps from each completed run's start to its stop. */
         final List<Integer> runSteps = new ArrayList<>();
+        /** Calls of start, tick and stop whose {@code gameTime} equalled {@code level.getGameTime()}. */
+        int worldTimeCalls;
+        /** Calls of start, tick and stop whose {@code gameTime} differed from {@code level.getGameTime()}. */
+        int otherTimeCalls;
+        /** The first differing value and the world time then, for the log. */
+        long firstOther;
+        long firstOtherWorld;
 
         CountingBehavior() {
             super(ImmutableMap.of(), DURATION);
+        }
+
+        private void see(ServerLevel level, long gameTime) {
+            if (gameTime == level.getGameTime()) {
+                worldTimeCalls++;
+            } else {
+                if (otherTimeCalls == 0) {
+                    firstOther = gameTime;
+                    firstOtherWorld = level.getGameTime();
+                }
+                otherTimeCalls++;
+            }
         }
 
         @Override
@@ -231,6 +257,7 @@ public final class BrainTimeGameTests {
 
         @Override
         protected void start(ServerLevel level, LivingEntity entity, long gameTime) {
+            see(level, gameTime);
             starts++;
             current = 0;
             startStep = entity.tickCount;
@@ -238,16 +265,232 @@ public final class BrainTimeGameTests {
 
         @Override
         protected void tick(ServerLevel level, LivingEntity owner, long gameTime) {
+            see(level, gameTime);
             ticks++;
             current++;
         }
 
         @Override
         protected void stop(ServerLevel level, LivingEntity entity, long gameTime) {
+            see(level, gameTime);
             stops++;
             runs.add(current);
             runSteps.add(entity.tickCount - startStep);
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 6. Behaviours see the world time
+
+    /** E4 (revised): start, tick and stop receive level.getGameTime(), not own time, for a mob with offset 100000. */
+    @GameTest(template = "empty", batch = "localtime_brain_world_time_args", timeoutTicks = 400)
+    public static void behaviourCodeSeesWorldTime(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        Villager[] v = new Villager[1];
+        CountingBehavior[] b = new CountingBehavior[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> v[0] = villager(fx, centre(fx).add(2, 3, 0))))
+                .thenWaitUntil(() -> fx.assertEntityTicking(v))
+                .thenExecute(fx.step(() -> {
+                    ((OwnTime) v[0]).localtime$setTimeOffset(100_000L);
+                    b[0] = new CountingBehavior();
+                    v[0].getBrain().addActivity(Activity.CORE, 99, ImmutableList.of(b[0]));
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(b[0].runs.size() >= 1, "waiting for one complete run"))
+                .thenExecute(fx.step(() -> {
+                    LocalTime.LOGGER.info("W4d behaviour arguments: {} calls with the world time, {} with another "
+                            + "value (first {} at world {}), offset now {}, runs {}", b[0].worldTimeCalls,
+                            b[0].otherTimeCalls, b[0].firstOther, b[0].firstOtherWorld, OwnTime.offsetOf(v[0]),
+                            b[0].runs);
+                    helper.assertTrue(OwnTime.offsetOf(v[0]) >= 100_000L, "the offset is large and non-zero");
+                    helper.assertValueEqual(b[0].otherTimeCalls, 0, "calls given a value other than the world time");
+                    // The first run's start, 61 ticks and stop; a second run may have begun since.
+                    helper.assertTrue(b[0].worldTimeCalls >= 1 + TICKS_PER_RUN + 1,
+                            "calls with the world time: " + b[0].worldTimeCalls);
+                    helper.assertValueEqual(b[0].runs.get(0), TICKS_PER_RUN, "tick calls per run at 4x");
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 7. AcquirePoi with a large offset
+
+    /**
+     * E4 (revised), the AcquirePoi regression: a villager in a 4x field with offset 100000 still claims a bed (HOME) and
+     * a job site (POTENTIAL_JOB_SITE, or JOB_SITE if it got further) placed after its first searches failed, within
+     * {@value #POI_BOUND} server ticks, as the control outside does. Each villager stands on its own floating stone
+     * island, more than 3 blocks above anything else, so neither can path to the other's blocks.
+     */
+    @GameTest(template = "empty", batch = "localtime_brain_acquire_poi", timeoutTicks = 600)
+    public static void villagerWithLargeOffsetStillAcquiresPoi(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        Villager[] v = new Villager[2];
+        BlockPos[] base = new BlockPos[2];
+        long[] placed = new long[1];
+        long[][] got = {{-1L, -1L}, {-1L, -1L}}; // [villager][0 = home, 1 = job site]: game time first seen
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 c = centre(fx);
+                    base[0] = BlockPos.containing(c.x + 3, c.y + 4, c.z);
+                    base[1] = BlockPos.containing(c.x + ServerConfig.radius() + 6, c.y + 4, c.z);
+                    for (int k = 0; k < 2; k++) {
+                        island(fx, base[k]);
+                        Villager vil = create(fx, EntityType.VILLAGER);
+                        vil.setInvulnerable(true);
+                        vil.setPersistenceRequired();
+                        vil.setSilent(true);
+                        vil.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0);
+                        vil.moveTo(base[k].getX() + 0.5, base[k].getY() + 1, base[k].getZ() + 0.5, 0.0F, 0.0F);
+                        v[k] = fx.add(vil);
+                    }
+                    helper.assertTrue(fx.index().resolve(v[0].getX(), v[0].getY(), v[0].getZ()) != null,
+                            "villager 0 is inside the field");
+                    helper.assertTrue(fx.index().resolve(v[1].getX(), v[1].getY(), v[1].getZ()) == null,
+                            "villager 1 is outside every field");
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(v))
+                .thenExecute(fx.step(() -> ((OwnTime) v[0]).localtime$setTimeOffset(100_000L)))
+                .thenIdle(60) // several failed searches each (first after < 20 ticks, then every 20 to 39)
+                .thenExecute(fx.step(() -> {
+                    for (int k = 0; k < 2; k++) {
+                        helper.assertFalse(v[k].getBrain().hasMemoryValue(MemoryModuleType.HOME), "no home yet");
+                        placePois(fx, base[k]);
+                    }
+                    placed[0] = fx.level().getGameTime();
+                    TickProbe.everyLevelTick(fx.level(), true, () -> {
+                        long now = fx.level().getGameTime();
+                        boolean done = true;
+                        for (int k = 0; k < 2; k++) {
+                            if (v[k].isRemoved()) {
+                                return true;
+                            }
+                            if (got[k][0] < 0 && v[k].getBrain().hasMemoryValue(MemoryModuleType.HOME)) {
+                                got[k][0] = now;
+                            }
+                            if (got[k][1] < 0 && (v[k].getBrain().hasMemoryValue(MemoryModuleType.POTENTIAL_JOB_SITE)
+                                    || v[k].getBrain().hasMemoryValue(MemoryModuleType.JOB_SITE)
+                                    || v[k].getVillagerData().getProfession() != VillagerProfession.NONE)) {
+                                got[k][1] = now;
+                            }
+                            done &= got[k][0] >= 0 && got[k][1] >= 0;
+                        }
+                        return done || now - placed[0] > POI_BOUND + 5;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(fx.level().getGameTime() - placed[0] > POI_BOUND + 5
+                        || (got[0][0] >= 0 && got[0][1] >= 0 && got[1][0] >= 0 && got[1][1] >= 0),
+                        "waiting for both villagers' claims"))
+                .thenExecute(fx.step(() -> {
+                    LocalTime.LOGGER.info("W4d AcquirePoi: ticks after placing to home/job site: inside {}/{}, control "
+                            + "{}/{} (-1: none); inside offset {}", d(got[0][0], placed[0]), d(got[0][1], placed[0]),
+                            d(got[1][0], placed[0]), d(got[1][1], placed[0]), OwnTime.offsetOf(v[0]));
+                    String[] what = {"home", "job site"};
+                    for (int k = 0; k < 2; k++) {
+                        for (int j = 0; j < 2; j++) {
+                            long t = d(got[k][j], placed[0]);
+                            helper.assertTrue(t >= 0 && t <= POI_BOUND, (k == 0 ? "4x, offset 100000" : "control")
+                                    + ": " + what[j] + " claimed after " + t + " ticks, bound " + POI_BOUND);
+                        }
+                    }
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    /** The bound of test 7, in server ticks: AcquirePoi retries every 20 to 39 world ticks, plus one step's slack. */
+    private static final int POI_BOUND = 45;
+
+    private static long d(long t, long from) {
+        return t < 0 ? -1L : t - from;
+    }
+
+    /** A 7 x 5 stone floor with {@code base} at its west-middle edge plus 1; cleared again on clean-up. */
+    private static void island(TestFixture fx, BlockPos base) {
+        ServerLevel level = fx.level();
+        List<BlockPos> set = new ArrayList<>();
+        for (int x = -1; x <= 5; x++) {
+            for (int z = -2; z <= 2; z++) {
+                BlockPos p = base.offset(x, 0, z);
+                level.setBlockAndUpdate(p, Blocks.STONE.defaultBlockState());
+                set.add(p);
+                for (int y = 1; y <= 3; y++) {
+                    level.setBlockAndUpdate(p.above(y), Blocks.AIR.defaultBlockState());
+                    set.add(p.above(y));
+                }
+            }
+        }
+        fx.onCleanup(() -> {
+            for (BlockPos p : set) {
+                level.setBlockAndUpdate(p, Blocks.AIR.defaultBlockState());
+            }
+        });
+    }
+
+    /** A free bed two blocks east of the villager and a composter (farmer's job site) two blocks south-east. */
+    private static void placePois(TestFixture fx, BlockPos base) {
+        ServerLevel level = fx.level();
+        BlockPos foot = base.offset(2, 1, 0);
+        BlockPos head = foot.east();
+        level.setBlockAndUpdate(foot, Blocks.RED_BED.defaultBlockState()
+                .setValue(BedBlock.FACING, Direction.EAST).setValue(BedBlock.PART, BedPart.FOOT));
+        level.setBlockAndUpdate(head, Blocks.RED_BED.defaultBlockState()
+                .setValue(BedBlock.FACING, Direction.EAST).setValue(BedBlock.PART, BedPart.HEAD));
+        level.setBlockAndUpdate(base.offset(2, 1, 2), Blocks.COMPOSTER.defaultBlockState());
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // 8. Own time of a passenger
+
+    /** E2: a villager riding a minecart in a 4x field counts its own steps (+80 in 20 ticks); a run has 61 tick calls. */
+    @GameTest(template = "empty", batch = "localtime_brain_passenger", timeoutTicks = 400)
+    public static void passengerCountsOwnSteps(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        Villager[] v = new Villager[1];
+        Minecart[] cart = new Minecart[1];
+        long[][] own = new long[1][2];
+        int[][] steps = new int[1][2];
+        CountingBehavior[] b = new CountingBehavior[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 at = centre(fx).add(2, 3, 0);
+                    Minecart m = EntityType.MINECART.create(fx.level());
+                    helper.assertTrue(m != null, "minecart created");
+                    m.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+                    m.setNoGravity(true);
+                    m.setDeltaMovement(Vec3.ZERO);
+                    cart[0] = fx.add(m);
+                    v[0] = villager(fx, at);
+                    helper.assertTrue(v[0].startRiding(cart[0], true), "villager boards the minecart");
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(cart[0], v[0]))
+                .thenExecute(fx.step(() -> {
+                    helper.assertTrue(v[0].getVehicle() == cart[0], "villager rides the minecart");
+                    b[0] = new CountingBehavior();
+                    v[0].getBrain().addActivity(Activity.CORE, 99, ImmutableList.of(b[0]));
+                    window(fx, 20, v, own, steps);
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(own[0][1] != 0L, "window running"))
+                .thenWaitUntil(() -> helper.assertTrue(b[0].runs.size() >= 1, "waiting for one complete run"))
+                .thenExecute(fx.step(() -> {
+                    LocalTime.LOGGER.info("W4d passenger: steps {}, own time {} over 20 ticks, runs {}, riding {}",
+                            steps[0][1] - steps[0][0], own[0][1] - own[0][0], b[0].runs, v[0].getVehicle() == cart[0]);
+                    helper.assertTrue(v[0].getVehicle() == cart[0], "still riding");
+                    helper.assertValueEqual(steps[0][1] - steps[0][0], 80, "passenger steps at 4x over 20 ticks");
+                    helper.assertValueEqual(own[0][1] - own[0][0], 80L, "passenger own time at 4x over 20 ticks");
+                    helper.assertValueEqual(b[0].runs.get(0), TICKS_PER_RUN, "tick calls per run as a passenger");
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
     }
 
     // ---------------------------------------------------------------------------------------------------------------

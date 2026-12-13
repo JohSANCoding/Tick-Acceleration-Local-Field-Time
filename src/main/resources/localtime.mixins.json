@@ -24,7 +24,8 @@
     "ServerLevelScheduledTickMixin",
     "RedstoneTorchBlockMixin",
     "LivingEntityOwnTimeMixin",
-    "BrainOwnTimeMixin",
+    "BehaviorOwnTimeMixin",
+    "DoNothingOwnTimeMixin",
     "MeleeAttackGoalOwnTimeMixin"
   ],
   "client": [
