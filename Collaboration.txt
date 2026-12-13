@@ -161,6 +161,10 @@ correspondence.
   W5  Limits: overload protection, profiling,        p5, p6
       remaining page 6 fixtures, multiplayer
       latency suite
+  W6  Smooth client presentation: entities and        (not in the
+      effects inside a field drawn at the field's      proposal;
+      rate, so slow fields look like slow motion       user request
+      and not stop-and-go. Needs a real client         2026-12-13)
 
 Goal G6a is met when W0-W3 pass their fixtures in single-player.
 

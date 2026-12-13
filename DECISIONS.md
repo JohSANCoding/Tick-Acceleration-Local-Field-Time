@@ -117,6 +117,7 @@ W0 and W1a were both reviewed by Gemini and GPT. Units closed while Gemini was a
 | W4c Scheduled block and fluid queues | Not started |
 | W4d Entities that read the world clock | Not started |
 | W5 Limits and remaining fixtures | Not started |
+| W6 Smooth client presentation | Not started; a source trace is being written. Added at the user's request on 2026-12-13; not in the proposal. Goal: things inside a field are drawn at the field's rate, so a slow field looks like slow motion and a fast arrow visibly slows at the edge. The user reports that a skeleton's arrow in a slow field barely looks slowed. Two parts: the client steps and interpolates field entities on the field's clock; the server treats a fast entity as inside for the tick in which its path crosses the field's edge. Comes before W3b, W4c and W4d in priority (D30). Needs a real client. |
 
 ## Open points
 
@@ -125,4 +126,3 @@ W0 and W1a were both reviewed by Gemini and GPT. Units closed while Gemini was a
 - **Compiled only in W2a:** the network-boundary session check in `FieldRequests.onPayload`, the client's current-connection guard, the settings broadcast on config reload, and all real packet delivery.
 - **Not exercised by any test in W1b:** another mod calling `tickNonPassenger` directly; a player leaving a vehicle inside its own tick during a freeze.
 - **No GameTest covers:** clearing a field on dimension change, respawn or server stop; the mounted-owner centre; dropping a field after a config reload; `requireOperator = false`; the single-player-owner branch of the authority check.
-- **Client-side stepping of non-player entities inside a field** is not assigned to a unit. It needs field state synced to clients, so it is decided once W2's sync exists.

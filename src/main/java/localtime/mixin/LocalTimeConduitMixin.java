@@ -27,7 +27,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * ({@code PUTFIELD} at offset 175, {@code i + 60 + random}) is shifted back by the same offset, so the stored deadline
  * is {@code game + 60 + random}. Without this the conduit stored a local-time deadline, and after leaving a fast field
  * (reads fall back to game time) its short ambient sound stayed silent for as long as the local clock had run ahead.
- * In a field the short sound therefore keeps vanilla's cadence in game ticks, like the trial spawner's deadlines.</li>
+ * In a field the short sound therefore keeps vanilla's cadence in game ticks.</li>
  * </ul>
  *
  * <p>Only the conduit taking the planned step sees local time (the offset is 0 otherwise, which makes both deadline

@@ -13,8 +13,7 @@
     "VanillaInventoryCodeHooksMixin",
     "LocalTimeBeaconMixin",
     "LocalTimeConduitMixin",
-    "LocalTimeDaylightDetectorMixin",
-    "LocalTimeTrialSpawnerMixin"
+    "LocalTimeDaylightDetectorMixin"
   ],
   "injectors": {
     "defaultRequire": 1
