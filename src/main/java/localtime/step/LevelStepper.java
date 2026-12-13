@@ -28,7 +28,8 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
  * per level tick from {@link FieldManager}'s own {@code LevelTickEvent.Pre} callback, right after that tick's index is
  * built (DECISIONS.md, D19), before anything in the level's tick can move an entity. When the index is empty the
  * level's stepper is dropped together with every stored phase, and the hooks in {@code ServerLevelMixin} see
- * {@code null} and leave vanilla untouched (one null check per level tick and per passenger tick, nothing else).
+ * {@code null} and leave vanilla untouched (one null check per level tick, per root dispatch and per passenger
+ * dispatch, nothing else).
  *
  * <p><b>Invariants</b>, for every entity in every level tick:
  * <ol>
@@ -50,59 +51,70 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
  * to that plan (page 2: "A target keeps its assigned rate for that tick"). Nothing is recorded for any other entity, so
  * the per-tick state is sparse; an entity that joins the level after the snapshot has no plan and is ordinary for that
  * tick (page 3, item 2). Plan and member records are pooled and reused, so a steady-state tick allocates nothing for
- * them. A plan is unresolved, committed or void.
+ * them. A plan is unresolved or committed; nothing else.
  *
- * <p><b>B. Allowance.</b> An entity's allowance is its own plan's preview steps while that plan is unresolved or
- * committed. If its plan is void the entity is ordinary for the rest of the tick: at most one step, in round one, and
- * only if it has not already stepped in round one. Without a plan it is ordinary exactly as in vanilla. No allowance is
- * ever copied from one group onto a member of another.
+ * <p><b>B. Allowance and the player exception.</b> An entity's allowance is its own plan's preview steps, wherever it
+ * now is, for the whole tick. No allowance is ever copied from one group onto a member of another. An entity is
+ * <em>ordinary now</em> if the root vehicle it currently belongs to (itself if it rides nothing) carries a player at any
+ * depth <em>and</em> that root vehicle is its own plan's root: the snapshot group a player has boarded is ordinary as a
+ * whole (at most one step each, in round one; no clock commit). A member that has left its group keeps its snapshot
+ * allowance, even if a player then boards it (W1b accepts that such an entity takes fewer steps, including 0).
  *
- * <p><b>C. Resolving a plan</b> (the clock commit), exactly once, at the first moment vanilla is really about to
- * dispatch the plan's own root: at the root's round-one visit while it is a root (committed if it is eligible now: in
- * the tick list, in this level, not frozen by the tick-rate manager, inside entity-ticking range by the ticket lookup
- * vanilla's loop uses, which never loads a chunk, and carrying no player; otherwise void, the phase untouched, and
- * vanilla's own body runs for it), or at the head of {@code ServerLevel.tickPassenger} when the root is ticked as
- * someone's passenger (it was mounted after the snapshot): committed if vanilla will tick it there and its current group
- * contains no player, void if the group contains a player. Committing stores the previewed next phase. A member that is
- * not its plan's root never resolves the plan; dispatched while the plan is unresolved, it uses the preview. A plan
- * whose root is never dispatched stays unresolved and its root's phase stays as it was. One addition: a root whose plan
- * is still unresolved when its own slot steps it as an eligible root in round 2 or later (only possible if it was riding
- * at its round-one visit and its vehicle never dispatched it) commits there, just before that step.
+ * <p><b>C. The dispatch rule.</b> Steps are allowed, refused and recorded only where vanilla really dispatches one: at
+ * the head of {@code ServerLevel.tickNonPassenger} ({@link #mayTickNonPassenger}, the root dispatch, whose only vanilla
+ * caller is the entity loop's per-entity body, after its despawn check and its vehicle check) and at the head of
+ * {@code ServerLevel.tickPassenger} ({@link #mayStepPassenger}, the rider dispatch; vanilla's own early exits there are
+ * left to vanilla). Nothing marks a step before calling vanilla's body, so callbacks inside that body (the despawn
+ * event, tick events) that change who rides whom are seen as they are at the real dispatch. A refusal cancels the call,
+ * which also withholds the entity's own riders. For entity {@code e} in round {@code r} (1 during vanilla's loop and
+ * whenever the extra rounds are not running, {@code r} during extra round {@code r},
+ * {@link RoundScheduler#currentRound()}):
+ * <ul>
+ * <li>no plan: allowed in round one, refused in rounds 2 and up;</li>
+ * <li>ordinary now (B): allowed only in round one and only if it has not stepped in round one; no clock is
+ * committed;</li>
+ * <li>otherwise, if {@code e} is its plan's root and the plan is unresolved, the plan is committed now (I4: this is the
+ * moment vanilla really dispatches it; the stored phase becomes the previewed next phase); then {@code e} is allowed
+ * only if its allowance is at least {@code r} and it has not stepped in round {@code r}.</li>
+ * </ul>
+ * An allowed step is recorded as taken in round {@code r}, counted ({@link #plannedRoundOneDispatches},
+ * {@link #extraDispatches}) and reported to the {@linkplain #setDispatchObserver test observer}, if any. A plan whose
+ * root is never really dispatched (frozen, outside entity-ticking range, not in the tick list, removed) stays
+ * unresolved: its phase stays as it was and every member keeps its allowance.
  *
  * <p><b>D. Round one.</b> {@code ServerLevelMixin} replaces the consumer that {@code ServerLevel.tick} passes to
  * {@code EntityTickList.forEach} with {@link #roundOne}, which, for each entity vanilla visits, either calls vanilla's
  * own per-entity body (the discard rule, the frozen check, {@code checkDespawn}, the ticking-range and vehicle checks
  * and {@code guardEntityTick(this::tickNonPassenger, entity)}, with vanilla's profiler scopes) at the entity's vanilla
- * position, or skips it ({@link #skipStep}: only the discard rule). A removed, part or frozen entity, and an entity
- * without a plan, gets vanilla's body and nothing is written. A rider with allowance 0 is skipped; any other rider gets
- * vanilla's body (its despawn check; vanilla returns at the vehicle check), and its step comes through its vehicle's
- * {@code tickPassenger}. A root resolves its plan if it is that plan's unresolved root; then, if its plan is void, it
- * takes one ordinary step unless it already stepped in round one; otherwise it takes a step if its allowance is at least
- * 1 and it has not stepped in round one. (A root that now carries a player but is not its plan's root, a member that
- * dismounted and was boarded by a player, is therefore held to its allowance too: one step at most, none with
- * allowance 0, so I1 holds; its later rounds are declined while it carries the player, see E.) Every entity whose plan is not void and whose allowance is 2 or more gets one
- * slot in the scheduler's entity group at its round-one visit, in vanilla's visiting order, root or rider.
+ * position, or skips it ({@link #skipStep}: only the discard rule). It records no step itself.
+ * <ul>
+ * <li>A removed or part entity, an entity without a plan and an ordinary-now entity get vanilla's body (the dispatch
+ * rule limits it).</li>
+ * <li>Allowance 0: a rider of a valid vehicle, or a root that is not its plan's root, is skipped. Its plan's root that
+ * is eligible now ({@link #eligible}: in the tick list, in this level, not frozen, inside entity-ticking range by the
+ * ticket lookup vanilla's loop uses, which never loads a chunk, and carrying no player) commits the plan if it is
+ * unresolved and is skipped: its zero is consumed without running any callback. Its plan's root that is not eligible
+ * now gets vanilla's body and commits nothing (vanilla then does what it does for a frozen or out-of-range entity; if
+ * vanilla does dispatch it after all, the dispatch rule commits and refuses).</li>
+ * <li>Allowance 1 or more: a root that already stepped in round one (as a rider, earlier) is skipped, so its despawn
+ * check does not run twice; anything else gets vanilla's body.</li>
+ * </ul>
+ * Every entity in the last two cases whose allowance is 2 or more gets one slot in the scheduler's entity group at its
+ * round-one visit, in vanilla's visiting order, root or rider.
  *
  * <p><b>E. Rounds 2 and up</b> run from {@link #runExtraRounds()}, which the mixin calls right after
  * {@code tickBlockEntities()}: after both vanilla phases that step things, still inside the branch of
- * {@code ServerLevel.tick} that ticks entities. Each slot is decided afresh in every round. The scheduler's recheck
- * drops it for the rest of the tick only for permanent reasons: the entity is removed or in another level, its
- * allowance is below the round, or its plan is void. Otherwise, in round {@code r}: a rider of a valid vehicle gets
- * vanilla's body if it is in the tick list (its despawn check, as vanilla's loop does for a passenger) and its step, if
- * any, comes from its vehicle; a root that already stepped in round {@code r} (as a rider earlier in the round) does
- * nothing; a root that is eligible now steps (vanilla's body); a root that is not eligible now (frozen, out of range,
- * not in the tick list, carrying a player) does nothing this round. In all three cases it keeps its slot.
+ * {@code ServerLevel.tick} that ticks entities. The scheduler's recheck drops a slot for the rest of the tick only for
+ * permanent reasons: the entity is removed or in another level, or its allowance is below the round. Otherwise, in
+ * round {@code r}, the slot records nothing and either does nothing or calls vanilla's body: an ordinary-now entity
+ * does nothing; a rider of a valid vehicle gets vanilla's body if it is in the tick list (its despawn check, as vanilla's
+ * loop does for a passenger; if a callback makes it a root, vanilla's root dispatch reaches the dispatch rule); a root
+ * that already stepped in round {@code r} does nothing; a root that is eligible now gets vanilla's body (if a callback
+ * mounts it first, vanilla returns at the vehicle check and its new vehicle can still dispatch it); a root that is not
+ * eligible now does nothing. In every case it keeps its slot. Because slots can decline, the scheduler's count of slots
+ * run is not a count of simulation steps; {@link #extraDispatches} is.
  *
- * <p><b>F. Passenger dispatch</b> ({@link #mayStepPassenger}, called from the head of {@code tickPassenger}; a refusal
- * cancels that call and so also withholds the passenger's own riders). Vanilla's own early exits (removed, not riding
- * this vehicle, not in the tick list) are left to vanilla. A passenger without a plan may step in round one only. A
- * passenger with a plan first resolves it if it is that plan's unresolved root; it then may step only if its allowance
- * (B) is at least the current round and it has not stepped in this round. Round {@code r} is 1 during vanilla's entity
- * loop and {@code r} during extra round {@code r} ({@link RoundScheduler#currentRound()}). A vehicle that picks up a
- * passenger during its own tick therefore cannot give it a second step in the round, a step beyond its own allowance,
- * or a step in a round it was never given.
- *
- * <p><b>G. Phases at the snapshot.</b> A phase belongs to the clock of a root group. A stored phase is kept only if, at
+ * <p><b>F. Phases at the snapshot.</b> A phase belongs to the clock of a root group. A stored phase is kept only if, at
  * this snapshot, the entity is a root, has no player in its group, is not removed, is in this level and a field covers
  * its feet: the same rule for entities in the tick list (where it is exactly "has a plan as its root") and outside it
  * (a parked root that is still covered keeps its phase without accruing; one that is outside every field loses it).
@@ -118,7 +130,16 @@ public final class LevelStepper {
 
     private static final byte UNRESOLVED = 0;
     private static final byte COMMITTED = 1;
-    private static final byte VOID = 2;
+
+    /** Test hook: told of every step the dispatch rule allows. */
+    @FunctionalInterface
+    public interface DispatchObserver {
+        /** {@code entity} has just been allowed a step in round {@code round} (1, or 2 and up). */
+        void dispatched(Entity entity, int round);
+    }
+
+    /** Normally null; set only by tests. */
+    private static DispatchObserver dispatchObserver;
 
     /** The plan of one snapshot group for one tick. Pooled. */
     private static final class Plan {
@@ -132,6 +153,8 @@ public final class LevelStepper {
 
     /** Per-tick record of an entity that has a plan (the snapshot root or one of its passengers). Pooled. */
     private static final class Member {
+        /** The entity; cleared when the tick ends. */
+        Entity entity;
         Plan plan;
         /** The last round in which this entity stepped this tick; 0 if none. */
         int lastRound;
@@ -142,7 +165,7 @@ public final class LevelStepper {
     private final ServerLevel level;
     private final StepLevel access;
     private final RoundScheduler scheduler = new RoundScheduler();
-    private final RoundScheduler.Group<Entity> entities;
+    private final RoundScheduler.Group<Member> entities;
 
     /** Phase (1 to 3) of each root entity inside a field; absent means 0. Never saved. */
     private final Reference2IntOpenHashMap<Entity> phases = new Reference2IntOpenHashMap<>();
@@ -159,17 +182,22 @@ public final class LevelStepper {
     /** Vanilla's per-entity body of this tick's entity loop (captures this tick's profiler and tick-rate manager). */
     private Consumer<Entity> vanillaBody;
 
+    /** Steps allowed in round one to entities with a plan, this tick (reset when the next tick begins). */
+    private int plannedRoundOneDispatches;
+    /** Steps allowed in rounds 2 and up, this tick (reset when the next tick begins). */
+    private int extraDispatches;
+
     private LevelStepper(ServerLevel level) {
         this.level = level;
         this.access = (StepLevel) level;
         this.entities = scheduler.addGroup("entities", new RoundScheduler.Stepper<>() {
             @Override
-            public boolean stillEligible(Entity target) {
+            public boolean stillEligible(Member target) {
                 return LevelStepper.this.stillEligible(target);
             }
 
             @Override
-            public void step(Entity target) {
+            public void step(Member target) {
                 LevelStepper.this.extraStep(target);
             }
         });
@@ -214,6 +242,29 @@ public final class LevelStepper {
         return ((StepLevel) level).localtime$stepper() != null;
     }
 
+    /**
+     * Steps allowed in rounds 2 and up in {@code level}'s current (or, between ticks, last) tick: real simulation
+     * dispatches, unlike the scheduler's count of slots run. 0 without a stepper. For profiling and diagnostics.
+     */
+    public static int extraDispatches(ServerLevel level) {
+        LevelStepper stepper = ((StepLevel) level).localtime$stepper();
+        return stepper == null ? 0 : stepper.extraDispatches;
+    }
+
+    /**
+     * Steps allowed in round one to entities with a plan in {@code level}'s current (or, between ticks, last) tick. 0
+     * without a stepper. For profiling and diagnostics.
+     */
+    public static int plannedRoundOneDispatches(ServerLevel level) {
+        LevelStepper stepper = ((StepLevel) level).localtime$stepper();
+        return stepper == null ? 0 : stepper.plannedRoundOneDispatches;
+    }
+
+    /** Sets (or, with {@code null}, removes) the test observer of allowed steps. Server thread only. */
+    public static void setDispatchObserver(DispatchObserver observer) {
+        dispatchObserver = observer;
+    }
+
     private void begin(FieldIndex index) {
         if (scheduler.isRunning()) {
             LocalTime.LOGGER.error("LocalTime: level tick began while extra rounds were running; ignored");
@@ -223,6 +274,8 @@ public final class LevelStepper {
         scheduler.clear();
         resetTick();
         vanillaBody = null;
+        plannedRoundOneDispatches = 0;
+        extraDispatches = 0;
         try {
             access.localtime$forEachInTickList(snapshotRoot);
         } catch (UnsupportedOperationException e) {
@@ -245,7 +298,9 @@ public final class LevelStepper {
         }
         planCount = 0;
         for (int i = 0; i < memberCount; i++) {
-            memberPool.get(i).plan = null;
+            Member m = memberPool.get(i);
+            m.plan = null;
+            m.entity = null;
         }
         memberCount = 0;
     }
@@ -291,6 +346,7 @@ public final class LevelStepper {
             memberPool.add(m);
         }
         memberCount++;
+        m.entity = entity;
         m.plan = plan;
         m.lastRound = 0;
         m.queued = false;
@@ -309,7 +365,7 @@ public final class LevelStepper {
     }
 
     /**
-     * Rule G: keeps a stored phase only if, at this snapshot, the entity is a root without a player in its group, not
+     * Rule F: keeps a stored phase only if, at this snapshot, the entity is a root without a player in its group, not
      * removed, in this level and covered by a field at its feet. For an entity in the tick list that is exactly "the
      * snapshot made a plan with it as root"; for one outside the tick list it is checked here ({@link FieldIndex#resolve}
      * loads nothing).
@@ -350,65 +406,46 @@ public final class LevelStepper {
         return roundOne;
     }
 
-    /** Round one (rule D): runs or skips vanilla's own body for one entity vanilla visits. */
+    /** Round one (rule D): runs or skips vanilla's own body for one entity vanilla visits. Records no step. */
     private void roundOne(Entity entity) {
         Consumer<Entity> vanilla = vanillaBody;
-        if (scheduler.isRunning()
-                || entity.isRemoved()
-                || entity instanceof PartEntity<?>
-                || level.tickRateManager().isEntityFrozen(entity)) {
-            // Vanilla does nothing for a removed entity and only applies its discard rule to a frozen one; part
-            // entities are never ticked by this loop. None of them resolves a plan.
-            vanilla.accept(entity);
+        if (scheduler.isRunning() || entity.isRemoved() || entity instanceof PartEntity<?>) {
+            vanilla.accept(entity); // vanilla does nothing for these; part entities are never ticked by this loop
             return;
         }
         Member m = members.get(entity);
-        if (m == null) {
-            vanilla.accept(entity); // no plan: vanilla, nothing written
+        if (m == null || ordinaryNow(entity, m)) {
+            vanilla.accept(entity); // the dispatch rule limits it
             return;
         }
         Plan plan = m.plan;
-        if (isRiding(entity)) {
-            // A rider: vanilla's body runs its despawn check and returns at the vehicle check. Its step comes through
-            // its vehicle's tickPassenger, guarded by mayStepPassenger. Its own plan is not resolved here.
-            if (plan.state != VOID) {
-                queue(entity, m);
-                if (plan.steps == 0) {
-                    skipStep(entity);
-                    return;
+        if (plan.steps == 0) {
+            if (isRiding(entity) || plan.root != entity) {
+                skipStep(entity);
+            } else if (eligible(entity)) {
+                if (plan.state == UNRESOLVED) {
+                    commit(plan); // vanilla would dispatch it now: its zero is consumed without any callback
                 }
+                skipStep(entity);
+            } else {
+                vanilla.accept(entity); // vanilla's policy for a frozen or out-of-range entity; nothing committed
             }
-            vanilla.accept(entity);
             return;
         }
-        if (plan.root == entity && plan.state == UNRESOLVED) {
-            if (eligible(entity)) {
-                commit(plan);
-            } else {
-                plan.state = VOID; // phase untouched; vanilla's own body applies vanilla's policy below
-            }
-        }
-        if (plan.state != VOID) {
-            queue(entity, m);
-            if (plan.steps == 0) {
-                skipStep(entity);
-                return;
-            }
-        }
-        if (m.lastRound >= ROUND_ONE) {
-            // Already stepped in round one (as a rider, before it was dismounted): never twice in a round.
+        queue(m);
+        if (!isRiding(entity) && m.lastRound >= ROUND_ONE) {
+            // Already stepped in round one (as a rider, before it was dismounted): no second despawn check.
             skipStep(entity);
             return;
         }
-        m.lastRound = ROUND_ONE;
         vanilla.accept(entity);
     }
 
-    /** Gives {@code entity} its slot for rounds 2 and up, once per tick, if its allowance is 2 or more. */
-    private void queue(Entity entity, Member m) {
+    /** Gives {@code m}'s entity its slot for rounds 2 and up, once per tick, if its allowance is 2 or more. */
+    private void queue(Member m) {
         if (!m.queued && m.plan.steps >= 2) {
             m.queued = true;
-            entities.add(entity, m.plan.steps);
+            entities.add(m, m.plan.steps);
         }
     }
 
@@ -441,6 +478,15 @@ public final class LevelStepper {
         return vehicle != null && !vehicle.isRemoved() && vehicle.hasPassenger(entity);
     }
 
+    /**
+     * Rule B: whether {@code entity} is ordinary now, that is its current root vehicle is its own plan's root and
+     * carries a player at any depth.
+     */
+    private static boolean ordinaryNow(Entity entity, Member m) {
+        Entity root = entity.getRootVehicle();
+        return root == m.plan.root && root.isVehicle() && hasPlayerPassenger(root);
+    }
+
     /** Whether vanilla's loop would really tick the root group {@code root} now (requirement list of W1b, item 7). */
     private boolean eligible(Entity root) {
         return !root.isRemoved()
@@ -452,7 +498,7 @@ public final class LevelStepper {
                 // The same chunk-ticket lookup vanilla's loop uses; it never loads a chunk.
                 && level.getChunkSource().chunkMap.getDistanceManager()
                         .inEntityTickingRange(root.chunkPosition().toLong())
-                // W1b: a group a player has joined is excluded.
+                // W1b: a root carrying a player takes no planned step.
                 && !(root.isVehicle() && hasPlayerPassenger(root));
     }
 
@@ -475,7 +521,16 @@ public final class LevelStepper {
     }
 
     /**
-     * Whether {@code passenger} may take a step now as a passenger of {@code vehicle} (rule F). Called by the mixin at
+     * Whether {@code entity} may take a step now as a root (rule C). Called by the mixin at the head of
+     * {@code ServerLevel.tickNonPassenger}; false cancels that call, which also withholds the entity's riders. When this
+     * returns true for an entity with a plan, the step is recorded as taken in the current round.
+     */
+    public boolean mayTickNonPassenger(Entity entity) {
+        return mayDispatch(entity);
+    }
+
+    /**
+     * Whether {@code passenger} may take a step now as a passenger of {@code vehicle} (rule C). Called by the mixin at
      * the head of {@code ServerLevel.tickPassenger}; false cancels that call, which also withholds the passenger's own
      * riders. When this returns true for an entity with a plan, the step is recorded as taken in the current round.
      */
@@ -484,30 +539,48 @@ public final class LevelStepper {
                 || !(passenger instanceof Player || access.localtime$isInTickList(passenger))) {
             return true; // vanilla does not tick it (it stops riding, or does nothing): leave that to vanilla
         }
+        return mayDispatch(passenger);
+    }
+
+    /** The dispatch rule (C), shared by the root and the passenger dispatch. */
+    private boolean mayDispatch(Entity e) {
         int round = currentRound();
-        Member m = members.get(passenger);
+        Member m = members.get(e);
         if (m == null) {
-            return round == ROUND_ONE; // no plan: vanilla in round one, never in rounds 2 and up
+            if (round != ROUND_ONE) {
+                return false; // no plan: vanilla in round one, never in rounds 2 and up
+            }
+            observe(e, ROUND_ONE);
+            return true;
         }
         Plan plan = m.plan;
-        if (plan.root == passenger && plan.state == UNRESOLVED) {
-            // The plan's own root, mounted after the snapshot, is about to be dispatched as a passenger.
-            Entity root = passenger.getRootVehicle();
-            if (root instanceof Player || (root.isVehicle() && hasPlayerPassenger(root))) {
-                plan.state = VOID;
-            } else {
-                commit(plan);
-            }
-        }
-        if (plan.state == VOID) {
+        if (ordinaryNow(e, m)) {
             if (round != ROUND_ONE || m.lastRound >= ROUND_ONE) {
                 return false;
             }
-        } else if (plan.steps < round || m.lastRound >= round) {
-            return false;
+        } else {
+            if (plan.root == e && plan.state == UNRESOLVED) {
+                commit(plan); // I4: vanilla is really dispatching the plan's own root now
+            }
+            if (plan.steps < round || m.lastRound >= round) {
+                return false;
+            }
         }
         m.lastRound = round;
+        if (round == ROUND_ONE) {
+            plannedRoundOneDispatches++;
+        } else {
+            extraDispatches++;
+        }
+        observe(e, round);
         return true;
+    }
+
+    private static void observe(Entity e, int round) {
+        DispatchObserver o = dispatchObserver;
+        if (o != null) {
+            o.dispatched(e, round);
+        }
     }
 
     /** Runs rounds 2 and up. Called by the mixin right after {@code tickBlockEntities()}. */
@@ -533,45 +606,38 @@ public final class LevelStepper {
 
     /**
      * The recheck before every extra round of a slot (rule E): false drops the slot for the rest of the tick, so only
-     * permanent reasons answer false. Whether the entity can step in this round is decided by {@link #extraStep}.
+     * permanent reasons answer false. Whether the entity can step in this round is decided by {@link #extraStep} and,
+     * finally, by the dispatch rule.
      */
-    private boolean stillEligible(Entity entity) {
-        Member m = members.get(entity);
-        return m != null
-                && m.plan.state != VOID
+    private boolean stillEligible(Member m) {
+        Entity entity = m.entity;
+        return entity != null
                 && m.plan.steps >= currentRound()
                 && !entity.isRemoved()
                 && entity.level() == level;
     }
 
-    /** One entity's slot in an extra round (rule E). May decline; the slot is kept either way. */
-    private void extraStep(Entity entity) {
-        Member m = members.get(entity);
-        if (m == null) {
+    /** One entity's slot in an extra round (rule E). Records nothing; may do nothing; the slot is kept either way. */
+    private void extraStep(Member m) {
+        Entity entity = m.entity;
+        if (ordinaryNow(entity, m)) {
             return;
         }
-        Consumer<Entity> vanilla = vanillaBody;
-        int round = currentRound();
         if (isRiding(entity)) {
             // As vanilla's loop does for a passenger: its despawn check; vanilla's body returns at the vehicle check.
-            // Its step, if any, comes from its vehicle through tickPassenger.
+            // Its step, if any, comes from its vehicle through tickPassenger. If a callback makes it a root, vanilla's
+            // root dispatch reaches the dispatch rule.
             if (access.localtime$isInTickList(entity)) {
-                vanilla.accept(entity);
+                vanillaBody.accept(entity);
             }
             return;
         }
-        if (m.lastRound >= round) {
+        if (m.lastRound >= currentRound()) {
             return; // already stepped in this round, as a rider
         }
-        if (!eligible(entity)) {
-            return; // not now; it may be again in a later round
+        if (eligible(entity)) {
+            vanillaBody.accept(entity); // the step is claimed, or refused, at vanilla's dispatch
         }
-        Plan plan = m.plan;
-        if (plan.root == entity && plan.state == UNRESOLVED) {
-            commit(plan);
-        }
-        m.lastRound = round;
-        vanilla.accept(entity);
     }
 
     private static void onLeave(EntityLeaveLevelEvent event) {

@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import localtime.LocalTime;
+import localtime.step.LevelStepper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.bus.api.EventPriority;
@@ -31,6 +32,10 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
  * <li>{@link #everyEntityTick} runs a task at each {@link EntityTickEvent.Pre} or {@link EntityTickEvent.Post} of one
  * entity until it returns true, so a test can act in the middle of a level tick (between two entities' turns, or
  * during a given round of an entity).</li>
+ * <li>{@link #everyDespawnCheck} runs a task at each {@link MobDespawnEvent} of one entity, that is inside vanilla's
+ * per-entity body before its vehicle check.</li>
+ * <li>A {@link DispatchLog} logs every step {@code LevelStepper}'s dispatch rule allows to a watched entity, with its
+ * round (the observer is installed on first use and stays; it does nothing while no log is active).</li>
  * </ul>
  *
  * <p>A task that throws is stopped, the error is kept for {@link #takeError()} and logged, and the server keeps running.
@@ -73,6 +78,68 @@ final class TickProbe {
     }
 
     private static final List<EntityTask> ENTITY_TASKS = new ArrayList<>();
+    private static final List<EntityTask> DESPAWN_TASKS = new ArrayList<>();
+    private static final List<DispatchLog> DISPATCH_LOGS = new ArrayList<>();
+
+    /** One step the dispatch rule allowed: the level's game time, the entity and the round. */
+    record Dispatch(long gameTime, Entity entity, int round) {
+    }
+
+    /**
+     * Logs, for a set of watched entities, every step {@link LevelStepper}'s dispatch rule allows (through
+     * {@link LevelStepper#setDispatchObserver}), with its round.
+     */
+    static final class DispatchLog {
+        private final Set<Entity> watched = Collections.newSetFromMap(new IdentityHashMap<>());
+        final List<Dispatch> dispatches = new ArrayList<>();
+
+        DispatchLog(Entity... entities) {
+            Collections.addAll(watched, entities);
+        }
+
+        /** The rounds in which {@code e} was allowed a step, in order, over the whole log. */
+        List<Integer> rounds(Entity e) {
+            List<Integer> r = new ArrayList<>();
+            for (Dispatch d : dispatches) {
+                if (d.entity() == e) {
+                    r.add(d.round());
+                }
+            }
+            return r;
+        }
+
+        /** The rounds in which {@code e} was allowed a step during game time {@code gameTime}, in order. */
+        List<Integer> rounds(Entity e, long gameTime) {
+            List<Integer> r = new ArrayList<>();
+            for (Dispatch d : dispatches) {
+                if (d.entity() == e && d.gameTime() == gameTime) {
+                    r.add(d.round());
+                }
+            }
+            return r;
+        }
+
+        void stop() {
+            DISPATCH_LOGS.remove(this);
+        }
+    }
+
+    /** Starts logging the allowed steps of {@code entities}. */
+    static DispatchLog dispatches(Entity... entities) {
+        register();
+        DispatchLog log = new DispatchLog(entities);
+        DISPATCH_LOGS.add(log);
+        return log;
+    }
+
+    /**
+     * Runs {@code body} at each {@link MobDespawnEvent} of {@code entity} (posted by {@code Mob.checkDespawn}, inside
+     * vanilla's per-entity body, before its vehicle check) until it returns true.
+     */
+    static void everyDespawnCheck(Entity entity, BooleanSupplier body) {
+        register();
+        DESPAWN_TASKS.add(new EntityTask(entity, false, body));
+    }
 
     /**
      * Runs {@code body} at each {@link EntityTickEvent.Pre} ({@code post == false}) or {@link EntityTickEvent.Post} of
@@ -114,13 +181,29 @@ final class TickProbe {
         NeoForge.EVENT_BUS.addListener(MobDespawnEvent.class, TickProbe::onDespawnCheck);
         NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, LevelTickEvent.Pre.class, e -> onLevelTick(e, false));
         NeoForge.EVENT_BUS.addListener(LevelTickEvent.Post.class, e -> onLevelTick(e, true));
+        LevelStepper.setDispatchObserver(TickProbe::onDispatch);
+    }
+
+    private static void onDispatch(Entity entity, int round) {
+        if (DISPATCH_LOGS.isEmpty()) {
+            return;
+        }
+        for (DispatchLog log : DISPATCH_LOGS) {
+            if (log.watched.contains(entity)) {
+                log.dispatches.add(new Dispatch(entity.level().getGameTime(), entity, round));
+            }
+        }
     }
 
     private static void runEntityTasks(Entity entity, boolean post) {
-        if (ENTITY_TASKS.isEmpty()) {
+        runTasks(ENTITY_TASKS, entity, post);
+    }
+
+    private static void runTasks(List<EntityTask> tasks, Entity entity, boolean post) {
+        if (tasks.isEmpty()) {
             return;
         }
-        for (EntityTask t : List.copyOf(ENTITY_TASKS)) {
+        for (EntityTask t : List.copyOf(tasks)) {
             if (t.post() != post || t.entity() != entity) {
                 continue;
             }
@@ -135,7 +218,7 @@ final class TickProbe {
                 done = true;
             }
             if (done) {
-                ENTITY_TASKS.remove(t);
+                tasks.remove(t);
             }
         }
     }
@@ -154,6 +237,7 @@ final class TickProbe {
     }
 
     private static void onDespawnCheck(MobDespawnEvent event) {
+        runTasks(DESPAWN_TASKS, event.getEntity(), false);
         if (RECORDERS.isEmpty()) {
             return;
         }
