@@ -158,6 +158,9 @@ correspondence.
       save, unload and reload
   W4d Entities that read the world clock (mob AI     p3, p4
       timers), adapted read by read
+  W4e Block entities left on the world clock:        p4
+      trial spawner and vault (exempt from fields
+      until then), sculk vibration selection
   W5  Limits: overload protection, profiling,        p5, p6
       remaining page 6 fixtures, multiplayer
       latency suite

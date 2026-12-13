@@ -51,6 +51,7 @@ Last updated: 2026-12-13, at the close of W2b (messages 0025 to 0028 archived).
 | D28 | **Effective tick** is the first server tick whose field index for the requester's dimension is built after the request was handled: the server tick counter read as unsigned 32-bit, plus one (modulo 2^32) if that level's snapshot was already built this tick. | Claude; GPT raised the wrap |
 | D29 | **A dead or dying player cannot activate a field** (`REJECTED_NOT_ALIVE`, wire reason 5). Authority is checked first. "Off" is always accepted. | GPT raised; Claude accepted |
 | D31 | **Client input and presentation (W2b).** A press is decided at the input event: a GLFW PRESS that left a click on the key mapping is one action; repeats, releases and presses the game did not pass to gameplay are none. Actions are queued in the order pressed, at most 16 between two client ticks, and dispatched on the client tick; the queue is dropped while a screen is open. While a reply is pending, the next toggle is decided from what the last request asked for. On a clone (dimension transfer or respawn) the ring and the cached HUD line are reset. The HUD picks the governing field from the received list with the own entry replaced by the newest own state. Brief messages use the action bar. | Claude; GPT raised the input, clone and HUD points |
+| D32 | **Trial spawners and vaults are exempt from fields for now.** Each takes exactly vanilla's one call per server tick at every rate, with no clock and no local time; the mobs a trial spawner spawns are still stepped. This is a temporary fallback, not the final behaviour: the design includes these tickers, and inside a field a trial's 40-tick detection delay and a vault's 20-tick interval now run on outer time while nearby mobs run on field time. Proper local countdowns, with conversion on leaving a field and on save, are unit W4e. Whether and when W4e is done is the user's decision. | Claude under D30; GPT objects to closing on it without a scope decision; user informed 2026-12-13 |
 
 ## Requirements carried into later units
 
@@ -67,6 +68,11 @@ Last updated: 2026-12-13, at the close of W2b (messages 0025 to 0028 archived).
 **W4d (entities that read the world clock; not started)**
 
 - Extra entity steps repeat at constant world time. MeleeAttackGoal gates on world ticks and Brain passes world time to behaviours, so mob AI does not fully follow local steps. Adapt specific reads, as page 4 does for block entities; never change Level.getGameTime (GPT).
+
+**W4e (block entities left on the world clock)**
+
+- Trial spawner and vault: track remaining delays and elapsed reward time in local steps, account for writes from outside the ticker (key insertion), convert back to vanilla timestamps on leaving a field and on save. Test detection-to-spawn, shutter, first reward and vault ejection intervals against an equal-step control at 4x and 1/4x, including switching the field off midway (GPT).
+- Sculk sensor, calibrated sculk sensor, sculk shrieker: candidate grouping and pickup both use the outer tick. At 4x an event heard before the sensor's first step is not picked up in round 2, and a nearer event in round 3 can replace it; vanilla would already have started travel. Use the receiving sensor's local step boundary for both grouping and pickup, including events from outside its ticker, and keep vanilla selection across field exit. Test with a two-event fixture checking the winner and the delivery step (GPT; a source trace, not measured).
 
 **W5 (limits and profiling)**
 
@@ -116,11 +122,13 @@ W0 and W1a were both reviewed by Gemini and GPT. Units closed while Gemini was a
 | W4b Random ticks | Not started |
 | W4c Scheduled block and fluid queues | Not started |
 | W4d Entities that read the world clock | Not started |
+| W4e Block entities left on the world clock | Not started. Trial spawner and vault local countdowns (D32); sculk vibration selection. Low priority under D30 until the user says otherwise. |
 | W5 Limits and remaining fixtures | Not started |
 | W6 Smooth client presentation | Not started; a source trace is being written. Added at the user's request on 2026-12-13; not in the proposal. Goal: things inside a field are drawn at the field's rate, so a slow field looks like slow motion and a fast arrow visibly slows at the edge. The user reports that a skeleton's arrow in a slow field barely looks slowed. Two parts: the client steps and interpolates field entities on the field's clock; the server treats a fast entity as inside for the tick in which its path crosses the field's edge. Comes before W3b, W4c and W4d in priority (D30). Needs a real client. |
 
 ## Open points
 
+- **Reference mod, read 2026-12-13 at the user's request:** Ultimate Time Stop (`github.com/YatzCore/timestop-mod`, MIT). Points to weigh in W6 and W5: it slows a projectile by scaling its velocity inside each tick and correcting drag and gravity, and splits the step where the path crosses a sphere, so the slowdown starts exactly at the edge; on the client it stretches `lerpTo` steps for living entities, skips client ticks for projectiles with its own accumulator, and slows the whole client timer while the camera is in a slow bubble; its changelog reports a startup crash with Lithium from hooks inside `ServerLevel.tickChunk`, fixed by hooking `BlockState.randomTick` and `FluidState.randomTick` instead. W4b hooks inside `tickChunk`; check it against Lithium before release.
 - **Never run so far:** the game client and the plain dedicated server. `localtime-client.toml` has not been generated or loaded. All of W2b's Minecraft-facing code is compiled only: key and mouse input handlers, the clone reset, the HUD layer and the ring. A manual script for the user exists in the W2b reports (archive 005); GPT asks that it include a respawn with the persistent outline on, followed by a confirmed "off".
 - **Play build:** scratch branch `play` (main + `w4a` + `w3a`) passes 365 unit tests and 112 GameTests. One conflict, `localtime.mixins.json`. It has not been started in a game client.
 - **Compiled only in W2a:** the network-boundary session check in `FieldRequests.onPayload`, the client's current-connection guard, the settings broadcast on config reload, and all real packet delivery.

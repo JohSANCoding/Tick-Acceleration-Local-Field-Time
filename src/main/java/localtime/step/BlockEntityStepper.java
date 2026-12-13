@@ -92,7 +92,9 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * covers, one chunk lookup
  * ({@code getChunkNow}, which loads nothing) and vanilla's {@code isTicking} (a world-border test, the chunk's full
  * status and one hash lookup of the chunk's entity status); per extra step, one {@code isTicking} more (the chunk is already looked up there).
- * Tickers outside every field pay nothing new.
+ * A ticker outside every field, in a level that has a field, still pays on each vanilla call: unwrapping the ticker,
+ * the "joined this tick" lookup and one spatial query that misses. It pays none of the chunk checks above. Not
+ * measured; a machine room far from the field is a case to profile in W5.
  *
  * <p>Server thread only.
  */
