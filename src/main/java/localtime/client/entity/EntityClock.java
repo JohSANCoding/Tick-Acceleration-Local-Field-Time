@@ -216,10 +216,6 @@ public final class EntityClock {
         return kind;
     }
 
-    public double leadLimit() {
-        return leadLimit;
-    }
-
     @Override
     public String toString() {
         return "EntityClock[phase=" + phase + ", steps=" + steps + ", rate=" + rate + ", kind=" + kind + "]";

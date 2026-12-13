@@ -91,8 +91,8 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
  * The rule applies to every caller of {@code tickNonPassenger} or {@code tickPassenger} while this tick's plans exist:
  * from {@link #beginTick} until the end of {@link #runExtraRounds()} (or until the next {@link #beginTick} if the level
  * did not tick entities). Afterwards no entity has a plan and every call is vanilla's.
- * An allowed step is recorded as taken in round {@code r}, counted ({@link #plannedRoundOneDispatches},
- * {@link #extraDispatches}) and reported to the {@linkplain #setDispatchObserver test observer}, if any. A plan whose
+ * An allowed step is recorded as taken in round {@code r}, counted in rounds 2 and up ({@link #extraDispatches}) and
+ * reported to the {@linkplain #setDispatchObserver test observer}, if any. A plan whose
  * root is never really dispatched (frozen, outside entity-ticking range, not in the tick list, removed) stays
  * unresolved: its phase stays as it was and every member keeps its allowance.
  *
@@ -249,8 +249,6 @@ public final class LevelStepper {
     /** Vanilla's per-entity body of this tick's entity loop (captures this tick's profiler and tick-rate manager). */
     private Consumer<Entity> vanillaBody;
 
-    /** Steps allowed in round one to entities with a plan, this tick (reset when the next tick begins). */
-    private int plannedRoundOneDispatches;
     /** Steps allowed in rounds 2 and up, this tick (reset when the next tick begins). */
     private int extraDispatches;
     /** Unit W3d, fix C: whether a player's living step {@code P_(r-1)} is running from the players' group. */
@@ -315,18 +313,19 @@ public final class LevelStepper {
      * slots for this tick's extra rounds in the level it is in: one in the players' group (its living steps, at the
      * start of each round) and one in the entities' group, added now, so at the player's place in vanilla's entity
      * order relative to the other stepped entities (its level-path items). Called once per tick from the player's level
-     * path, during the entity loop (before the rounds start). False if the level has no stepper or the scheduler
-     * refuses (rounds running): the player's remaining items then all run on the connection path.
+     * path, during the entity loop (before the rounds start). Does nothing if the level has no stepper or rounds are
+     * running: the player's remaining items then all run on the connection path.
      */
-    public static boolean addPlayer(ServerPlayer player, int steps) {
+    static void addPlayer(ServerPlayer player, int steps) {
         LevelStepper stepper = ((StepLevel) player.serverLevel()).localtime$stepper();
-        if (stepper == null || stepper.scheduler.isRunning() || steps < 2) {
-            return false;
+        if (stepper == null || stepper.scheduler.isRunning()) {
+            return;
         }
         if (player.isPassenger()) {
             // W3c, rule R5: a riding player's L_r runs at its place among its group's passengers, from its root's
             // dispatch (mayStepPassenger), not from a slot of its own.
-            return stepper.players.add(player, steps);
+            stepper.players.add(player, steps);
+            return;
         }
         Member slot = stepper.newRecord();
         slot.entity = player;
@@ -334,7 +333,8 @@ public final class LevelStepper {
         slot.lastRound = 0;
         slot.queued = true;
         slot.player = player;
-        return stepper.players.add(player, steps) && stepper.entities.add(slot, steps);
+        stepper.players.add(player, steps);
+        stepper.entities.add(slot, steps);
     }
 
     /**
@@ -419,15 +419,6 @@ public final class LevelStepper {
         return stepper == null ? 0 : stepper.extraDispatches;
     }
 
-    /**
-     * Steps allowed in round one to entities with a plan in {@code level}'s current (or, between ticks, last) tick. 0
-     * without a stepper. For profiling and diagnostics.
-     */
-    public static int plannedRoundOneDispatches(ServerLevel level) {
-        LevelStepper stepper = ((StepLevel) level).localtime$stepper();
-        return stepper == null ? 0 : stepper.plannedRoundOneDispatches;
-    }
-
     /** Sets (or, with {@code null}, removes) the test observer of allowed steps. Server thread only. */
     public static void setDispatchObserver(DispatchObserver observer) {
         dispatchObserver = observer;
@@ -442,7 +433,6 @@ public final class LevelStepper {
         scheduler.clear();
         resetTick();
         vanillaBody = null;
-        plannedRoundOneDispatches = 0;
         extraDispatches = 0;
         // Rule A: while the game is not running normally (/tick freeze) no plan is made, so every entity is exactly
         // vanilla for this tick and nothing can commit a clock or take a slot.
@@ -930,9 +920,7 @@ public final class LevelStepper {
             OwnTime.shift(e, 1L); // W4d, E2: before each step after the first of this tick
         }
         m.lastRound = round;
-        if (round == ROUND_ONE) {
-            plannedRoundOneDispatches++;
-        } else {
+        if (round != ROUND_ONE) {
             extraDispatches++;
         }
         observe(e, round);

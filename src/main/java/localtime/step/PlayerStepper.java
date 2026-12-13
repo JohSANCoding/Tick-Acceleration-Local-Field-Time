@@ -279,7 +279,7 @@ public final class PlayerStepper {
      * same vehicle (none when unmounted), the same root vehicle, still a player group. A player who dismounted, was
      * thrown off, boarded something, was boarded or was joined by another player in its group has changed.
      */
-    static boolean ridingUnchanged(ServerPlayer player, PlayerStepState s) {
+    private static boolean ridingUnchanged(ServerPlayer player, PlayerStepState s) {
         Entity vehicle = player.getVehicle();
         if (vehicle != s.seat()) {
             return false;
@@ -294,7 +294,7 @@ public final class PlayerStepper {
      * Not removed and not dead or dying ({@code isAlive()} and not {@code isDeadOrDying()}). A step loop stops after a
      * step that left the player otherwise: no further step of that tick runs.
      */
-    public static boolean isLiving(ServerPlayer player) {
+    private static boolean isLiving(ServerPlayer player) {
         return player.isAlive() && !player.isDeadOrDying();
     }
 

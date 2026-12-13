@@ -1,6 +1,5 @@
 package localtime.net;
 
-import localtime.LocalTime;
 import localtime.config.ServerConfig;
 import net.minecraft.server.MinecraftServer;
 import net.neoforged.bus.api.EventPriority;
