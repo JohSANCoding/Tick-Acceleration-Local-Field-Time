@@ -2,6 +2,8 @@ package localtime.step;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,6 +17,32 @@ class PlayerStepStateTest {
     private static void decideAndUse(PlayerStepState s, int tick, Object level, int rate) {
         s.decide(tick, level, rate, 0);
         s.resolve(tick, true);
+    }
+
+    /** Unit W3c, rule R7: a commit records the seat; a refused commit and a final decision leave it as it was. */
+    @Test
+    void commitRecordsTheSeatAndOnlyACommitDoes() {
+        Object horse = new Object();
+        Object boat = new Object();
+        Object player = new Object();
+        PlayerStepState s = new PlayerStepState();
+        s.decide(10, LEVEL, 16, 0);
+        s.resolve(10, true, horse, horse);
+        assertSame(horse, s.seat());
+        assertSame(horse, s.seatRoot());
+        assertEquals(4, s.stepsAt(10));
+        s.resolve(10, true, boat, boat);
+        assertSame(horse, s.seat(), "the decision is already final");
+
+        s.decide(11, LEVEL, 16, 0);
+        s.resolve(11, false, boat, boat);
+        assertEquals(1, s.stepsAt(11), "refused: ordinary");
+        assertSame(horse, s.seat(), "a refused commit records no seat");
+
+        s.decide(12, LEVEL, 16, 0);
+        s.resolve(12, true, null, player);
+        assertNull(s.seat(), "unmounted");
+        assertSame(player, s.seatRoot());
     }
 
     @Test

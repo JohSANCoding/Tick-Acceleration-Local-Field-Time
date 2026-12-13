@@ -23,7 +23,7 @@ import localtime.clock.StepClock;
  * <p><b>Phase.</b> A phase is carried into a decision only from a decision made in the previous server tick in the
  * same level; otherwise it is dropped at once and the decision starts from 0: the same exit rule as for entities
  * (Local-Time.md, page 3, item 1: "Clear transient phase on removal, unload or final exit"). An ordinary decision (not
- * covered, spectator, mounted) drops it. {@link #hold} (tick-rate manager not running normally) keeps it while the
+ * covered, spectator, in a group with another player) drops it. {@link #hold} (tick-rate manager not running normally) keeps it while the
  * player is covered and drops it otherwise. A preview that is never used leaves the stored phase as it was.
  *
  * <p><b>Snapshot counter.</b> Each decision records the player's {@code tickCount} at the snapshot
@@ -71,6 +71,10 @@ public final class PlayerStepState {
     private int levelDone;
     /** Whether a stop ended the items of {@link #progressTick}. */
     private boolean stopped;
+    /** Unit W3c: the player's vehicle at the latest commit ({@code null}: unmounted). */
+    private Object seat;
+    /** Unit W3c: the player's root vehicle at the latest commit. */
+    private Object seatRoot;
 
     /**
      * Decides the steps of tick {@code tick} in {@code level}: a preview for a field of {@code rateQuarters} when that
@@ -152,15 +156,36 @@ public final class PlayerStepState {
      * step, stored phase unchanged). Does nothing if the decision is already final or {@code tick} has none.
      */
     public void resolve(int tick, boolean eligible) {
+        resolve(tick, eligible, null, null);
+    }
+
+    /**
+     * As {@link #resolve(int, boolean)}; a commit also records where the player sat at that moment (unit W3c, rule R7):
+     * {@code seat}, its vehicle ({@code null} when unmounted), and {@code seatRoot}, its root vehicle (the player itself
+     * when unmounted). Opaque identity tokens, read back by {@link #seat()} and {@link #seatRoot()}.
+     */
+    public void resolve(int tick, boolean eligible, Object seat, Object seatRoot) {
         if (!isPending(tick)) {
             return;
         }
         pending = false;
         if (eligible) {
             phase = previewPhase;
+            this.seat = seat;
+            this.seatRoot = seatRoot;
         } else {
             steps = 1;
         }
+    }
+
+    /** The vehicle the player rode when its latest decision was committed ({@code null}: unmounted). */
+    public Object seat() {
+        return seat;
+    }
+
+    /** The root vehicle of the player's group when its latest decision was committed. */
+    public Object seatRoot() {
+        return seatRoot;
     }
 
     /** Drops the phase (for example when the player's level no longer has any field). */

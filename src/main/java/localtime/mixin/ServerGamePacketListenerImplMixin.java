@@ -23,7 +23,8 @@ import org.spongepowered.asm.mixin.injection.At;
  *       vanilla compares the squared distance from the tick's first position with {@code budget * packets}, which
  *       grows with the square of the steps for a client taking S steps per server tick.</li>
  * </ul>
- * With S = 1 nothing changes. "Moved wrongly" is untouched.
+ * With S = 1 nothing changes. "Moved wrongly" is untouched. Unit W3c adds the vehicle's limit in
+ * {@code handleMoveVehicle} ({@link #localtime$vehicleBudgetPerStep}, rule R8).
  *
  * <h2>Other mods on the same constants</h2>
  * These were {@code @ModifyConstant} with {@code require} equal to the number of constants. {@code @ModifyConstant}
@@ -43,6 +44,8 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class ServerGamePacketListenerImplMixin {
     private static final String HANDLE_MOVE_PLAYER =
             "handleMovePlayer(Lnet/minecraft/network/protocol/game/ServerboundMovePlayerPacket;)V";
+    private static final String HANDLE_MOVE_VEHICLE =
+            "handleMoveVehicle(Lnet/minecraft/network/protocol/game/ServerboundMoveVehiclePacket;)V";
 
     @Shadow
     public ServerPlayer player;
@@ -68,5 +71,22 @@ public abstract class ServerGamePacketListenerImplMixin {
             allow = 2)
     private float localtime$movementBudgetPerStep(float vanillaBudget) {
         return AllowanceWindow.movementBudget(vanillaBudget, PlayerStepper.recentAllowance(this.player));
+    }
+
+    /**
+     * Unit W3c, rule R8: the vehicle's "moved too quickly" limit in {@code handleMoveVehicle}
+     * ({@code if (d10 - d9 > 100.0 && !isSingleplayerOwner())}; javap of NeoForge 21.1.250: {@code ldc2_w 100.0d} at
+     * offset 224, the only {@code 100.0} in the method), a squared distance from the vehicle's position at the last
+     * connection tick, becomes {@code 100.0 * S * S} ({@link AllowanceWindow#vehicleBudget}): a client riding in a
+     * field of S steps sends S vehicle packets per server tick. {@code require = 0} for the reason given above.
+     */
+    @ModifyExpressionValue(
+            method = HANDLE_MOVE_VEHICLE,
+            at = @At(value = "CONSTANT", args = "doubleValue=100.0"),
+            require = 0,
+            expect = 1,
+            allow = 1)
+    private double localtime$vehicleBudgetPerStep(double vanillaLimit) {
+        return AllowanceWindow.vehicleBudget(vanillaLimit, PlayerStepper.recentAllowance(this.player));
     }
 }

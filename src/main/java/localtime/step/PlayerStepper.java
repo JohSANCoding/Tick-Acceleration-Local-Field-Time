@@ -11,6 +11,7 @@ import localtime.mixin.ServerGamePacketListenerImplAccessor;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 
 /**
@@ -25,8 +26,9 @@ import net.minecraft.world.level.Level;
  * the phase that would follow, from the stored phase and the field's rate ({@link localtime.clock.StepClock}), without
  * changing the stored phase. Every other player gets an ordinary decision (one step, phase dropped). The first
  * consumer of the decision in the tick ({@link #useDecision}: the level path, the head of {@code ServerPlayer.tick},
- * if it runs, otherwise the connection path) rechecks that the player is still eligible (not a passenger, carrying no
- * passengers, not a spectator, not removed, alive and not dying, and the game running normally): if so, the preview is
+ * if it runs, otherwise the connection path; for a riding player its group's plan, see Scope) rechecks that the player
+ * is still eligible (in a player group, not a spectator, not removed, alive and not dying, and the game running
+ * normally): if so, the preview is
  * committed (the stored phase becomes the previewed one) and its steps are used; if not (a {@code /ride},
  * {@code /gamemode spectator}, a death or {@code /tick freeze} after the snapshot, for example from a command block
  * during block ticks), the player is
@@ -47,11 +49,25 @@ import net.minecraft.world.level.Level;
  * decision already made this tick in another level (a same-tick dimension transfer) keeps the state. A dropped state
  * is equivalent to an ordinary decision (one step, phase 0); the next covered snapshot creates a new one.
  *
- * <p><b>Scope of this unit.</b> Only a living, unmounted player who carries no passengers is stepped. A player who
- * rides something or is ridden (any group containing a player), a spectator and a dead or dying player stay ordinary:
- * one step, phase dropped. A dead player lying in a field therefore takes vanilla's one step per server tick (its death
- * animation and removal keep vanilla's timing).
- * Mounted movement is client-driven and belongs to the next unit. While the tick-rate manager does not run normally
+ * <p><b>Scope.</b> A living player in a <em>player group</em> is stepped (unit W3c, rule R1, {@link RideGroup}): it
+ * carries no passengers and is the only player of its group, unmounted or riding. A player in a group with another
+ * player, a player carrying passengers, a spectator and a dead or dying player stay ordinary: one step, phase dropped.
+ * A dead player lying in a field therefore takes vanilla's one step per server tick (its death animation and removal
+ * keep vanilla's timing). The field is resolved at the feet of the player's root vehicle (its own feet when unmounted;
+ * Local-Time.md, page 2).
+ *
+ * <p><b>Mounted players (unit W3c).</b> A riding player's decision is the group's (rule R2): {@link LevelStepper} makes
+ * a plan led by the player at its snapshot and commits the player's decision at the group's first visit in round one
+ * ({@link #useGroupDecision}); the root and every other member take that many steps. On a 0-step tick nothing in the
+ * group ticks (rule R3). Round one is vanilla's {@code tickNonPassenger(root)}, the player's {@code rideTick} included
+ * ({@code L_1}, rule R4). In round r (2 to N) the group is stepped again from the root's slot; where vanilla's
+ * {@code tickPassenger(vehicle, player)} would run, the player's {@code L_r} and {@code vehicle.positionRider(player)}
+ * run instead (rule R5); its living steps run as for an unmounted player (rule R6). A decision that reaches its first
+ * use on the player's own paths while it rides (no plan for its group) is ordinary. If the player's riding state
+ * changes after the commit ({@link #ridingUnchanged}: dismounted, thrown off, boarded something, boarded by something,
+ * joined by another player), its remaining items of the tick stop (rule R7; the connection path still runs vanilla's
+ * own call if no living step has run yet), and the former group takes no further extra step.
+ * While the tick-rate manager does not run normally
  * ({@code /tick freeze}, outside a {@code /tick step}), vanilla still ticks players
  * ({@code TickRateManager.isEntityFrozen} is false for every player); they are then ordinary ({@link PlayerStepState#hold})
  * and their phase is kept while a field still covers them, and dropped as soon as none does (as for entities).
@@ -227,21 +243,51 @@ public final class PlayerStepper {
         }
     }
 
-    /** The rate in quarters of the field covering {@code player} at its feet, or 0 if the player is ordinary. */
+    /**
+     * The rate in quarters of the field covering {@code player}'s group at the feet of its root vehicle (the player's
+     * own feet when unmounted; Local-Time.md, page 2: "Use the root vehicle's position and rate for a mounted group"),
+     * or 0 if the player is ordinary.
+     */
     private static int rateAt(ServerPlayer player, FieldIndex index) {
         if (!eligibleGroup(player)) {
             return 0;
         }
-        Field field = index.resolve(player.getX(), player.getY(), player.getZ());
+        Entity root = player.getRootVehicle();
+        Field field = index.resolve(root.getX(), root.getY(), root.getZ());
         return field == null ? 0 : field.rateQuarters();
     }
 
     /**
-     * Alive (not removed, not dead or dying), not a spectator, riding nothing and carrying nothing: the players this
-     * unit steps.
+     * Alive (not removed, not dead or dying), not a spectator, and in a player group (unit W3c, rule R1: carrying
+     * nothing and the only player of its group, mounted or not): the players that are stepped.
      */
     private static boolean eligibleGroup(ServerPlayer player) {
-        return isLiving(player) && !player.isSpectator() && !player.isPassenger() && !player.isVehicle();
+        return isLiving(player) && !player.isSpectator() && EntityRideGroups.soloPlayer(player);
+    }
+
+    /**
+     * Unit W3c: the player of the group whose root vehicle is {@code root} if that group is a player group whose
+     * player is eligible ({@link #eligibleGroup}) and rides (is not the root itself); otherwise {@code null}. The
+     * snapshot of {@link LevelStepper} makes a plan led by that player.
+     */
+    static ServerPlayer soloRiderOf(Entity root) {
+        return EntityRideGroups.soloPlayerOf(root) instanceof ServerPlayer p && p != root && eligibleGroup(p) ? p : null;
+    }
+
+    /**
+     * Unit W3c, rule R7: whether {@code player}'s riding state is still the one its decision was committed with: the
+     * same vehicle (none when unmounted), the same root vehicle, still a player group. A player who dismounted, was
+     * thrown off, boarded something, was boarded or was joined by another player in its group has changed.
+     */
+    static boolean ridingUnchanged(ServerPlayer player, PlayerStepState s) {
+        Entity vehicle = player.getVehicle();
+        if (vehicle != s.seat()) {
+            return false;
+        }
+        if (vehicle == null) {
+            return !player.isVehicle();
+        }
+        return player.getRootVehicle() == s.seatRoot() && EntityRideGroups.soloPlayer(player);
     }
 
     /**
@@ -304,9 +350,51 @@ public final class PlayerStepper {
     public static int useDecision(ServerPlayer player, PlayerStepState s) {
         int tick = player.server.getTickCount();
         if (s.isPending(tick)) {
-            s.resolve(tick, eligibleGroup(player) && player.serverLevel().tickRateManager().runsNormally());
+            // A riding player's decision is committed only by its group's plan (useGroupDecision), at the group's first
+            // visit in round one; reached here first (no plan for its group: it boarded after the snapshot, or the
+            // root was not ticked) it is ordinary.
+            s.resolve(tick, eligibleGroup(player) && !player.isPassenger()
+                    && player.serverLevel().tickRateManager().runsNormally(), null, player);
         }
         return s.stepsAt(tick);
+    }
+
+    /**
+     * Unit W3c, rule R2: the first use of a riding {@code player}'s decision by its group's plan, at the group's first
+     * visit in round one's entity loop (before the root's vanilla tick). Commits the preview if the player is still
+     * eligible and rides (recording its seat, rule R7), otherwise makes the tick ordinary; returns the final steps.
+     */
+    static int useGroupDecision(ServerPlayer player) {
+        PlayerStepState s = ((StepPlayer) player).localtime$stepState();
+        if (s == null) {
+            return 1;
+        }
+        int tick = player.server.getTickCount();
+        if (s.isPending(tick)) {
+            s.resolve(tick, eligibleGroup(player) && player.isPassenger()
+                    && player.serverLevel().tickRateManager().runsNormally(), player.getVehicle(),
+                    player.getRootVehicle());
+        }
+        return s.stepsAt(tick);
+    }
+
+    /**
+     * Unit W3c, rule R7: whether {@code player}, whose group's plan has {@code root} as its root, still rides that
+     * group as committed: it has a state, is alive and not dying, is in {@code level}, its riding state is unchanged
+     * ({@link #ridingUnchanged}) and its root vehicle is {@code root}.
+     */
+    static boolean ridesAsCommitted(ServerPlayer player, Entity root, ServerLevel level) {
+        PlayerStepState s = ((StepPlayer) player).localtime$stepState();
+        return s != null && isLiving(player) && player.level() == level && player.getRootVehicle() == root
+                && ridingUnchanged(player, s);
+    }
+
+    /** Unit W3c, rule R7: stops {@code player}'s remaining items of the current tick (rounds and connection path). */
+    static void stopItems(ServerPlayer player) {
+        PlayerStepState s = ((StepPlayer) player).localtime$stepState();
+        if (s != null) {
+            s.stop(player.server.getTickCount());
+        }
     }
 
     /** The player's current quarter-step phase (0 to 3); 0 when no field covers it. For later units and tests. */
@@ -363,7 +451,7 @@ public final class PlayerStepper {
         if (s == null || !(living ? s.livingDue(tick, round) : s.levelDue(tick, round))) {
             return false;
         }
-        if (!isLiving(player) || player.level() != level) {
+        if (!isLiving(player) || player.level() != level || !ridingUnchanged(player, s)) {
             s.stop(tick);
             return false;
         }
@@ -388,6 +476,7 @@ public final class PlayerStepper {
         }
         items.player = player;
         items.level = level;
+        items.state = s;
         items.base = s.snapshotTickCount();
         try {
             int tick = player.server.getTickCount();
@@ -399,6 +488,7 @@ public final class PlayerStepper {
         } finally {
             items.player = null;
             items.level = null;
+            items.state = null;
         }
     }
 
@@ -411,7 +501,7 @@ public final class PlayerStepper {
      */
     public static int runConnection(ServerPlayer player, PlayerStepState s, int steps, boolean levelPath, boolean counter,
             Runnable vanilla) {
-        ConnectionItems items = new ConnectionItems(player, s.snapshotTickCount(), counter, vanilla);
+        ConnectionItems items = new ConnectionItems(player, s, counter, vanilla);
         return s.runConnection(player.server.getTickCount(), steps, levelPath, items);
     }
 
@@ -439,11 +529,12 @@ public final class PlayerStepper {
     private static final class RoundItems implements PlayerStepState.Items {
         ServerPlayer player;
         ServerLevel level;
+        PlayerStepState state;
         int base;
 
         @Override
         public boolean canContinue() {
-            return isLiving(player) && player.level() == level;
+            return isLiving(player) && player.level() == level && ridingUnchanged(player, state);
         }
 
         @Override
@@ -482,22 +573,24 @@ public final class PlayerStepper {
     /** The connection path's items: the living step is vanilla's wrapped call. */
     private static final class ConnectionItems implements PlayerStepState.Items {
         private final ServerPlayer player;
+        private final PlayerStepState state;
         private final Level startLevel;
         private final int base;
         private final boolean counter;
         private final Runnable vanilla;
 
-        ConnectionItems(ServerPlayer player, int base, boolean counter, Runnable vanilla) {
+        ConnectionItems(ServerPlayer player, PlayerStepState state, boolean counter, Runnable vanilla) {
             this.player = player;
+            this.state = state;
             this.startLevel = player.level();
-            this.base = base;
+            this.base = state.snapshotTickCount();
             this.counter = counter;
             this.vanilla = vanilla;
         }
 
         @Override
         public boolean canContinue() {
-            return isLiving(player) && player.level() == startLevel;
+            return isLiving(player) && player.level() == startLevel && ridingUnchanged(player, state);
         }
 
         @Override
