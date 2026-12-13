@@ -20,11 +20,11 @@ authors="${mod_authors}" #optional
 
 description='''${mod_description}'''
 
-# LocalTime's own narrowly scoped mixins (DECISIONS.md, D15). The config fails startup if a target is missing.
+# The mod's own hooks into Minecraft. The config fails startup if a target is missing.
 [[mixins]]
 config="${mod_id}.mixins.json"
 
-# Optional compatibility hooks (unit W7a: Iron's Spells bridge). @Pseudo mixins on another mod's classes: they apply
+# Optional compatibility hooks (the Iron's Spells bridge). @Pseudo mixins on another mod's classes: they apply
 # only when that mod is loaded, and a missing target is not an error.
 [[mixins]]
 config="${mod_id}.compat.mixins.json"

@@ -1,8 +1,8 @@
 # LocalTime architecture
 
 Minecraft Java 1.21.1, NeoForge 21.1.250, Java 21. Read this first if you contribute to the mod or port it to
-another Minecraft version. It describes the code as it is meant to be; where the code still differs, the difference
-is a planned clean-up, not a second design.
+another Minecraft version. The design reasoning lives here; comments in the code are short and say only what a
+reader needs at that line.
 
 ## 1. What the mod does
 
@@ -43,8 +43,11 @@ from the server config; anything that is not an exact multiple of 0.25 is reject
 At the start of each level's tick (`LevelTickEvent.Pre`, highest priority) the server builds that level's
 `FieldIndex` from the active fields: centre at the owner's root vehicle's feet, the configured radius, the field's
 rate. The index is fixed for the whole level tick. Where fields overlap, the nearest centre wins, ties broken by the
-lower owner UUID. From the same callback, right after the index exists, the level's steppers start the tick: entity
-plans, player decisions, field clocks, scheduled-tick holds. Nothing relies on event listener order.
+lower owner UUID. From the same callback the level's steppers start the tick, through one `TickDriver` in a fixed
+order: the overload check against the previous tick, the snapshot, the level's steppers (entity plans, field clocks),
+then the player decisions. The driver is called for an empty index too, which is what disposes per-level state when
+the last field goes. Nothing relies on event listener order; the index is sent to clients from a listener of the
+next lower priority, after the snapshot.
 
 ### Rounds
 
@@ -70,18 +73,43 @@ step per round, so one mob never takes eight turns before its neighbour takes it
 Who earns what:
 
 - **Entities and ride groups.** A root entity without a player gets a plan at the snapshot from its own phase. The
+  snapshot only previews the steps; the stored phase is committed when vanilla really dispatches the root, so a plan
+  whose root is never dispatched (frozen, out of entity-ticking range, removed) leaves the phase unchanged. The
   root and all its passengers share that plan. Steps are allowed and recorded only at the heads of
   `tickNonPassenger` and `tickPassenger`, where vanilla really dispatches them; a step is never taken twice in a round
-  and never beyond the snapshot allowance. A group carrying exactly one player follows that player's decision.
+  and never beyond the snapshot allowance. A group carrying exactly one player follows that player's decision. The
+  two guards apply to every caller, but only while this tick's plans exist (from the stepper's start of tick to the
+  end of its extra rounds). While the game is not running normally at the snapshot (`/tick freeze`), no plan is made
+  and every call is vanilla's. Each entity keeps its own phase, so one that has just entered a slow field can step
+  on a tick on which the field's block entities do not.
 - **Players.** One decision per player per server tick, previewed at the snapshot and committed at first use. A
   server player's tick is split into level-path work (tick counter, mining clock, immunity timers) and the living
   step; with N steps both run N times, interleaved with the rounds, and the last living step is vanilla's own call in
-  the connection tick.
+  the connection tick. A preview that fails the recheck at first use (a `/ride`, spectator mode, a death or a freeze
+  after the snapshot) makes the player ordinary for the whole tick and leaves its phase untouched. The decision is
+  keyed on the server tick, so a player who changes level keeps its step count while its phase stays with the level
+  it was decided in. Each living step run in a round is wrapped as the connection tick wraps `doTick`:
+  `resetPosition()` first (the connection's `firstGood` position is stale during the level tick), then the step,
+  then `absMoveTo(firstGood…)`, so every step starts from the position vanilla's single step would have used. If the
+  level path did not run this tick, all the player's living steps run on the connection path without level-path
+  work.
+- **Mining.** Server-side mining progress is accumulated per mining-clock step, and only for a tracked break: one
+  for which a START, a clock call or a STOP happened while the player was covered. A tracked break keeps its
+  accumulator until it ends, even outside the field; one tracked mid-way starts from vanilla's current value; one
+  whose position holds a different block type goes back to vanilla's values for good. Each tracked break gets
+  exactly one sample per clock call, at that call's speed. When vanilla's clock call visits only a pending delayed
+  break, the active break is sampled by the mod's one extra `getDestroyProgress` call.
 - **Block entities.** Each field has one phase (`FieldClocks`); a ticker entering a field starts at that phase, so all
   tickers of a field step on the same server ticks.
 - **Scheduled ticks.** Entries never leave vanilla's queues. For a position in a field, `trigger − now` is kept equal
   to the remaining delay in local steps; extra rounds pull due entries and run them through vanilla's own runner, and
-  the rest is shifted after the last round.
+  the rest is shifted after the last round. The hold of a slow field's entries runs inside `ServerLevel.tick`, just
+  before vanilla collects the block queue, when game time has already advanced; it is not part of the snapshot. The
+  arithmetic: on a tick where a position's field earns no step, every entry there gets
+  `trigger := max(trigger, now) + 1`; a tick scheduled during round r at a position earning N steps gets
+  `min(r, N) − 1` added; after the last round every entry at a position earning N ≥ 2 has `N − 1` subtracted.
+  Triggers are rewritten on the chunk's `LevelChunkTicks` and `nextTickForContainer` is updated, never through
+  `LevelTicks.schedule`, which would apply the shift a second time.
 - **Block events.** Vanilla's drain is untouched; extra rounds drain events at positions earning that round.
 - **Random ticks.** Round one is vanilla's sampling; extra rounds draw `randomTickSpeed` positions per touched
   section from the mod's own random source and run vanilla's callbacks where the field earns the round.
@@ -91,8 +119,8 @@ Who earns what:
 On a tick where a field earns no step, nothing inside it advances: the entity's round-one call is skipped (only
 vanilla's discard rule runs), a block entity's call is withheld, scheduled entries at its positions are held by one
 tick, ordinary random draws there do nothing, a player takes no living step and its tick counter is put back. Own-time
-offsets go down by one so a mob's or trial spawner's own time stands still (section 3). On its stepping tick the field
-takes its step in round one as usual.
+offsets go down by one so a mob's, trial spawner's or vault's own time stands still (section 3). On its stepping
+tick the field takes its step in round one as usual.
 
 ### Overload protection
 
@@ -114,12 +142,14 @@ time and ambient block animation are kept at 20 per second. Other entities get r
 | World game time | Everything not listed below: `Brain`, sensors, one-shot behaviours, the day schedule, every unadapted `getGameTime()` read, anything shared between two things | The default. Never changed. | vanilla `Level.getGameTime()` |
 | A mob's own time: game time + a saved offset | A stateful behaviour (`Behavior` subclasses and `DoNothing`: `tryStart`, `tickOrStop`, `doStop`), `MeleeAttackGoal`'s 20-tick gate | A stateful behaviour of one mob sees that mob's own time. A value it hands to another entity or to shared state is converted back to world time (villager gossip). | `OwnTime` (entity offset, +1 per extra step, −1 per held tick) |
 | A trial spawner's or vault's own time: game time + a saved offset | All 21 server reads of game time in trial spawner and vault code, inside and outside the ticker | A block entity that stores absolute deadlines in its save keeps its own time, so nothing is converted on leaving a field or on save. | `BlockOwnTime`, `OwnClock` |
-| A ticker's step time (not saved) | Beacon `% 80`, conduit `% 40`/`% 80`, daylight detector `% 20` pulses | A block entity that only compares game time within its own step reads the step's local time, and only that block entity sees it. Deadlines kept in its fields stay in game time. | `TickerClock` (counter), `BlockEntityStepper.localGameTime` (context) |
-| A field's step count | Redstone torch burnout memory | Per-field shared state that counts toggles reads the field's local steps; one burnout list per field owner. | `FieldClocks.elapsedBefore`, `ScheduledTickStepper.torchTime` |
+| A ticker's step time (not saved) | Beacon `% 80`, conduit `% 40`/`% 80`, daylight detector `% 20` pulses | A block entity that only compares game time within its own step reads the step's local time, and only that block entity sees it. Deadlines kept in its fields stay in game time. | `TickerClock` (counter), `BlockStepContext.localGameTime` (context) |
+| A field's step count | Redstone torch burnout memory | Per-field shared state that counts toggles reads the field's local steps; one burnout list per field owner. | `FieldClocks.elapsedBefore`, `TorchBurnout.torchTime` |
 | Round keys | Hopper transfer cooldown (`tickedGameTime`), piston push cap (`pistonDeltasGameTime`) | A value only compared for "same tick?" becomes a key of (game tick, round), equal to game time in round one and without a field. | `HopperClock`, `PistonPushClock` |
 | A player's local step counter | `Entity.tickCount` of a stepped player; the location advancement poll uses the server's tick count instead | Simulation inside the player's step counts local steps; a once-per-server-tick poll stays on the server's count. | `PlayerStepper`, `PlayerStepState` |
 | Remaining delay of a scheduled tick | Block and fluid ticks at positions in a field | `trigger − now` equals the remaining delay in local steps; triggers stay absolute game times. | `ScheduledTickRule`, `ScheduledTickStepper` |
 | The client's clock | Client tick length, interpolation lengths, relative entity clocks | The client is the local player's clock; world time and ambient effects stay at server pace. | `ClientRate`, `LocalPlayerClock`, `RelativeClock` |
+| Real time, in milliseconds, not stopped by the pause screen | The radius ring's life and fade | Feedback the player must be able to read at any rate is timed in real time, never in client ticks. | `client.ring.RingTimer` |
+| A covered player's magic clocks (Iron's Spells) | Iron's mana pulse (its `getTickCount()` read) and recast windows (its `getGameTime()` read) inside a step the bridge drives | Another mod's per-player timer that is driven once per living step counts that player's steps. After a gap the clocks restart from the server's values minus one, so at one step per tick the player reads what Iron's own pass would. | `compat.irons.IronsBridge` |
 
 Choosing a time base for a new read: if the value is compared only within one step of one thing, use the step
 context; if it is stored by one thing and compared later by the same thing, use that thing's own time; if two things
@@ -135,12 +165,15 @@ These are the rules this code follows. They are written so they apply to Java Mi
    milliseconds without a game, and survive a port unchanged.*
 2. **Mixins are thin.** A handler only extracts what it needs from the target and delegates in a line or two to a
    named class. One mixin class per target class and side, named `<Target>Mixin` or `<Target>Accessor`, in a
-   `mixin.<subsystem>` package. Fields added to vanilla classes and their duck interfaces carry the mod-id prefix
-   (`localtime$`). *Reason: a port then rewrites only the hooks, and a crash report names the target directly.*
+   `mixin.<area>` package. Where one target serves unrelated subsystems the hooks stay in separate classes named
+   `<Target><Subsystem>Mixin` (`ServerLevel` has three, `LivingEntity` two). Fields added to vanilla classes and
+   their duck interfaces carry the mod-id prefix (`localtime$`). *Reason: a port then rewrites only the hooks, and
+   a crash report names the target directly.*
 3. **Hooks stack.** Use only injector kinds that coexist with other mods' hooks: `@Inject`, `@ModifyVariable`,
    `@ModifyArg` and MixinExtras `@ModifyExpressionValue`, `@WrapOperation`, `@WrapWithCondition`,
-   `@ModifyReturnValue`. Never `@Redirect`, `@ModifyConstant` or `@Overwrite`. A hook the design depends on has
-   `require = 1` and an `allow` equal to the expected count; a hook that only relaxes a server check may be
+   `@ModifyReturnValue`, `@WrapMethod`. Never `@Redirect`, `@ModifyConstant` or `@Overwrite`. A hook the design
+   depends on has `require` and `allow` both equal to the expected count (a client hook's counts are tightened only
+   after a run that loads it); a hook that only relaxes a server check may be
    `require = 0` with `expect` set, and the GameTest run sets `mixin.debug.countInjections` so a miss still fails
    there. Hooks into other mods are `@Pseudo`, in a separate optional mixin config with `require = 0`. *Reason: in a
    large pack another mod will target the same instruction; the mod must load, and a silent miss must still show in
@@ -153,7 +186,8 @@ These are the rules this code follows. They are written so they apply to Java Mi
    Java in a common package (`ClientRate`). *Reason: a dedicated server never loads a client class.*
 6. **Nothing runs without a field.** Per-level state exists only while the level's index is non-empty; a hook first
    checks for it and returns vanilla's value. Per-target state is created on first coverage and dropped when it ends.
-   *Reason: installing the mod must cost nothing where it is not used.*
+   This covers extra steps and planning; a saved own-time offset is read wherever its mob or block entity is, field
+   or not. *Reason: installing the mod must cost nothing where it is not used.*
 7. **Saved data is minimal and survives removal.** The mod writes one NBT key, `localtime:time_offset` (a long), on
    non-player living entities and on trial spawner and vault block entities, only when it is not 0. Fields, phases
    and clocks are never saved; scheduled ticks stay ordinary vanilla entries. Configs are
@@ -166,18 +200,28 @@ These are the rules this code follows. They are written so they apply to Java Mi
 9. **Tests.** A unit test (`src/test`) exercises a pure class on a plain JVM; it must not load Minecraft or NeoForge
    classes. A GameTest exercises the real game: it builds a field case beside an equal-step control (for example 20
    ticks at 4x inside a field against 80 ticks outside, or a slow case against fewer control ticks) and compares the
-   two, not absolute numbers. GameTest classes are `<Subsystem>GameTests`, one batch per test, the 1x1x1 `empty`
-   template, and use `TestFixture` so every mock player, entity, forced chunk and field is cleaned up on every
-   outcome. Batch and method names describe behaviour, never a work item. Special runs (compatibility, benchmarks)
-   have their own GameTest namespace. *Reason: comparing against vanilla's own result is the only oracle for "same
-   behaviour, different speed".*
+   two; an absolute boundary may be asserted beside the control, not instead of it. GameTests live in the `gametest`
+   source set, which development runs load as part of the mod and the jar never contains. GameTest classes are
+   `<Subsystem>GameTests`, one batch per test, the 1x1x1 `empty` template, and use `TestFixture` so every mock
+   player, entity, forced chunk, probe task and field is cleaned up on every outcome. A rig forces the chunks of
+   everything it will touch and waits until all of them tick entities before it places anything it samples
+   (`assertReady`): a chunk beside a player can take a hundred ticks to start, and batches run in an order derived
+   from their names, so a rename can expose such a race. A sampler that throws fails its test in that tick. Batch
+   and method names describe behaviour, never a work item. Special runs (compatibility, benchmarks) have their own
+   GameTest namespace. The test hooks in production code are public statics on the class that owns the state
+   (observers and `...ForTests` setters on `LevelStepper`, `EntityStepper`, `BlockEntityStepper`,
+   `RandomTickStepper`, `PlayerStepper`, `FieldManager`, `IronsBridge`), each a null check when unused. *Reason:
+   comparing against vanilla's own result is the only oracle for "same behaviour, different speed".*
 10. **Comments.** A class comment is a two-to-five line summary of what the class is for. A method comment says what
     and why in a line or two. Design arguments belong here; departures belong in section 7. No history, no work-item
     codes, no reviewer names, no rule labels. *Reason: comments are read at the code; the reasoning is read once.*
 
 ## 5. Package map
 
-The target layout. Each package line says what it owns.
+Each package line says what it owns. `localtime.field` does not import `localtime.step` (it calls the steppers
+through `field.TickDriver`), and `localtime.step` does not import `localtime.mixin` (hooks call the steppers, and a
+stepper that needs a vanilla private field reads it through a view interface such as `FirstGoodPosition`).
+`localtime.time` and `localtime.step` use each other: what an adapted read returns depends on which round is running.
 
 | Package | Contents |
 |---|---|
@@ -186,12 +230,12 @@ The target layout. Each package line says what it owns.
 | `localtime.rate` | Rate arithmetic in quarter-steps: parsing, usable presets, `StepClock`. Pure. |
 | `localtime.field` | Fields and their index (pure: `Field`, `FieldIndex`, `FieldRegistry`, `FieldOverlap`) and `FieldManager` (lifecycle, activation, authority, snapshot). |
 | `localtime.net` | The wire protocol: payload codecs and validation (pure) and the NeoForge glue (registration, request handling, sync). |
-| `localtime.step` | The level tick driver: snapshot-time start of every stepper, the per-level coordinator (`LevelStepper`), `RoundScheduler`, field clocks, overload protection, diagnostics for tests. |
-| `localtime.step.entity` | Entity plans, ride groups and the dispatch rule. |
-| `localtime.step.player` | Player decisions, level-path and living steps, movement allowances, mining progress. |
-| `localtime.step.block` | Block-entity stepping, ticker clocks, late tickers, ticker views. |
+| `localtime.step` | The level tick driver (`StepTickDriver`), the per-level coordinator (`LevelStepper`: lifecycle, the one `RoundScheduler`, the extra rounds), field clocks, overload protection. |
+| `localtime.step.entity` | `EntityStepper`: entity plans, ride groups and player-led groups, the dispatch rule, own-time bookkeeping. One class on purpose: all plans share the same pooled records. |
+| `localtime.step.player` | Player decisions (`PlayerDecisions`), round items and the connection step (`PlayerItems`), the per-player step state, movement allowances, mining progress. |
+| `localtime.step.block` | Block-entity stepping: the coordinator (`BlockEntityStepper`), ticker slots and clocks, late tickers, the join and wake sets for sleeping tickers, the step context (`BlockStepContext`), ticker views. |
 | `localtime.step.world` | Scheduled ticks, block events, random ticks, redstone torch burnout. |
-| `localtime.time` | What an adapted game-time read returns: own-time offsets (entities, trial spawners, vaults), the block-entity step context, round keys (hoppers, piston pushes), the client rate. |
+| `localtime.time` | What an adapted game-time read returns: own-time offsets (entities, trial spawners, vaults), round keys (hoppers, piston pushes), the client rate and relative clocks. |
 | `localtime.compat.irons` | The Iron's Spells bridge. |
 | `localtime.client` and sub-packages | Client only: input, HUD, ring, entity presentation, the local player's clock, config screens. |
 | `localtime.mixin.level` | Hooks in the level tick loops: `ServerLevel`, `Level`, `LevelChunk` and its ticker wrappers, `LevelTicks`. |
@@ -200,12 +244,13 @@ The target layout. Each package line says what it owns.
 | `localtime.mixin.block` | Hoppers, beacon, conduit, daylight detector, redstone torch, trial spawner, vault. |
 | `localtime.mixin.client` | Client hooks (listed under `"client"`). |
 | `localtime.mixin.compat.irons` | `@Pseudo` hooks into Iron's Spells (optional config). |
-| `localtime.gametest` | GameTests and their support classes, in their own source set (development only). |
+| `localtime.gametest` | GameTests and their support classes, in the `gametest` source set (`src/gametest`, development only, never in the jar). |
 
 ## 6. Hooks into vanilla
 
 Every hook, by target class. A port works through this table. "One read" means the hook selects the only such
-instruction in the method, with `require = 1, allow = 1`; a version that adds or removes one fails at startup.
+instruction in the method, with `require = 1, allow = 1`; "two reads" means `require = 2, allow = 2`. A version that
+adds or removes one fails at startup.
 Fragility: **low** (public method or single obvious call), **med** (private member, ordinal or constant that a
 version may move), **high** (compiled lambda name, NeoForge-specific code, or a local selected by type).
 
@@ -236,46 +281,48 @@ version may move), **high** (compiled lambda name, NeoForge-specific code, or a 
 | `RedstoneTorchBlock.isToggledTooFrequently` | `@WrapOperation` on `Map.computeIfAbsent` and `Level.getGameTime()` | one each | torch burnout | med |
 | `TrialSpawnerBlockEntity.saveAdditional` / `loadAdditional` | `@Inject` TAIL | declared once | own time (save) | low |
 | `TrialSpawner.tickServer` | `@ModifyExpressionValue` on `getGameTime()`; `@WrapOperation` on `TrialSpawnerState.tickAndGetNext`; `@Shadow stateAccessor` | one read, one call | own time | med |
-| `TrialSpawnerData` · `tryDetectPlayers`, `resetAfterBecomingOminous` | `@ModifyExpressionValue` on `getGameTime()` | two reads each (`allow = 2`) | own time | med |
+| `TrialSpawnerData` · `tryDetectPlayers`, `resetAfterBecomingOminous` | `@ModifyExpressionValue` on `getGameTime()` | two reads each | own time | med |
 | `TrialSpawnerData` · `isReadyToSpawnNextMob`, `isReadyToOpenShutter`, `isReadyToEjectItems`, `isCooldownFinished` | `@ModifyExpressionValue` on `getGameTime()` | one read each; context set by `TrialSpawner` | own time | med |
 | `TrialSpawnerState` · `tickAndGetNext`, `timeToSpawnItemSpawner` | `@ModifyExpressionValue` on `getGameTime()` | one read each | own time | med |
 | `TrialSpawnerState` · `lambda$tickAndGetNext$1`, `lambda$spawnOminousOminousItemSpawner$3` | `@ModifyExpressionValue` on `getGameTime()` | **compiled lambda names** | own time | high |
 | `VaultBlockEntity.saveAdditional` / `loadAdditional` | `@Inject` TAIL | declared once | own time (save) | low |
 | `VaultBlock` · `lambda$getTicker$0` | `@WrapOperation` on `VaultBlockEntity$Server.tick` | **compiled lambda name** | own time | high |
 | `VaultBlockEntity$Server` · `tick`, `unlock`, `playInsertFailSound` | `@ModifyExpressionValue` on `getGameTime()` | 2, 1, 2 reads | own time | med |
-| `VaultBlockEntity$Server.tryInsertKey` | `@Inject` HEAD and RETURN with `@Share` | entry point outside the ticker | own time | med |
+| `VaultBlockEntity$Server.tryInsertKey` | `@WrapMethod` (the own-time context is set and restored in try/finally) | entry point outside the ticker; the method's signature | own time | med |
 | `VaultState` · `tickAndGetNext`, `updateStateForConnectedPlayers` | `@ModifyExpressionValue` on `getGameTime()` | 2 and 1 reads | own time | med |
 | `LivingEntity.addAdditionalSaveData` / `readAdditionalSaveData` | `@Inject` HEAD | subclasses call `super` | own time (save) | low |
 | `LivingEntity.lerpTo(DDDFFI)` / `lerpHeadTo(FI)` | `@ModifyVariable` HEAD on the `int` argument | one `int` argument each; acts only on a client level | client interpolation | low |
 | `Behavior.tryStart` / `doStop` | `@ModifyVariable` HEAD on `gameTime` | final methods, one `long` argument | own time | med |
 | `Behavior.tickOrStop` | `@ModifyArg` on `timedOut`, `canStillUse`, `tick` | one call each; `doStop` call left raw | own time | med |
-| `DoNothing.tryStart` / `tickOrStop` | `@Inject` after `PUTFIELD endTimestamp`; `@ModifyExpressionValue` on `GETFIELD endTimestamp` | one write, one read | own time | med |
-| `MeleeAttackGoal.canUse` | `@ModifyExpressionValue` on `getGameTime()` | one read | own time | low |
+| `DoNothing.tryStart` / `tickOrStop` | `@Inject` after `PUTFIELD endTimestamp`; `@ModifyExpressionValue` on `GETFIELD endTimestamp`; `@Shadow` `endTimestamp` | one write, one read; private field name | own time | med |
+| `MeleeAttackGoal.canUse` | `@ModifyExpressionValue` on `getGameTime()`; `@Shadow` `mob` | one read; protected field name | own time | med |
 | `TradeWithVillager.tick(ServerLevel, Villager, long)` | `@ModifyArg` on `Villager.gossip`, index 2 | one call | own time (back to world time) | med |
 | `Entity.limitPistonMovement` | `@ModifyExpressionValue` on `getGameTime()` | one read; `pistonDeltasGameTime` only compared for equality | piston round key | med |
 | `ServerPlayer.tick` | `@Inject` HEAD, cancellable | the level path's entry | players | low |
-| `ServerPlayer.tick` | `@WrapOperation` on `ServerPlayerGameMode.tick()`; on `PUTFIELD spawnInvulnerableTime` and `PUTFIELD invulnerableTime` | one each | players (level-path work) | med |
+| `ServerPlayer.tick` | `@WrapOperation` on `ServerPlayerGameMode.tick()`; on `PUTFIELD spawnInvulnerableTime` and `PUTFIELD invulnerableTime`; `@Shadow` `spawnInvulnerableTime` | one each; private field name | players (level-path work) | med |
 | `ServerPlayer.doTick` | `@WrapOperation` on `INVOKESPECIAL Player.tick()` | the `super.tick()` call; the mixin extends `Player` to call the body | players (living step) | med |
 | `ServerPlayer.doTick` | `@WrapOperation` on `GETFIELD tickCount`, ordinal 0 | the location poll is the first read | players | med |
 | `ServerPlayerGameMode.handleBlockBreakAction` | `@Inject` at `PUTFIELD destroyProgressStart` and `PUTFIELD delayedTickStart`; `@WrapOperation` on `getDestroyProgress` ordinals 0 (START) and 1 (STOP); `@ModifyVariable` at the float `STORE` between ordinal 1 and the `0.7F` constant | branch order START before STOP; the slice | mining | high |
-| `ServerPlayerGameMode.incrementDestroyProgress` | `@ModifyExpressionValue` on `getDestroyProgress`; `@ModifyVariable` at the only float `STORE` | one call, one float local | mining | med |
+| `ServerPlayerGameMode.incrementDestroyProgress` | `@ModifyExpressionValue` on `getDestroyProgress`; `@ModifyVariable` at the only float `STORE` | one call, one float local selected by type | mining | high |
+| `ServerPlayerGameMode` | `@Shadow` `player`, `level`, `gameTicks`, `destroyProgressStart`, `destroyPos`, `delayedTickStart`, `isDestroyingBlock`, `hasDelayedDestroy` | private and protected field names | mining | med |
 | `ServerPlayerGameMode.tick` | `@Inject` after `PUTFIELD gameTicks` | one write, before the delayed-break test | mining | med |
 | `ServerGamePacketListenerImpl.handleMovePlayer` | `@ModifyExpressionValue` on constants `5`, `100.0F`, `300.0F` (`require = 0`, `expect` set) | vanilla's movement limits; stacks on other mods' constant changes | movement checks | high |
 | `ServerGamePacketListenerImpl.handleMoveVehicle` | `@ModifyExpressionValue` on constant `100.0D` (`require = 0`, `expect = 1`) | the vehicle limit | movement checks | high |
-| `ServerGamePacketListenerImpl` | `@Accessor` `firstGoodX/Y/Z`, `awaitingTeleport` | private field names | players, Iron's bridge | med |
+| `ServerGamePacketListenerImpl` | `@Accessor` `firstGoodX/Y/Z`, `awaitingTeleport`; `@Shadow` `player` | private field names | players, Iron's bridge | med |
 | `ClientLevel.tickEntities` | `@ModifyArg` on `EntityTickList.forEach` | the single client entity loop | client entity clocks | low |
 | `ClientLevel.tick` | `@WrapOperation` on `tickTime()` | private call, one | client world time | med |
 | `LevelRenderer.renderLevel` | `@WrapOperation` on `renderEntity` | private call, one | client drawing | med |
-| `Minecraft.getTickTargetMillis` | `@ModifyReturnValue` | the only source of the client timer's tick length | client clock | med |
+| `Minecraft.getTickTargetMillis` | `@ModifyReturnValue` (`require = 1, allow = 2`) | the only source of the client timer's tick length; the method has two `return`s in 1.21.1, and the count stays loose until a run loads client hooks | client clock | med |
 | `Minecraft.tick` | `@WrapOperation` on `ClientLevel.animateTick` | one call | client ambient | low |
 | `AbstractArrow` | `@Accessor inGround` | protected field name | client drawing | med |
-| Iron's Spells `MagicManager.tick(Level)` | `@ModifyExpressionValue` on `Level.players()` and `MinecraftServer.getTickCount()` (`@Pseudo`, `require = 0`) | one each in Iron's Spells 3.16.3 | Iron's bridge | high |
+| Iron's Spells `MagicManager.tick(Level)` | `@ModifyExpressionValue` on `Level.players()` and `MinecraftServer.getTickCount()` (`@Pseudo`, `require = 0`); `@Shadow` `tick` | one each in Iron's Spells 3.16.3; the method's name and signature | Iron's bridge | high |
 | Iron's Spells `PlayerRecasts.tick(int)` | `@ModifyExpressionValue` on `Level.getGameTime()` (`@Pseudo`, `require = 0`) | one read | Iron's bridge | high |
 
-Event listeners (not mixins): `LevelTickEvent.Pre` (highest priority: snapshot and stepper start),
-`EntityLeaveLevelEvent` (drop entity phases), `LivingDeathEvent` (lowest, not cancelled), player logout, dimension
-change and respawn (clear the field), server start/stop, `PlayerTickEvent.Pre` (Iron's bridge only), and the client
-input, tick, frame and render events.
+Event listeners (not mixins): `LevelTickEvent.Pre` at `HIGHEST` (snapshot and stepper start) and at `HIGH` (send
+the changed index to clients), `EntityLeaveLevelEvent` (drop entity phases), `LivingDeathEvent` (lowest, not
+cancelled), player login (send the field state and the usable rates), player logout, dimension change and respawn
+(clear the field), server start/stop, the mod-bus config events (loading, reloading, unloading: rebuild the usable
+rates), `PlayerTickEvent.Pre` (Iron's bridge only), and the client input, tick, frame and render events.
 
 ## 7. Known limits
 
@@ -328,13 +375,17 @@ wrong speed on the client while an offset exists. An extra step skipped for an i
 time. Ominous paths and real mob spawning are untested. Sculk sensors and shriekers are unchanged: they pick and
 deliver events on the outer tick.
 
-**Scheduled ticks, block events, redstone.** A block event queued after a tick's drain (a player's click, a mob on a
-pressure plate, a block entity) runs at the next drain even when a slow field earns no step, so such a piston can start
-up to `ceil(4 / rateQuarters) − 1` ticks early; pistons driven by repeaters, torches and observers in the field are on
-time. Two overlapping slow fields of the same rate whose nearest owner alternates every tick can starve an entry.
-Entries spilled past the per-round cap run without regard to deadlines. Torch burnout does not carry across fields or
-a switched-off field. `/clone` of scheduled ticks during an extra round shifts them twice. A save made during an extra
-round stores a delay one step too long per round already run. Debug worlds are not handled.
+**Scheduled ticks, block events, redstone.** Block events are not held over a slow field's idle ticks: a held event
+could outlive the block it was queued for, is not saved, and container events carry viewer counts that
+de-duplication against a held event would lose. So a block event queued after a tick's drain (a player's click, a
+mob on a pressure plate, a block entity) runs at the next drain even when a slow field earns no step, and such a
+piston can start up to `ceil(4 / rateQuarters) − 1` ticks early; pistons driven by repeaters, torches and observers
+in the field are on time. Two overlapping slow fields of the same rate whose nearest owner alternates every tick can
+starve an entry. Entries spilled past the per-round cap run without regard to deadlines. Torch burnout does not carry
+across fields or a switched-off field. `/clone` of scheduled ticks during an extra round shifts them twice. A save
+made during an extra round stores a delay one step too long per round already run. Debug worlds are not handled. For
+a chunk that is loaded but outside block-ticking range the mod's shift and vanilla's own check of the queue can
+disagree; a field reaches at most 32 blocks from a player, so it cannot cover such a chunk.
 
 **Random ticks.** A slow field takes all its chances on its stepping ticks, so a crop covered only for the non-stepping
 ticks of a cycle gets none and one covered only on the stepping tick gets a full one. Thunder, ice and snow formation
@@ -344,9 +395,10 @@ stay at vanilla rate. Block changes made in extra rounds reach clients one broad
 very short pulse in a fast field may drop its block more often.
 
 **Client.** Entity clocks are not synchronised with the server. Empty boats and minecarts in a fast field the player
-shares finish their smoothing early (mild stutter). The pause screen ticks at the field's rate. The radius ring is
-timed in client ticks. The config screen's whole-number boxes read `010` as 8 (NeoForge behaviour). Smooth Movement's
-interpolation hooks were not checked against the mod's.
+shares finish their smoothing early (mild stutter). Screens are ticked on the client's clock, so the pause screen
+ticks at the field's rate. Client block-entity animation (chests, pistons) and particles also run on the client's
+clock, outside the player's field too. The config screen's whole-number boxes read `010` as 8 (NeoForge behaviour).
+Smooth Movement's interpolation hooks were not checked against the mod's.
 
 **Overload protection.** It measures only the extra rounds; it does not detect general server overload, and a single
 stall of over 1.2 seconds can trip it alone.
@@ -359,17 +411,23 @@ own clocks.
 ## 8. Compatibility
 
 - **Required on both sides.** The client and the server must both have the mod (the protocol has four required
-  payloads at version "1"). A server without it shows "not available" on key press.
+  payloads at version "1"). A server without it shows "not available" on key press. A request names its preset by
+  rate, not by its position in the list of usable rates, because a config reload rebuilds that list.
 - **Lithium** (tested with 0.15.4): its sleeping block entities and marked hoppers are handled without referencing
-  Lithium classes (section 7 lists the remaining differences). All GameTests pass with Lithium, I'm Fast, Smooth
-  Movement and Cupboard loaded.
+  Lithium classes (section 7 lists the remaining differences). A chunk wrapper rebound to a ticker that is not a
+  vanilla bound ticker is treated as a sleeping stand-in: its block entity takes no steps, and in a field that earns
+  no step this tick the stand-in is not called, so Lithium's "sleep until the next tick" wakes on the field's next
+  step. A wake (a rebind back to the wrapper's last block entity) joins like a new ticker in the late group. All
+  GameTests pass with Lithium, I'm Fast, Smooth Movement and Cupboard loaded.
 - **Mods that change the movement limits** (for example I'm Fast): the mod multiplies their value instead of
   replacing it.
 - **Iron's Spells 'n Spellbooks** (3.16.3): Iron's advances cast time, cooldowns, recasts and mana once per level tick,
   which a field never repeats. When it is loaded and `ironsSpellsFollowField` is true, the bridge takes field-covered
   players out of Iron's own pass and runs Iron's manager for each of them once per living step, with per-player
-  clocks for its mana pulse and recast windows; a spell's teleport inside such a step is kept. In a level without a
-  field Iron's runs untouched. Only "the hooks apply and the server starts" was checked with the real mod.
+  clocks for its mana pulse and recast windows. A spell's teleport inside such a step is detected by a change of the
+  connection's `awaitingTeleport` and kept with `resetPosition()`; otherwise the living step's position wrapper
+  would put the player back. In a level without a field Iron's runs untouched. Only "the hooks apply and the server
+  starts" was checked with the real mod.
 - **Tickrate API** and other mods that run their own extra ticks must not be installed alongside: two tick engines
   would step things twice.
 - **Untested:** a dedicated server with several real clients (movement validation, latency, knockback, elytra), other
