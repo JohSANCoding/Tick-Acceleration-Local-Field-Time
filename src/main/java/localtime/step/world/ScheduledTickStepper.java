@@ -288,7 +288,7 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         publishHead(queue, key, container);
     }
 
-    /** Sets vanilla's {@code nextTickForContainer} entry of a container to its current head, as {@code clearArea} does. */
+    /** Sets vanilla's {@code nextTickForContainer} entry to the container's current head, as {@code clearArea} does. */
     private static <T> void publishHead(TickQueueView<T> queue, long key, LevelChunkTicks<T> container) {
         ScheduledTick<T> head = container.peek();
         if (head == null) {
@@ -396,7 +396,7 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
     // ---------------------------------------------------------------------------------------------------------------
     // Scheduling shift
 
-    /** A tick scheduled during round r at a position earning N steps gets {@code min(r, N) - 1} added to its trigger. */
+    /** A tick scheduled in round r at a position earning N steps gets {@code min(r, N) - 1} added to its trigger. */
     @Override
     public <T> ScheduledTick<T> onSchedule(ScheduledTick<T> tick) {
         if (!driverAdded) {

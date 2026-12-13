@@ -14,7 +14,7 @@ public final class ScheduledTickRule {
     /** Steps of a position that no field covers: one, as vanilla. */
     public static final int NOT_COVERED = 1;
 
-    /** Vanilla's per-queue limit of one collection ({@code ServerLevel.tick}: 65536), used per queue per extra round. */
+    /** Vanilla's per-queue limit of one collection (65536 in {@code ServerLevel.tick}), used per extra round. */
     public static final int ROUND_LIMIT = 65536;
 
     private ScheduledTickRule() {
@@ -55,9 +55,9 @@ public final class ScheduledTickRule {
     }
 
     /**
-     * Sorts {@code candidates} (the entries one round pulls from one queue) into {@code order}
-     * (vanilla's intra-tick order: priority, then sub-tick order) and moves everything past the first {@code limit} into
-     * {@code leftovers}, which the caller puts back into its containers unchanged.
+     * Sorts {@code candidates} (the entries one round pulls from one queue) into {@code order} (vanilla's intra-tick
+     * order: priority, then sub-tick order) and moves everything past the first {@code limit} into {@code leftovers},
+     * which the caller puts back into its containers unchanged.
      */
     public static <E> void orderAndLimit(List<E> candidates, Comparator<? super E> order, int limit, List<E> leftovers) {
         candidates.sort(order);
