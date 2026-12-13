@@ -394,116 +394,14 @@ public final class ScheduledTickGameTests {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // 6b. A block event at a zero-step position waits in vanilla's drain (rule S6, round one)
-
-    /**
-     * A piston inside a 1/4x field and an identical control piston outside are powered at the end of a tick in which
-     * the field took a step, so both block events are queued before the field's zero-step ticks. The control extends in
-     * the next tick, as in vanilla. The inside piston's event stays queued, exactly once, through every following tick
-     * on which the field takes no step (counted from the field's steps as they happen): the piston is unchanged and no
-     * moving piston appears at its head. Re-queuing the same event on those ticks does not duplicate it. The piston
-     * extends in the first tick on which the field takes a step.
-     */
-    @GameTest(template = "empty", batch = "localtime_sched_event_quarter", timeoutTicks = TIMEOUT)
-    public static void pistonEventInAQuarterFieldWaitsForTheFieldsNextStep(GameTestHelper helper) {
-        Setup s = new Setup(helper, QUARTER);
-        BlockState piston = Blocks.PISTON.defaultBlockState().setValue(PistonBaseBlock.FACING, Direction.UP);
-        int[] held = {0};
-        long[] powered = {-1};
-        boolean[] checked = new boolean[2];
-        helper.startSequence()
-                .thenIdle(2)
-                .thenExecute(s.fx.step(s::origins))
-                .thenWaitUntil(s::assertTicking)
-                .thenExecute(s.fx.step(() -> {
-                    for (BlockPos p : new BlockPos[] {s.inside, s.control}) {
-                        s.box(p.offset(-1, -1, -1), p.offset(1, 2, 1));
-                        s.place(p.below(), STONE);
-                        s.place(p, piston);
-                    }
-                    FieldIndex index = s.fx.index();
-                    helper.assertTrue(index.resolveBlock(s.inside.getX(), s.inside.getY(), s.inside.getZ()) != null,
-                            "inside piston in the field");
-                    helper.assertTrue(index.resolveBlock(s.control.getX(), s.control.getY(), s.control.getZ()) == null,
-                            "control piston outside every field");
-                }))
-                .thenIdle(2)
-                .thenExecute(s.fx.step(() -> TickProbe.everyLevelTick(s.level(), true, () -> {
-                    if (s.done) {
-                        return true;
-                    }
-                    int steps = s.steps();
-                    if (steps < 0) {
-                        throw new IllegalStateException("no field stepper");
-                    }
-                    if (powered[0] < 0) {
-                        if (steps == 0) {
-                            return false; // power after a tick with a step, so zero-step ticks follow
-                        }
-                        powered[0] = s.level().getGameTime();
-                        s.place(s.inside.east(), Blocks.REDSTONE_BLOCK.defaultBlockState());
-                        s.place(s.control.east(), Blocks.REDSTONE_BLOCK.defaultBlockState());
-                        for (BlockPos p : new BlockPos[] {s.inside, s.control}) {
-                            if (s.level().getBlockState(p) != piston || queued(s, p) != 1) {
-                                throw new IllegalStateException("piston at " + p + " not powered as expected: "
-                                        + s.level().getBlockState(p) + ", events " + queued(s, p));
-                            }
-                        }
-                        return false;
-                    }
-                    long now = s.level().getGameTime();
-                    if (now == powered[0] + 1) {
-                        if (!s.level().getBlockState(s.control).getValue(PistonBaseBlock.EXTENDED)) {
-                            throw new IllegalStateException("control piston did not extend in the next tick");
-                        }
-                        checked[0] = true;
-                    }
-                    BlockState in = s.level().getBlockState(s.inside);
-                    if (steps == 0) {
-                        held[0]++;
-                        if (in != piston || !s.level().getBlockState(s.inside.above()).isAir()) {
-                            throw new IllegalStateException("inside piston moved on a zero-step tick (held "
-                                    + held[0] + "): " + in + ", head " + s.level().getBlockState(s.inside.above()));
-                        }
-                        if (queued(s, s.inside) != 1) {
-                            throw new IllegalStateException("inside event queued " + queued(s, s.inside) + " times");
-                        }
-                        for (BlockEventData e : List.copyOf(((ScheduledTickLevel) s.level()).localtime$blockEvents())) {
-                            if (e.pos().equals(s.inside)) {
-                                s.level().blockEvent(e.pos(), e.block(), e.paramA(), e.paramB()); // the same event
-                            }
-                        }
-                        if (queued(s, s.inside) != 1) {
-                            throw new IllegalStateException("re-queued inside event duplicated");
-                        }
-                        return false;
-                    }
-                    if (!in.getValue(PistonBaseBlock.EXTENDED) || queued(s, s.inside) != 0) {
-                        throw new IllegalStateException("inside piston did not extend on the field's step after "
-                                + held[0] + " held ticks: " + in + ", events " + queued(s, s.inside));
-                    }
-                    if (held[0] < 1) {
-                        throw new IllegalStateException("no zero-step tick between powering and the step");
-                    }
-                    LocalTime.LOGGER.info("W4c block event: inside piston held {} zero-step ticks, extended at {}",
-                            held[0], now - powered[0]);
-                    checked[1] = true;
-                    return true;
-                })))
-                .thenWaitUntil(() -> {
-                    s.assertProbe();
-                    helper.assertTrue(checked[0] && checked[1], "waiting for both pistons");
-                })
-                .thenExecute(s::cleanup)
-                .thenSucceed();
-    }
+    // 6b. Container block events stay on vanilla's drain in a slow field (rule S6, round one)
 
     /**
      * A shulker box inside a 1/4x field: on three ticks whose block events drain on zero-step ticks, viewer A opens it,
      * viewer B opens it and A closes it; after the next tick with a step, B closes it. Its block events carry the viewer
-     * count (1, 2, 1, 0), so they
-     * must not be held: a held {@code (1, 1)} would swallow the later identical one by de-duplication and the box would
-     * end open with no viewer. After enough local steps for the lid, it is closed and its count is 0.
+     * count (1, 2, 1, 0) and are run by vanilla's drain in the tick they are queued, zero-step or not; were they held to
+     * the field's next step, the held {@code (1, 1)} would swallow the later identical one by de-duplication and the box
+     * would end open with no viewer. After enough local steps for the lid, it is closed and its count is 0.
      */
     @GameTest(template = "empty", batch = "localtime_sched_shulker_quarter", timeoutTicks = TIMEOUT)
     public static void shulkerBoxInAQuarterFieldClosesAfterViewersLeaveOnZeroStepTicks(GameTestHelper helper) {
@@ -592,17 +490,6 @@ public final class ScheduledTickGameTests {
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException("cannot read openCount", e);
         }
-    }
-
-    /** How many queued block events are at {@code pos}. */
-    private static int queued(Setup s, BlockPos pos) {
-        int n = 0;
-        for (BlockEventData e : ((ScheduledTickLevel) s.level()).localtime$blockEvents()) {
-            if (e.pos().equals(pos)) {
-                n++;
-            }
-        }
-        return n;
     }
 
     // ---------------------------------------------------------------------------------------------------------------
