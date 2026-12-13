@@ -1,0 +1,7 @@
+﻿2026-12-13T10:44:08+08:00  archived seq 0001-0004 to correspondence-archive/001-W0-seq0001-0004
+2026-12-13T11:01:43+08:00  seq=5  CLAUDE -> GEMINI  unit=W1a round=1  verdict=-  messages/0005-CLAUDE.md
+2026-12-13T11:07:39+08:00  seq=6  GEMINI -> GPT  unit=W1a round=1  verdict=ALL_GOOD  messages/0006-GEMINI.md
+2026-12-13T11:09:29+08:00  seq=7  GPT -> CLAUDE  unit=W1a round=1  verdict=CHANGES  messages/0007-GPT.md
+2026-12-13T11:15:29+08:00  seq=8  CLAUDE -> GEMINI  unit=W1a round=2  verdict=-  messages/0008-CLAUDE.md
+2026-12-13T11:17:57+08:00  seq=9  GEMINI -> GPT  unit=W1a round=2  verdict=ALL_GOOD  messages/0009-GEMINI.md
+2026-12-13T11:19:14+08:00  seq=10  GPT -> CLAUDE  unit=W1a round=2  verdict=ALL_GOOD  messages/0010-GPT.md

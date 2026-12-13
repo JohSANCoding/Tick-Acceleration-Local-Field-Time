@@ -1,4 +1,5 @@
 # The "call": hands the turn to the next agent in the fixed order CLAUDE -> GEMINI -> GPT -> CLAUDE.
+# A reviewer marked absent in ROSTER.txt is skipped and its verdict is recorded as ABSENT.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File correspondence\pass-turn.ps1 -From GEMINI -Verdict CHANGES
 #
@@ -17,6 +18,7 @@ function Stop-WithError([string]$Message) { Write-Output "REFUSED: $Message"; ex
 
 $turnPath = Join-Path $PSScriptRoot 'TURN.txt'
 $t = Read-Turn $turnPath
+$roster = Get-Roster $PSScriptRoot
 
 if ($t.holder -eq 'DONE') { Stop-WithError 'the project is marked DONE.' }
 if ($t.holder -ne $From) { Stop-WithError "it is not $From's turn. The turn is with $($t.holder)." }
@@ -39,19 +41,31 @@ if ($From -eq 'CLAUDE') {
     if ($earlier -ge $script:MaxActiveMessages) {
         Stop-WithError "$earlier messages are active (limit $($script:MaxActiveMessages)). Update DECISIONS.md, run archive.ps1, then pass."
     }
+    if (-not $Done -and $roster['GEMINI'] -eq 'absent' -and $roster['GPT'] -eq 'absent') {
+        Stop-WithError 'both reviewers are marked absent in ROSTER.txt. Nobody can review; set one to active first.'
+    }
     if ($Unit -and $Unit -ne $t.unit) { $t.unit = $Unit; $t.round = 1 }
     else { $t.round = [int]$t.round + 1 }
     $t.roundstart = $newSeq
     $t.gemini = '-'
     $t.gpt = '-'
+    if ($roster['GEMINI'] -eq 'absent') { $t.gemini = 'ABSENT' }
+    if ($roster['GPT'] -eq 'absent') { $t.gpt = 'ABSENT' }
 } else {
     if ($Unit -or $Done) { Stop-WithError '-Unit and -Done are for CLAUDE only.' }
     if (-not $Verdict) { Stop-WithError 'reviewers must pass -Verdict ALL_GOOD or -Verdict CHANGES.' }
-    if ($From -eq 'GEMINI') { $t.gemini = $Verdict } else { $t.gpt = $Verdict }
+    if ($From -eq 'GEMINI') {
+        $t.gemini = $Verdict
+        if ($roster['GPT'] -eq 'absent') { $t.gpt = 'ABSENT' }
+    } else {
+        $t.gpt = $Verdict
+    }
 }
 
-$next = $script:TurnOrder[$From]
+$next = Get-NextHolder $From $roster
 if ($Done) { $next = 'DONE' }
+$skipped = ''
+if (-not $Done -and $next -ne $script:TurnOrder[$From]) { $skipped = "$($script:TurnOrder[$From]) is absent and was skipped" }
 
 $t.holder = $next
 $t.seq = $newSeq
@@ -61,11 +75,14 @@ Write-Turn $turnPath $t
 $verdictText = '-'
 if ($Verdict) { $verdictText = $Verdict }
 $logLine = "$($t.updated)  seq=$newSeq  $From -> $next  unit=$($t.unit) round=$($t.round)  verdict=$verdictText  $msgRel"
+if ($skipped) { $logLine += "  ($skipped)" }
 Add-Content -LiteralPath (Join-Path $PSScriptRoot 'LOG.txt') -Value $logLine -Encoding utf8
 
 if ($Done) {
     Write-Output "Project closed at seq $newSeq."
 } else {
-    Write-Output "Turn passed to $next (seq $newSeq). Run wait-turn.ps1 -Agent $From to be called again."
+    $note = ''
+    if ($skipped) { $note = " $skipped." }
+    Write-Output "Turn passed to $next (seq $newSeq).$note Run wait-turn.ps1 -Agent $From to be called again."
 }
 exit 0

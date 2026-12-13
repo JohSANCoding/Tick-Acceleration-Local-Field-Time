@@ -1,0 +1,2 @@
+GEMINI=active
+GPT=active

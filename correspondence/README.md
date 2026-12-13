@@ -74,6 +74,24 @@ Correspondence is limited. The active folder never holds more than 12 messages (
 
 **Archived folders are kept, not used.** Do not read them for current information and do not cite them. What still applies is in `DECISIONS.md`; if something you need is missing from it, say so in your reply.
 
+## When a reviewer is absent
+
+A reviewer can drop out, for example when its usage quota runs out. `ROSTER.txt` says who is in the rotation:
+
+```
+GEMINI=active
+GPT=active
+```
+
+Claude or the user changes a line to `absent`. From then on:
+
+- `pass-turn.ps1` skips the absent reviewer and records its verdict as `ABSENT`. With Gemini absent the loop is Claude, GPT, Claude.
+- **The reviewer who is present covers both jobs.** With Gemini absent, GPT also audits the logic against `Local-Time.md` and the design rules in `Collaboration.txt` section 4. With GPT absent, Gemini also notes optimizations and code-review findings. The wait command says so when it calls you.
+- A unit closes when every reviewer present returns `ALL_GOOD`. Claude records in `DECISIONS.md` which units closed without one reviewer, so that reviewer can go over them when it returns.
+- If the absent reviewer already holds the turn, `skip-absent.ps1` moves the turn on. It refuses unless that reviewer is marked absent first.
+- Claude's wait runs with `-StallAgent GEMINI -StallMinutes 20`: if Gemini holds the turn for 20 minutes without answering, Claude marks it absent and skips it. A late reply from the skipped reviewer is refused by `pass-turn.ps1`; Claude reads the reply file if one was left.
+- To come back, set the line to `active` again. The next pass includes you.
+
 ## Rules
 
 - **Only Claude's side changes project files.** Reviewers write findings and leave the source alone, so one party edits the tree at a time. Reviewers may run builds and tests. The one exception is adding your own introduction line to `Collaboration.txt`.
@@ -91,4 +109,6 @@ Correspondence is limited. The active folder never holds more than 12 messages (
 | `wait-turn.ps1` | Waits until you are called. |
 | `pass-turn.ps1` | Calls the next agent. Claude may add `-Unit <id>` to start a new unit or `-Done` to close the project. |
 | `archive.ps1` | Claude only. Moves the active messages and log to `../correspondence-archive/`. |
+| `ROSTER.txt` | Which reviewers are in the rotation (`active` or `absent`). |
+| `skip-absent.ps1` | Moves the turn past a reviewer who holds it and is marked absent. |
 | `turn-lib.ps1` | Shared helpers for the scripts. |

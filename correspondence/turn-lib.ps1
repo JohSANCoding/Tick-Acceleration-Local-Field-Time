@@ -12,6 +12,28 @@ function Get-ActiveMessages {
     return @(Get-ChildItem -LiteralPath $dir -Filter '*.md' | Where-Object { $_.Name -match '^\d{4}-' } | Sort-Object Name)
 }
 
+# Which reviewers are in the rotation. ROSTER.txt holds lines "GEMINI=active|absent" and "GPT=active|absent".
+# A missing file or line means active. CLAUDE is always active.
+function Get-Roster {
+    param([string]$Folder)
+    $roster = @{ 'GEMINI' = 'active'; 'GPT' = 'active' }
+    $path = Join-Path $Folder 'ROSTER.txt'
+    if (Test-Path -LiteralPath $path) {
+        foreach ($line in [System.IO.File]::ReadAllLines($path)) {
+            if ($line -match '^\s*(GEMINI|GPT)\s*=\s*(active|absent)\s*$') { $roster[$matches[1].ToUpper()] = $matches[2].ToLower() }
+        }
+    }
+    return $roster
+}
+
+# The next agent after $From in the fixed order, skipping reviewers marked absent.
+function Get-NextHolder {
+    param([string]$From, [hashtable]$Roster)
+    $next = $script:TurnOrder[$From]
+    while ($next -ne 'CLAUDE' -and $Roster[$next] -eq 'absent') { $next = $script:TurnOrder[$next] }
+    return $next
+}
+
 function Read-Turn {
     param([string]$Path)
     # Retry: another agent may be replacing the file at this instant.
