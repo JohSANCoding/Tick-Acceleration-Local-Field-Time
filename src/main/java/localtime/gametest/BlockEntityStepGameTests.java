@@ -1809,6 +1809,146 @@ public final class BlockEntityStepGameTests {
         furnace.setChanged();
     }
 
+    /**
+     * Review of the Lithium work, item 1: in a 4x field, a busy furnace that comes before an identical control in tick
+     * order is put to sleep and woken again (rebound to a stand-in ticker and back, the way Lithium does it) in round
+     * one, right after it has taken its round-one step. It takes exactly its four steps that tick, one per round, and
+     * the same in the following ticks; its state equals the control's at the end of every tick.
+     */
+    @GameTest(template = "empty", batch = "localtime_be_rewake_round1", timeoutTicks = TIMEOUT)
+    public static void machineSleptAndWokenInRoundOneStepsOncePerRound(GameTestHelper helper) {
+        sleepAndWakeMidTick(helper, 1);
+    }
+
+    /** The same in round two, after its round-two step: its plan resumes at round three, not again at round two. */
+    @GameTest(template = "empty", batch = "localtime_be_rewake_round2", timeoutTicks = TIMEOUT)
+    public static void machineSleptAndWokenInRoundTwoStepsOncePerRound(GameTestHelper helper) {
+        sleepAndWakeMidTick(helper, 2);
+    }
+
+    private static void sleepAndWakeMidTick(GameTestHelper helper, int round) {
+        Setup s = new Setup(helper, FAST);
+        BlockPos[] p = new BlockPos[2]; // [machine, control]: the machine is placed first, so it ticks first
+        AbstractFurnaceBlockEntity[] m = new AbstractFurnaceBlockEntity[2];
+        List<Integer> rounds = new ArrayList<>(); // rounds of the machine's ticker calls in the current tick
+        List<String> wrong = new ArrayList<>();
+        int[] t = {-1};
+        boolean[] armed = new boolean[1];
+        boolean[] slept = new boolean[1];
+        boolean[] done = new boolean[1];
+        int last = 4; // tick 0: baseline, tick 1: sleep and wake, ticks 2 to 4: after
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(s.fx.step(() -> {
+                    Vec3 c = s.centre();
+                    p[0] = at(c, 2, 0);
+                    p[1] = at(c, 3, 0);
+                }))
+                .thenWaitUntil(() -> s.assertTicking(p))
+                .thenExecute(s.fx.step(() -> {
+                    for (int i = 0; i < 2; i++) {
+                        m[i] = (AbstractFurnaceBlockEntity) s.placeBusyFurnace(p[i]);
+                    }
+                }))
+                .thenWaitUntil(() -> {
+                    for (AbstractFurnaceBlockEntity f : m) {
+                        helper.assertTrue(f.getBlockState().getValue(BlockStateProperties.LIT), "waiting for lit");
+                    }
+                })
+                .thenIdle(4)
+                .thenExecute(s.fx.step(() -> {
+                    ServerLevel level = s.level();
+                    helper.assertValueEqual(FurnaceState.of(m[0]), FurnaceState.of(m[1]), "machine vs control");
+                    s.counter.after = be -> {
+                        if (t[0] < 0) {
+                            return;
+                        }
+                        int r = BlockEntityStepper.stepRound(be);
+                        if (be == m[0]) {
+                            rounds.add(r);
+                        } else if (be == m[1] && armed[0] && r == round) {
+                            armed[0] = false; // the machine has taken this round's step; the control is next
+                            slept[0] = true;
+                            sleepAndWake(level, p[0]);
+                        }
+                    };
+                    TickProbe.everyLevelTick(level, false, () -> {
+                        t[0]++;
+                        rounds.clear();
+                        armed[0] = t[0] == 1;
+                        return t[0] == last;
+                    });
+                    TickProbe.everyLevelTick(level, true, () -> {
+                        int steps = BlockEntityStepper.stepsThisTick(level, p[0]);
+                        List<Integer> expected = new ArrayList<>();
+                        for (int r = 1; r <= steps; r++) {
+                            expected.add(r);
+                        }
+                        List<Integer> got = new ArrayList<>(rounds);
+                        java.util.Collections.sort(got);
+                        if (t[0] == 1) {
+                            LocalTime.LOGGER.info("LocalTime GameTest: machine slept and woken in round {}: its "
+                                    + "ticker calls by round {}, field {}", round, got, steps);
+                        }
+                        if (!got.equals(expected)) {
+                            wrong.add("tick " + t[0] + ": calls by round " + got + ", field " + steps);
+                        }
+                        FurnaceState in = FurnaceState.of(m[0]);
+                        FurnaceState control = FurnaceState.of(m[1]);
+                        if (!in.equals(control)) {
+                            wrong.add("tick " + t[0] + ": " + in + " vs control " + control);
+                        }
+                        if (t[0] == last) {
+                            done[0] = true;
+                            return true;
+                        }
+                        return false;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(done[0], "waiting for the ticks"))
+                .thenExecute(s.fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    helper.assertTrue(slept[0], "the sleep and wake did not happen");
+                    helper.assertTrue(wrong.isEmpty(), "machine woken in round " + round + ": " + wrong);
+                    helper.assertTrue(awake(s.level(), p[0]), "machine awake at the end");
+                }))
+                .thenExecute(s::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * Rebinds the live wrapper at {@code pos} to a no-op stand-in ticker and straight back to its bound ticker: what
+     * Lithium does when a block entity goes to sleep and is woken. The stand-in keeps the position (unlike Lithium's,
+     * whose {@code null} position its own mixin filters out), so it is safe even if vanilla's loop met it.
+     */
+    private static void sleepAndWake(ServerLevel level, BlockPos pos) {
+        Object live = ((TickerViews.ChunkTickers) level.getChunkAt(pos)).localtime$tickersInLevel().get(pos);
+        TickerViews.Wrapper wrapper = (TickerViews.Wrapper) live;
+        TickingBlockEntity bound = wrapper.localtime$bound();
+        BlockPos standPos = pos.immutable();
+        wrapper.localtime$rebind(new TickingBlockEntity() {
+            @Override
+            public void tick() {
+            }
+
+            @Override
+            public boolean isRemoved() {
+                return false;
+            }
+
+            @Override
+            public BlockPos getPos() {
+                return standPos;
+            }
+
+            @Override
+            public String getType() {
+                return "localtime_test_sleeping";
+            }
+        });
+        wrapper.localtime$rebind(bound);
+    }
+
     private static Object machineState(BlockEntity machine, Container chest) {
         if (machine instanceof AbstractFurnaceBlockEntity f) {
             return FurnaceState.of(f);
