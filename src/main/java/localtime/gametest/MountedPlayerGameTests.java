@@ -16,6 +16,7 @@ import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
@@ -206,6 +207,8 @@ public final class MountedPlayerGameTests {
         Vec3[] travelled = new Vec3[2];
         int[] cartTicks = {-1, -1};
         int[] elapsed = {0};
+        int[] statAtStart = new int[2];
+        int[] statGained = {-1, -1};
         List<String> seatErrors = new ArrayList<>();
         helper.startSequence()
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
@@ -230,6 +233,7 @@ public final class MountedPlayerGameTests {
                         for (int i = 0; i < 2; i++) {
                             from[i] = carts[i].position();
                             carts[i].setDeltaMovement(0.15, 0.0, 0.0);
+                            statAtStart[i] = minecartCentimetres(both[i]);
                         }
                         cartTicks[0] = carts[0].tickCount;
                         return false;
@@ -246,9 +250,11 @@ public final class MountedPlayerGameTests {
                     if (elapsed[0] == 10) {
                         travelled[0] = carts[0].position().subtract(from[0]);
                         cartTicks[1] = carts[0].tickCount - cartTicks[0];
+                        statGained[0] = minecartCentimetres(subject) - statAtStart[0];
                     }
                     if (elapsed[0] == 40) {
                         travelled[1] = carts[1].position().subtract(from[1]);
+                        statGained[1] = minecartCentimetres(control) - statAtStart[1];
                         return true;
                     }
                     return false;
@@ -261,9 +267,16 @@ public final class MountedPlayerGameTests {
                     helper.assertTrue(travelled[1].x > 3.0, "the control's cart rolled: " + travelled[1]);
                     helper.assertTrue(travelled[0].distanceTo(travelled[1]) < 1.0e-6, "distance after 40 steps: subject "
                             + travelled[0] + " in 10 ticks, control " + travelled[1] + " in 40 ticks");
+                    // Review round 1: the distance statistic is credited per step, as vanilla's rideTick credits it.
+                    helper.assertTrue(statGained[1] > 300, "the control's minecart distance statistic rose: " + statGained[1]);
+                    helper.assertValueEqual(statGained[0], statGained[1], "minecart distance statistic after 40 steps");
                 }))
                 .thenExecute(rig.fx::cleanup)
                 .thenSucceed();
+    }
+
+    private static int minecartCentimetres(ServerPlayer player) {
+        return player.getStats().getValue(Stats.CUSTOM.get(Stats.MINECART_ONE_CM));
     }
 
     /**

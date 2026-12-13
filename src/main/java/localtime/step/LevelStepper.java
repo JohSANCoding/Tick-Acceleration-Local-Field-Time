@@ -808,7 +808,14 @@ public final class LevelStepper {
                     if (PlayerStepper.itemDue(player, level, round, false)) {
                         PlayerStepper.runItem(player, level, round, false);
                     }
+                    // As ServerPlayer.rideTick does around its own seating: the distance the seat moved in this step
+                    // counts for the riding statistics (a cart or other vehicle the server moves). A mount the client
+                    // moves does not move here, and its distance is credited in handleMoveVehicle.
+                    double x = player.getX();
+                    double y = player.getY();
+                    double z = player.getZ();
                     vehicle.positionRider(player);
+                    player.checkRidingStatistics(player.getX() - x, player.getY() - y, player.getZ() - z);
                 }
                 return false;
             }
