@@ -1,0 +1,246 @@
+package localtime.client;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
+import localtime.field.Field;
+import localtime.field.FieldIndex;
+import localtime.net.FieldReply;
+import localtime.net.FieldStates;
+import localtime.net.ServerSettings;
+import localtime.rate.Rates;
+
+/**
+ * What the server has told this client: server settings, the fields of the current dimension, the local player's own
+ * field, the last reply, and the counter for outgoing request sequence numbers. Pure: no Minecraft types, so it can
+ * be tested on a plain JVM. The game's instance lives in {@link ClientFields}.
+ *
+ * <p><b>Transitions.</b>
+ * <ul>
+ *   <li>{@link #onLogin}: records the local player and dimension; everything else starts empty.</li>
+ *   <li>{@link #onSettings}: replaces the settings.</li>
+ *   <li>{@link #onFieldStates}: replaces the field list if the message is for the current dimension (ignored
+ *       otherwise), and sets the own-field state from it.</li>
+ *   <li>{@link #onReply}: records the reply and sets the own-field state from it.</li>
+ *   <li>{@link #onDimension}: on a change of dimension, forgets the field list and the own-field state until the
+ *       server sends the new dimension's state. Settings, the last reply and the sequence counter are kept: they
+ *       belong to the connection, not the dimension.</li>
+ *   <li>{@link #onLogout}: forgets everything, including the sequence counter (the server forgets its side on
+ *       disconnect, see {@code SequenceTracker}).</li>
+ * </ul>
+ * The own-field state follows the most recent of the last reply and the last field list for the current dimension.
+ * Both come over the same ordered connection and each describes the server's state when it was sent, so the later
+ * one is the newer.
+ *
+ * <p>Methods are synchronized, so reading from a render or tick callback while a payload is applied is safe, but the
+ * intended use is the client main thread.
+ */
+public final class ClientFieldState {
+    /** A centre position: the feet of the owner's root vehicle. */
+    public record Position(double x, double y, double z) {
+    }
+
+    /** Finds the centre of a field from the owner entity the client tracks. */
+    @FunctionalInterface
+    public interface CentreLookup {
+        /**
+         * The feet position of the root vehicle of the entity with {@code entry.entityId()}, if the client tracks
+         * that entity and its UUID is {@code entry.owner()}; otherwise {@code null}.
+         */
+        Position centreOf(FieldStates.Entry entry);
+    }
+
+    private UUID localPlayer;
+    private String dimension;
+
+    private ServerSettings settings;
+
+    private List<FieldStates.Entry> fields = List.of();
+    private boolean fieldsKnown;
+
+    private boolean ownActive;
+    private int ownRateQuarters;
+
+    private FieldReply lastReply;
+    private int lastSequence;
+
+    /** Starts a session: the local player's UUID and the dimension the client is in. Clears everything else. */
+    public synchronized void onLogin(UUID localPlayer, String dimension) {
+        onLogout();
+        this.localPlayer = Objects.requireNonNull(localPlayer, "localPlayer");
+        this.dimension = Objects.requireNonNull(dimension, "dimension");
+    }
+
+    /** Ends the session: forgets everything, including the sequence counter. */
+    public synchronized void onLogout() {
+        localPlayer = null;
+        dimension = null;
+        settings = null;
+        clearDimensionState();
+        lastReply = null;
+        lastSequence = 0;
+    }
+
+    /**
+     * The client is now in {@code dimension}. If that differs from the current one, forgets the field list and the
+     * own-field state until the server sends the new state.
+     */
+    public synchronized void onDimension(String dimension) {
+        Objects.requireNonNull(dimension, "dimension");
+        if (!dimension.equals(this.dimension)) {
+            this.dimension = dimension;
+            clearDimensionState();
+        }
+    }
+
+    /** Records the local player's UUID if it was not known (for a message that arrives before the login event). */
+    public synchronized void onLocalPlayer(UUID localPlayer) {
+        if (this.localPlayer == null) {
+            this.localPlayer = Objects.requireNonNull(localPlayer, "localPlayer");
+        }
+    }
+
+    public synchronized void onSettings(ServerSettings settings) {
+        this.settings = Objects.requireNonNull(settings, "settings");
+    }
+
+    /**
+     * Applies a field list. Ignored, returning false, if it is for another dimension than the current one; if no
+     * dimension is known yet, its dimension becomes the current one.
+     */
+    public synchronized boolean onFieldStates(FieldStates states) {
+        Objects.requireNonNull(states, "states");
+        if (dimension == null) {
+            dimension = states.dimension();
+        } else if (!dimension.equals(states.dimension())) {
+            return false;
+        }
+        fields = states.fields();
+        fieldsKnown = true;
+        FieldStates.Entry own = localPlayer == null ? null : states.fieldOf(localPlayer);
+        ownActive = own != null;
+        ownRateQuarters = own == null ? 0 : own.rateQuarters();
+        return true;
+    }
+
+    public synchronized void onReply(FieldReply reply) {
+        lastReply = Objects.requireNonNull(reply, "reply");
+        ownActive = reply.active();
+        ownRateQuarters = reply.rateQuarters();
+    }
+
+    /**
+     * The sequence number for the next outgoing request: 1 for the first request of a session, then one more each
+     * time, wrapping from {@link Integer#MAX_VALUE} to {@link Integer#MIN_VALUE} (see {@code SequenceTracker}).
+     */
+    public synchronized int nextSequence() {
+        lastSequence++;
+        return lastSequence;
+    }
+
+    /** Sets the counter as if {@code last} had just been sent. Unit tests only (wrap-around). */
+    synchronized void seedSequenceForTest(int last) {
+        lastSequence = last;
+    }
+
+    /** The sequence number of the last request sent this session, or 0 if none. */
+    public synchronized int lastSequence() {
+        return lastSequence;
+    }
+
+    /** True when a request has been sent this session and its reply has not arrived yet. */
+    public synchronized boolean isAwaitingReply() {
+        return lastSequence != 0 && (lastReply == null || lastReply.sequence() != lastSequence);
+    }
+
+    /** Whether the local player's own field is on. */
+    public synchronized boolean isOwnFieldActive() {
+        return ownActive;
+    }
+
+    /** The local player's own field's rate in quarter-steps, or 0 when it is off. */
+    public synchronized int ownRateQuarters() {
+        return ownRateQuarters;
+    }
+
+    /** Whether the server's settings have arrived this session. */
+    public synchronized boolean hasSettings() {
+        return settings != null;
+    }
+
+    /** The server's usable preset rates in quarter-steps, in order; empty until settings arrive, and possibly empty after. */
+    public synchronized List<Integer> usableRates() {
+        return settings == null ? List.of() : settings.usableRates();
+    }
+
+    /** The server's field radius in blocks, or 0 until settings arrive. */
+    public synchronized int radius() {
+        return settings == null ? 0 : settings.radius();
+    }
+
+    /** The current dimension's id, or {@code null} before login. */
+    public synchronized String dimension() {
+        return dimension;
+    }
+
+    /** Whether the field list of the current dimension has arrived. */
+    public synchronized boolean hasFields() {
+        return fieldsKnown;
+    }
+
+    /** The active fields of the current dimension as last sent; empty until they arrive. Immutable. */
+    public synchronized List<FieldStates.Entry> fields() {
+        return fields;
+    }
+
+    /** The last reply received this session, or {@code null}. */
+    public synchronized FieldReply lastReply() {
+        return lastReply;
+    }
+
+    /**
+     * A field index of the current dimension's fields, centred where {@code lookup} finds their owners. A field whose
+     * owner the client does not track, or whose centre is not finite, is left out: an owner beyond tracking range is
+     * normally much farther away than a field's radius.
+     */
+    public FieldIndex index(CentreLookup lookup) {
+        List<FieldStates.Entry> snapshot;
+        synchronized (this) {
+            snapshot = fields;
+        }
+        if (snapshot.isEmpty()) {
+            return FieldIndex.EMPTY;
+        }
+        List<Field> located = new ArrayList<>(snapshot.size());
+        for (FieldStates.Entry entry : snapshot) {
+            Position p = lookup.centreOf(entry);
+            if (p != null && Double.isFinite(p.x()) && Double.isFinite(p.y()) && Double.isFinite(p.z())) {
+                located.add(new Field(entry.owner(), p.x(), p.y(), p.z(), entry.radius(), entry.rateQuarters()));
+            }
+        }
+        return FieldIndex.of(located);
+    }
+
+    /**
+     * The field that governs the point ({@code x, y, z}) under the server's overlap rule (nearest centre, then lower
+     * UUID), or {@code null}. Pass the feet position of the local player's root vehicle to get the field the local
+     * player is in, which may be another player's.
+     */
+    public Field effectiveFieldAt(double x, double y, double z, CentreLookup lookup) {
+        return index(lookup).resolve(x, y, z);
+    }
+
+    /** The rate in quarter-steps at the point: the governing field's, or normal (4). */
+    public int effectiveRateAt(double x, double y, double z, CentreLookup lookup) {
+        Field f = effectiveFieldAt(x, y, z, lookup);
+        return f == null ? Rates.NORMAL : f.rateQuarters();
+    }
+
+    private void clearDimensionState() {
+        fields = List.of();
+        fieldsKnown = false;
+        ownActive = false;
+        ownRateQuarters = 0;
+    }
+}
