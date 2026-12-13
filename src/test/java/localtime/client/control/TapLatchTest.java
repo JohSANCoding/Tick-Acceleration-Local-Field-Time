@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Unit W3b, review point 2: short jump and sneak taps at slow client rates. */
+/** Short jump and sneak taps at slow client rates. */
 class TapLatchTest {
     /**
      * A key held from {@code downMs} to {@code upMs}, local-player ticks every {@code tickMs} from 0 to

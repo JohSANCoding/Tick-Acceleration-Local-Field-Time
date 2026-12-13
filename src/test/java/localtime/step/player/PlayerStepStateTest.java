@@ -19,7 +19,7 @@ class PlayerStepStateTest {
         s.resolve(tick, true);
     }
 
-    /** Unit W3c, rule R7: a commit records the seat; a refused commit and a final decision leave it as it was. */
+    /** A commit records the seat; a refused commit and a final decision leave it as it was. */
     @Test
     void commitRecordsTheSeatAndOnlyACommitDoes() {
         Object horse = new Object();
@@ -307,7 +307,7 @@ class PlayerStepStateTest {
     }
 
     // ----------------------------------------------------------------------------------------------------------------
-    // Unit W3d: items run in a tick
+    // Items run in a tick
 
     /**
      * Fake items: logs "L k", "P k" (a "*" marks vanilla's own call) and "pos" (reposition), and answers
@@ -406,7 +406,7 @@ class PlayerStepStateTest {
     }
 
     /**
-     * Review fix A: {@code L_r} runs at the player's place among the entities of round r, after {@code P_(r-1)} at the
+     * {@code L_r} runs at the player's place among the entities of round r, after {@code P_(r-1)} at the
      * start of the round: an entity ticked before the player sees the player's item of the previous step, one after it
      * sees this step's, as in vanilla's ticks.
      */

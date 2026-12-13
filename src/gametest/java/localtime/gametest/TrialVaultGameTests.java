@@ -57,21 +57,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for unit W4e: trial spawners and vaults follow the field on their own time ({@link BlockOwnTime}).
- *
- * <p>Real trial spawners and vaults (vanilla blocks and configs) are placed in the air three blocks above the field
- * owner's feet, inside the field, with an identical control outside it. Every ticker call is seen by the block-entity
- * step observer ({@link BlockEntityStepper#setObserver}), which records the block entity's state and deadlines just
- * before the call, so the tests compare subject and control call by call. Each test has its own batch: fields are per
- * dimension.
- *
- * <p>Set-up that makes the timelines deterministic: each trial spawner spawns an armor stand (no spawn rules, no light
- * check) at a fixed position given in its spawn data ({@code Pos}, no gravity), two in all, two at a time, 20 ticks
- * apart, with a 100-tick cooldown, no reward loot and a detection range of 3 (all vanilla config fields); a survival mock
- * player stands two blocks from it. Each vault drops the loot of a potted dandelion (always two stacks, so two
- * ejections), and sees only its own survival mock player, through a vanilla {@code EntitySelector} that the test opens
- * at a chosen call ({@link Gate}). The armor stands are removed by the test at a fixed call after detection so that the
- * spawner goes on to its reward and cooldown.
+ * Covers trial spawners and vaults following the field on their own time ({@link BlockOwnTime}). Rig: a real spawner
+ * and vault three blocks above the owner's feet and identical controls outside, compared call by call through the step
+ * observer. For determinism the spawner spawns fixed armor stands (removed at a fixed call) with a short cooldown, and
+ * the vault drops two stacks and sees only its own player, through a {@link Gate} the test opens at a chosen call.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -92,7 +81,7 @@ public final class TrialVaultGameTests {
     static final int COOLDOWN_LENGTH = 100;
     /** The cooldown start plus vanilla's 40 before the shutter opens. */
     static final int SHUTTER_OPEN = 110;
-    /** The first call with {@code (own - cooldown start) % 30 == 0} after the shutter opened: one ejection per player. */
+    /** The first call after the shutter opens with {@code (own - cooldown start) % 30 == 0}: one ejection a player. */
     static final int REWARD_EJECTED = 130;
     /** The next such call, with no player left to reward: the spawner closes and cools down. */
     static final int COOLDOWN_STATE = 160;
@@ -251,7 +240,7 @@ public final class TrialVaultGameTests {
     // ---------------------------------------------------------------------------------------------------------------
     // 2 to 4. Timelines, call by call, against a control outside the field
 
-    /** Trial spawner and vault timelines in a 4x field equal their controls' call by call (test 2 and 3). */
+    /** Trial spawner and vault timelines in a 4x field equal their controls' call by call. */
     @GameTest(template = "empty", batch = "localtime_trial_vault_timeline_fast", timeoutTicks = TIMEOUT)
     public static void timelinesAtFourTimesMatchControl(GameTestHelper helper) {
         timeline(helper, FAST, false);
@@ -264,7 +253,7 @@ public final class TrialVaultGameTests {
     }
 
     /**
-     * Test 4: the 4x field is switched off while the trial spawner waits for its second spawn and the vault waits for
+     * The 4x field is switched off while the trial spawner waits for its second spawn and the vault waits for
      * its second ejection; the remaining calls are unchanged and they finish at one call per tick.
      */
     @GameTest(template = "empty", batch = "localtime_trial_vault_off_fast", timeoutTicks = TIMEOUT)
@@ -489,10 +478,9 @@ public final class TrialVaultGameTests {
     // 5. Save and load
 
     /**
-     * A trial spawner and a vault in a 4x field, with a non-zero offset and a pending deadline each, are saved to NBT:
-     * the offset is under {@link BlockOwnTime#TAG}, not in the update tag, and a block entity loaded from the tag (a new one,
-     * and the live one after its offset was cleared) has the same offset and deadlines, so the same remaining delay in
-     * own time. Controls with offset 0 write no key.
+     * The offset is saved under {@link BlockOwnTime#TAG}, not in the update tag; a new block entity, and the live one
+     * with its offset cleared, load the same offset and deadlines, so the same delay remains in own time. Controls with
+     * offset 0 write no key.
      */
     @GameTest(template = "empty", batch = "localtime_trial_vault_save", timeoutTicks = TIMEOUT)
     public static void offsetIsSavedAndLoaded(GameTestHelper helper) {

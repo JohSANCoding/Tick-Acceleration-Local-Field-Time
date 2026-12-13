@@ -29,22 +29,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for audit 1, the piston push cap ({@code Entity.limitPistonMovement}) on local clocks
- * ({@code localtime.time.PistonPushClock}, {@code localtime.mixin.entity.EntityMixin}).
- *
- * <p><b>Method.</b> Each test builds the same machine twice, inside (or, for the edge case, at the rim of) the field and
- * as a control far outside it: a piston facing south, a full block in front of it and a non-marker armor stand standing
- * flush with the block's front face on a flat stone floor with free space ahead. Both pistons are powered at the same
- * moment (a redstone block set behind them at the end of a level tick). Right before every call of the moving block's
- * ticker ({@link BlockEntityStepper#setObserver}, which also sees the control's calls while the level has a stepper) the
- * stand's z is recorded, so the displacement each call produced is the difference of two consecutive records; the last
- * record is the one before the call that replaces the moving block (the stand's position before the final block
- * replacement). After both machines have finished, the stand's final position is recorded. The test requires the same
- * displacement per call inside as in the control (whose calls are one per game tick), the same position before the
- * replacement and at the end, and the stand clear of the pushed block and of every block.
- *
- * <p>Each test has its own batch (fields are per dimension, and the step observer is global) and removes every block
- * of both machines on every outcome.
+ * Covers the piston push cap ({@code Entity.limitPistonMovement}) on round keys. Rig: the same machine in the field
+ * (or at its rim) and as a control outside: a south-facing piston, a block, and an armor stand flush with the block,
+ * both powered at the same moment. The stand's z before each moving-block call gives the displacement per call, which
+ * must match the control's per tick, as must the final position. Each test has its own batch: the observer is global.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -85,45 +73,40 @@ public final class PistonPushGameTests {
     // ---------------------------------------------------------------------------------------------------------------
     // Tests
 
-    /** Test 1: one piston in a 2x field: 2 calls in one game tick, each pushes as vanilla's one call per tick. */
+    /** One piston in a 2x field: 2 calls in one game tick, each pushes as vanilla's one call per tick. */
     @GameTest(template = "empty", batch = "localtime_piston_push_double", timeoutTicks = TIMEOUT)
     public static void pistonPushesStandClearAtTwiceSpeed(GameTestHelper helper) {
         run(helper, DOUBLE, Layout.SINGLE, "1 single 2x");
     }
 
-    /** Test 1: one piston in a 4x field (the moving block's calls, including the replacement, in one game tick). */
+    /** One piston in a 4x field: the moving block's calls, the replacement included, fall in one game tick. */
     @GameTest(template = "empty", batch = "localtime_piston_push_fast", timeoutTicks = TIMEOUT)
     public static void pistonPushesStandClearAtFourTimes(GameTestHelper helper) {
         run(helper, FAST, Layout.SINGLE, "1 single 4x");
     }
 
-    /** Test 2: two stacked pistons push one stand in the same rounds; the displacement per round is one piston's. */
+    /** Two stacked pistons push one stand in the same rounds; the displacement per round is one piston's. */
     @GameTest(template = "empty", batch = "localtime_piston_push_stacked", timeoutTicks = TIMEOUT)
     public static void twoPistonsShareOneCapPerRoundAtTwiceSpeed(GameTestHelper helper) {
         run(helper, DOUBLE, Layout.STACKED, "2 stacked 2x");
     }
 
-    /** Test 3: piston and block inside a 2x field, the stand just outside it: pushed clear as in the control. */
+    /** Piston and block inside a 2x field, the stand just outside it: pushed clear as in the control. */
     @GameTest(template = "empty", batch = "localtime_piston_push_edge", timeoutTicks = TIMEOUT)
     public static void standOutsideTheFieldIsPushedClearAtTwiceSpeed(GameTestHelper helper) {
         run(helper, DOUBLE, Layout.EDGE, "3 edge 2x");
     }
 
-    /** Test 4: one piston in a 1/4x field: one call every few game ticks; total displacement equals the control's. */
+    /** One piston in a 1/4x field: one call every few game ticks; total displacement equals the control's. */
     @GameTest(template = "empty", batch = "localtime_piston_push_quarter", timeoutTicks = TIMEOUT)
     public static void pistonPushesStandClearAtQuarterSpeed(GameTestHelper helper) {
         run(helper, QUARTER, Layout.SINGLE, "4 single 1/4x");
     }
 
     /**
-     * Test 5: the cap is shared within a round and reset between rounds, shown without piston geometry. Two separate
-     * non-marker armor stands without gravity hang in open air above the control machine. The hook is the
-     * {@link BlockEntityStepper#setObserver} call before each call of a watched moving block. At the inside moving
-     * block's first call in an extra round (round r >= 2 of a 4x field) the test calls
-     * {@code move(MoverType.PISTON, +0.40 z)} twice on the first stand: +0.51 in all (one cap); at the inside block's
-     * next call, round r + 1 of the same game tick, once more: +0.40 (a fresh cap). The same sequence on the second
-     * stand at the control's calls (round one, outside every field: vanilla's key): +0.51 within the game tick, +0.40 in
-     * the next game tick. The machines themselves are checked as in test 1.
+     * Without piston geometry: two free stands outside every field are pushed {@code +0.40 z} directly. At the inside
+     * block's call in extra round r, two pushes move the first 0.51 (one cap); at round r + 1, one push moves it 0.40
+     * (a fresh cap). The second, pushed at the control's round-one calls, shows vanilla's per-tick cap.
      */
     @GameTest(template = "empty", batch = "localtime_piston_push_cap", timeoutTicks = TIMEOUT)
     public static void pushCapIsSharedWithinARoundAndResetBetweenRounds(GameTestHelper helper) {
@@ -197,8 +180,8 @@ public final class PistonPushGameTests {
         }
 
         /**
-         * The first record of each piston step (one (game tick, round) pair; with two pistons, the first of their two
-         * calls in that round), in order. The stand's z there is its position after all pushes of the previous step.
+         * The first record of each (game tick, round), in order; its stand z is the position after all pushes of the
+         * previous step, with one piston or two.
          */
         List<Sample> primary() {
             List<Sample> out = new ArrayList<>();
@@ -236,10 +219,7 @@ public final class PistonPushGameTests {
         }
     }
 
-    /**
-     * Test 5: a free stand pushed directly with {@code move(MoverType.PISTON, ...)} from inside the watched moving
-     * block's calls: twice +0.40 z at the first call it is given, once +0.40 z at the next.
-     */
+    /** A free stand pushed with {@code move(PISTON)}: twice +0.40 z at the first call it is given, once at the next. */
     private static final class CapProbe {
         static final double PUSH = 0.40;
         final String name;
@@ -299,7 +279,7 @@ public final class PistonPushGameTests {
         Machine control;
         boolean triggered;
         boolean ended;
-        /** Test 5: the two free stands moved from inside the moving blocks' calls ({@link CapProbe}). */
+        /** Whether to push the two free stands from inside the moving blocks' calls ({@link CapProbe}). */
         boolean capProbe;
         CapProbe roundProbe;
         CapProbe tickProbe;
@@ -310,7 +290,7 @@ public final class PistonPushGameTests {
             this.name = name;
             this.rate = rate;
             this.fx = new TestFixture(helper);
-            // Runs before the fixture's own clean-up: removes the machines on every outcome.
+            // Removes the machines on every outcome.
             fx.onCleanup(this::cleanupOwn);
             this.owner = fx.player(true);
             fx.activate(owner, rate);
@@ -334,8 +314,8 @@ public final class PistonPushGameTests {
                     in = candidate;
                 }
             } else {
-                // The rim: every machine cell covered, the stand (start and end) not. Searched, since it depends on the
-                // radius and on where the owner stands within its block.
+                // The rim: every machine cell covered, the stand not. Searched: it depends on the radius and on where
+                // the owner stands within its block.
                 search:
                 for (int h = 3; h >= 1; h--) {
                     for (int dz = -r - 3; dz <= r + 3; dz++) {
@@ -574,7 +554,7 @@ public final class PistonPushGameTests {
             }
         }
 
-        /** Test 5: one cap per (game tick, round) in the field's extra rounds, one per game tick in round one. */
+        /** One cap per (game tick, round) in the field's extra rounds, one per game tick in round one. */
         private void checkCap() {
             LocalTime.LOGGER.info("PISTON-PUSH {} | {}", name, roundProbe.report());
             LocalTime.LOGGER.info("PISTON-PUSH {} | {}", name, tickProbe.report());

@@ -4,16 +4,13 @@ import java.math.BigDecimal;
 import localtime.rate.Rates;
 
 /**
- * Formats rates and distances for display (Local-Time.md, page 2, "Feedback"). Pure.
- *
- * <p>A rate in quarter-steps is shown as a multiplier: 1/4x and 1/2x as the glyphs {@code ¼} and {@code ½}, every
- * other rate as a plain decimal number without trailing zeros (2, 4, 8, 2.5, 0.75), followed by {@code ×}.
+ * Formats rates and distances for display. Pure. A rate is shown as a multiplier: 1/4x and 1/2x as {@code ¼} and
+ * {@code ½}, every other rate as a decimal without trailing zeros (2, 2.5, 0.75), followed by {@code ×}.
  */
 public final class RateText {
     private RateText() {
     }
 
-    /** The multiplier text, for example {@code "¼×"}, {@code "4×"} or {@code "2.5×"}. */
     public static String multiplier(int quarters) {
         if (quarters <= 0) {
             throw new IllegalArgumentException("rate must be positive: " + quarters);
@@ -25,7 +22,6 @@ public final class RateText {
         };
     }
 
-    /** True when the rate is faster than normal speed. */
     public static boolean isFast(int quarters) {
         return quarters > Rates.NORMAL;
     }

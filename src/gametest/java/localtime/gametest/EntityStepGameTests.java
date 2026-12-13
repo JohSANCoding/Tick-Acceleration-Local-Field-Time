@@ -39,15 +39,9 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for unit W1b: server-side stepping of non-player entities inside a field.
- *
- * <p>{@code Entity.tickCount} grows by exactly one per simulation step (vanilla increments it in
- * {@code tickNonPassenger} and {@code tickPassenger}), so it gives an exact step count. Counts are sampled at the end of
- * level ticks ({@code LevelTickEvent.Post}, see {@link TickProbe}), so a window of {@code n} samples spans exactly
- * {@code n} level ticks.
- *
- * <p>Test entities float in the air above the field owner's feet (no gravity, no AI, invulnerable, persistent), so
- * they keep their exact positions. Each test has its own batch: fields are per dimension.
+ * Covers server-side stepping of non-player entities in a field. Rig: still pigs or items floating above the owner's
+ * feet (no gravity, no AI), so they keep their positions. {@code tickCount} grows by one per step, so it counts steps
+ * exactly; samples at the end of level ticks make {@code n} samples span {@code n} ticks. Each test has its own batch.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -60,7 +54,7 @@ public final class EntityStepGameTests {
     private EntityStepGameTests() {
     }
 
-    /** Page 6, "Clock and boundary": 80 ticks at 1/4x give 20 steps; outside, 80. */
+    /** 80 ticks at 1/4x give 20 steps; outside, 80. */
     @GameTest(template = "empty", batch = "localtime_step_quarter", timeoutTicks = TIMEOUT)
     public static void quarterSpeedTakesTwentyStepsInEighty(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
@@ -102,7 +96,7 @@ public final class EntityStepGameTests {
                 .thenSucceed();
     }
 
-    /** Page 6, "Clock and boundary": 80 ticks at 4x give 320 steps; outside, 80. Despawn checks match the steps. */
+    /** 80 ticks at 4x give 320 steps; outside, 80. Despawn checks match the steps. */
     @GameTest(template = "empty", batch = "localtime_step_fast", timeoutTicks = TIMEOUT)
     public static void fourTimesTakesThreeHundredTwentyStepsInEighty(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
@@ -373,10 +367,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Unit W3c, rule R1 (this test asserted W1b's exclusion of every group with a player until W3c changed that rule):
-     * a group whose only player rides at depth two (pig on pig, player on top) is a player group and takes the player's
-     * steps, 4 per tick at 4x, every member included; the player's own counter also advances 4 per tick. The unmounted
-     * owner and a control pig without a player are stepped as before.
+     * A group whose only player rides at depth two (pig on pig, player on top) takes the player's steps, 4 per tick at
+     * 4x, every member included; the unmounted owner and a control pig are stepped as usual.
      */
     @GameTest(template = "empty", batch = "localtime_step_players", timeoutTicks = TIMEOUT)
     public static void groupsWithAPlayerTakeOneStep(GameTestHelper helper) {
@@ -408,13 +400,10 @@ public final class EntityStepGameTests {
                 .thenWaitUntil(() -> Samples.assertDone(helper, s[0]))
                 .thenExecute(fx.step(() -> {
                     helper.assertTrue(e[3].getRootVehicle() == e[1], "player still rides the group");
-                    // Unit W3d: the owner is itself a covered, eligible player at 4x. Its living steps 1 to 3 and level
-                    // items 2 to 4 now run in the level's extra rounds, so its counter reads S + 4 at the end of each
-                    // level tick even though this mock player's connection path is not driven (before W3d it was
-                    // S + 1, the connection path doing the rest). The player-group rule is checked below.
+                    // The owner is a covered player at 4x: its extra steps run in the level's extra rounds, so its
+                    // counter reads S + 4 at each tick end though its connection path is not driven.
                     helper.assertValueEqual(s[0].total(0), 40, "the owner (a covered player) inside a 4x field");
-                    // W3c: the riding player's counter is S + 1 after its rideTick in round one and S + r after its
-                    // level-path item L_r at its passenger place in round r, so S + 4 at the end of the level tick.
+                    // The riding player's counter is S + r after its passenger place in round r: S + 4 at tick end.
                     helper.assertValueEqual(s[0].total(1), 40, "root vehicle of a player group");
                     helper.assertValueEqual(s[0].total(2), 40, "middle of a player group");
                     helper.assertValueEqual(s[0].total(3), 40, "the player of a player group");
@@ -539,11 +528,9 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0012, point 1. The rate is assigned at the tick's snapshot (page 2: "A target keeps its assigned rate for
-     * that tick. Crossing an edge changes its rate next tick"), whatever the entity order. During one 4x tick, A1's
-     * round-one tick moves B1 (later in vanilla's order) just outside and C (outside, later in order) inside; A2's
-     * round-one tick moves B2 (earlier in order, already stepped once) just outside. B1 and B2 must both take four steps
-     * in that tick and one in the next; C one in that tick and four in the next.
+     * The rate is assigned at the snapshot, whatever the entity order: in one 4x tick A1 moves B1 (later in order) out
+     * and C (outside) in, and A2 moves B2 (earlier, already stepped) out. B1 and B2 take four steps that tick and one
+     * the next; C one, then four.
      */
     @GameTest(template = "empty", batch = "localtime_step_snapshot", timeoutTicks = TIMEOUT)
     public static void rateIsAssignedAtTheSnapshotWhateverTheOrder(GameTestHelper helper) {
@@ -622,12 +609,9 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0012, point 2. A vehicle that picks up a passenger during its own tick in round 2 (as a boat does in
-     * {@code Boat.tick}; here an {@code EntityTickEvent.Post} handler of the vehicle mounts it, which reaches the same
-     * {@code tickPassenger} dispatch) never gives it a second step in that round or a step in a round it was not given.
-     * (a) P, which already took its round-2 step as a root, is picked up by V: P takes four steps that tick, not five.
-     * (b) N, which joined the level at the start of that tick, is picked up by V2: N takes exactly one step that tick,
-     * and V2 keeps its four.
+     * A vehicle picking up a passenger in its round-2 tick (as a boat does) never gives it a second step in a round or
+     * a round it was not given: P, already stepped in round 2, takes four that tick, not five; N, a newcomer this tick,
+     * takes exactly one, and its vehicle V2 keeps its four.
      */
     @GameTest(template = "empty", batch = "localtime_step_pickup", timeoutTicks = TIMEOUT)
     public static void vehiclePickingUpAPassengerNeverGivesItAnExtraStep(GameTestHelper helper) {
@@ -708,9 +692,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0012, point 3. At 1/4x, E reaches a non-zero phase, is mounted on a non-player vehicle V, the group spends
-     * one tick outside the field, comes back and E dismounts. E's old phase must be gone: on re-entry it needs the full
-     * four ticks before its first step.
+     * At 1/4x, E with a non-zero phase rides V out of the field for one tick and back, then dismounts: its old phase is
+     * gone, so it needs the full four ticks before its first step.
      */
     @GameTest(template = "empty", batch = "localtime_step_mounted_exit", timeoutTicks = TIMEOUT)
     public static void phaseIsClearedWhenAnEntityLeavesAsAPassenger(GameTestHelper helper) {
@@ -782,10 +765,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0012, point 4, the reviewer's case: a passenger in the tick list whose root is not in it. P (in the level,
-     * entity-ticking, inside a 1/4x field) is mounted on R, a pig that covers the same spot but was never added to the
-     * level, so it is in no tick list. Vanilla's loop visits P, which returns at the vehicle check, and never ticks R.
-     * R's clock must not move.
+     * P in a 1/4x field rides R, a pig never added to the level: vanilla visits P, which returns at the vehicle check,
+     * and never ticks R, so R's clock must not move.
      */
     @GameTest(template = "empty", batch = "localtime_step_absent_root", timeoutTicks = TIMEOUT)
     public static void passengerOfARootOutsideTheTickListAdvancesNoClock(GameTestHelper helper) {
@@ -833,11 +814,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0014, point 3 (replaces the round-2 test {@code rootOutsideTheTickListKeepsItsPhase}, which asserted that
-     * such a root keeps its phase). A root with a phase is parked in a loaded chunk that is not entity-ticking (the
-     * neighbour of a force-loaded chunk 41 chunks away) and outside every field. It is not ticked, and since it has
-     * left every field its phase is dropped at the first snapshot there; back inside it starts from phase 0 (steps 0,
-     * 0, 0, 1 at 1/4x) instead of spending its pre-exit credit.
+     * A root with a phase parked in a loaded, non-entity-ticking chunk outside every field loses its phase at the first
+     * snapshot there; back inside it starts from phase 0 (steps 0, 0, 0, 1 at 1/4x).
      */
     @GameTest(template = "empty", batch = "localtime_step_untracked_root", timeoutTicks = 4 * TIMEOUT)
     public static void parkedRootThatLeftEveryFieldLosesItsPhase(GameTestHelper helper) {
@@ -911,10 +889,9 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0014, point 3, the continued-coverage case. A root with a phase is parked in a loaded chunk that is not
-     * entity-ticking and that a field still covers: the owner is moved next to it ({@code moveTo} moves the field, which
-     * follows the owner's feet, but not the owner's chunk tickets). It is not ticked, keeps its phase without accruing,
-     * and when both come back it resumes from that phase.
+     * A root with a phase parked in a non-entity-ticking chunk that a field still covers ({@code moveTo} moves the
+     * field but not the owner's chunk tickets) keeps its phase without accruing, and resumes from it when both come
+     * back.
      */
     @GameTest(template = "empty", batch = "localtime_step_covered_parked_root", timeoutTicks = 4 * TIMEOUT)
     public static void parkedRootStillCoveredKeepsItsPhase(GameTestHelper helper) {
@@ -991,8 +968,7 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0012, point 4. A root assigned at the snapshot that becomes ineligible before its turn (a player mounts it
-     * at the start of the tick) takes one ordinary vanilla step and its clock does not move; after the player
+     * A root a player mounts after the snapshot takes one ordinary step and its clock does not move; after the player
      * dismounts it resumes from the phase it had.
      */
     @GameTest(template = "empty", batch = "localtime_step_ineligible_root", timeoutTicks = TIMEOUT)
@@ -1050,12 +1026,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0014, point 1. An allowance belongs to the snapshot group: an entity that earned 0 steps keeps that zero
-     * when a vehicle with a larger allowance picks it up later in the same tick. 1/4x field; each vehicle V is at phase
-     * 3 (allowance 1), each P at phase 0 (allowance 0). (a) Order P1, A, V1: A (an ordinary entity outside the field)
-     * mounts P1 onto V1 in its round-one tick, after P1's visit and before V1's. (b) Order V2, P2: V2 mounts P2 in its
-     * own round-one {@code EntityTickEvent.Post}, before P2's visit, so P2 is dispatched as a passenger before its own
-     * plan was resolved. Both P take 0 steps in that tick.
+     * An entity that earned 0 steps keeps that zero when a vehicle with allowance 1 picks it up later in the tick
+     * (1/4x, V at phase 3, P at phase 0): P1 is mounted by outsider A after P1's visit, P2 by V2 before P2's own visit.
      */
     @GameTest(template = "empty", batch = "localtime_step_committed_zero", timeoutTicks = TIMEOUT)
     public static void committedZeroIsKeptWhenAVehicleLaterPicksItUp(GameTestHelper helper) {
@@ -1154,12 +1126,9 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0014, point 2. A passenger visited before its vehicle does not commit the vehicle's clock. 1/4x field,
-     * each vehicle at phase 1 (allowance 0). Order P1, A1, V1, P2, A2, V2, each P riding its V; the A are ordinary
-     * entities outside the field. (a) A1's tick puts a player in V1's free seat: V1's group (V1, P1, the player) is
-     * ordinary from then on, so V1's plan is never committed, its phase is unchanged and it takes exactly one ordinary
-     * step. (b) A2's tick moves V2 into a loaded chunk that is not entity-ticking (out of the tick list and of
-     * entity-ticking range): V2's phase is unchanged and it takes no step.
+     * A passenger visited before its vehicle does not commit the vehicle's clock (1/4x, V at phase 1). A player
+     * boarding V1 mid-tick leaves V1's phase unchanged with one ordinary step; V2 moved into a non-entity-ticking chunk
+     * keeps its phase and takes no step.
      */
     @GameTest(template = "empty", batch = "localtime_step_passenger_first", timeoutTicks = 4 * TIMEOUT)
     public static void passengerVisitedFirstDoesNotCommitItsVehicle(GameTestHelper helper) {
@@ -1256,10 +1225,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0014, point 4. Order V, A, P at 4x. In round 2, V picks up P in its own tick ({@code EntityTickEvent.Post})
-     * and P takes its round-2 step as V's passenger; then A's round-2 tick dismounts P, before P's own slot. P is a root
-     * again: it takes no second step in round 2, and its own slot still gives it rounds 3 and 4. P takes exactly four
-     * steps in that tick, one of them in round 2.
+     * Order V, A, P at 4x: V picks P up in round 2, then A dismounts P before P's own slot. P takes no second round-2
+     * step, its own slot gives it rounds 3 and 4, so four steps in all.
      */
     @GameTest(template = "empty", batch = "localtime_step_rider_then_root", timeoutTicks = TIMEOUT)
     public static void riderDismountedBeforeItsSlotStillTakesItsLaterRounds(GameTestHelper helper) {
@@ -1399,11 +1366,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0016, point 1. A stable 4x group V, P (P riding V, V visited first) in which P's own
-     * {@code MobDespawnEvent} handler calls {@code P.stopRiding()}: vanilla's body then dispatches P as a root right
-     * after its despawn check. (1) Group V1, P1: in round one, after V1 dispatched P1. (2) Group V2, P2: in round 2,
-     * at P2's own slot, after V2 dispatched P2 in that round. P takes one step in that round, not two, and four in
-     * the tick, one per round.
+     * A 4x passenger whose {@code MobDespawnEvent} handler dismounts it (in round one, or round 2), after its vehicle
+     * already stepped it, is then dispatched as a root: it takes one step in that round, not two, and four in the tick.
      */
     @GameTest(template = "empty", batch = "localtime_step_despawn_dismount", timeoutTicks = TIMEOUT)
     public static void dismountInsideTheDespawnCheckNeverStepsTwiceInARound(GameTestHelper helper) {
@@ -1493,9 +1457,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0016, point 1, the reverse case. A root whose own {@code MobDespawnEvent} handler mounts it on a vehicle
-     * visited later still takes that round's step, through the vehicle's {@code tickPassenger}. 4x, order R1, W1, R2,
-     * W2, all roots: R1 mounts W1 in round one, R2 mounts W2 in round 2. Every entity takes four steps, one per round.
+     * A root whose {@code MobDespawnEvent} handler mounts it on a later vehicle (in round one, or round 2) still takes
+     * that round's step through the vehicle; every entity takes four steps at 4x, one per round.
      */
     @GameTest(template = "empty", batch = "localtime_step_despawn_mount", timeoutTicks = TIMEOUT)
     public static void mountInsideTheDespawnCheckKeepsTheStep(GameTestHelper helper) {
@@ -1567,11 +1530,9 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0016, point 2. A vehicle that vanilla does not dispatch does not change its ex-passenger's allowance. 1/4x
-     * field, each V at phase 1 (allowance 0), each P riding its V at the snapshot. Order A, V1, P1, P2, V2; A is an
-     * ordinary entity outside the field. A's round-one tick dismounts both P (they stay inside the field and in
-     * entity-ticking range) and moves both V into the loaded, non-entity-ticking neighbour chunk. In both orders (V1
-     * before P1, P2 before V2) P takes 0 steps, V takes none and V's phase stays 1.
+     * A vehicle vanilla does not dispatch does not change its ex-passenger's allowance: at 1/4x, outsider A dismounts
+     * both P and parks both V (phase 1) in a non-entity-ticking chunk. In both orders P takes 0 steps, V none, and V's
+     * phase stays 1.
      */
     @GameTest(template = "empty", batch = "localtime_step_parked_vehicle", timeoutTicks = 4 * TIMEOUT)
     public static void parkedVehicleDoesNotChangeItsExPassengersAllowance(GameTestHelper helper) {
@@ -1667,10 +1628,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * The player exception applies only to the group that actually carries the player. 1/4x field, V at phase 1
-     * (allowance 0) carrying Q and P at the snapshot; order A, V, Q, P. A's round-one tick dismounts P (it stays
-     * inside the field) and seats a player on V. V and Q, still one group with the player, take one ordinary step each
-     * and V's phase is unchanged; P, which left the group before the player boarded, keeps its allowance of 0.
+     * The player exception applies only to the group carrying the player: at 1/4x (V at phase 1) A dismounts P from V
+     * and seats a player on V. V and Q take one ordinary step each, V's phase unchanged; P keeps its allowance of 0.
      */
     @GameTest(template = "empty", batch = "localtime_step_player_local", timeoutTicks = TIMEOUT)
     public static void playerExceptionAppliesOnlyToTheGroupCarryingThePlayer(GameTestHelper helper) {
@@ -1745,11 +1704,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0018, point 1, phase 1. While the game is frozen a covered solo pig P (1/4x, verified phase 1) is forced
-     * onto a vehicle V that carries a player, in V's own {@code EntityTickEvent.Post}, before vanilla walks V's
-     * passengers. V is exempt from the freeze and vanilla's {@code tickPassenger} has no freeze check, so vanilla gives
-     * P exactly one step (as V's passenger) and none in its own frozen visit. P's phase must still be 1 at the end of
-     * that tick, and after it is dismounted and the game unfrozen it must step exactly when phase 1 says (third tick).
+     * While frozen, a 1/4x pig P at phase 1 is mounted on a player's vehicle (exempt from the freeze), so vanilla gives
+     * P one step as a passenger. P's phase stays 1, and once dismounted and unfrozen it steps in the third tick.
      */
     @GameTest(template = "empty", batch = "localtime_step_frozen_pickup_1", timeoutTicks = TIMEOUT)
     public static void frozenRootPickedUpByAPlayersVehicleKeepsPhaseOne(GameTestHelper helper) {
@@ -1763,12 +1719,10 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0018, point 1, freeze switched on in the middle of a tick: after the snapshot (which made P's plan) and
-     * before P's dispatch. An ordinary pig A, visited first, freezes the game in its own {@code EntityTickEvent.Post}
-     * through the server's tick-rate manager ({@code setFrozen(true)} followed by the manager's own {@code tick()},
-     * which is what makes {@code runsNormally()} false; vanilla calls it once at the start of each server tick, so a
-     * real {@code /tick freeze} takes effect only at the next snapshot). V, carrying a player, then picks P up as in
-     * the frozen case. P takes vanilla's one step, its phase (1) does not change, and it keeps no credit.
+     * As the frozen pick-ups, but outsider A freezes the game mid-tick, after P's plan was made:
+     * {@code setFrozen(true)} plus the manager's {@code tick()}, which vanilla runs only at tick start, so a real
+     * {@code /tick freeze} waits for the next snapshot. P takes vanilla's one step, its phase (1) does not change, and
+     * it keeps no credit.
      */
     @GameTest(template = "empty", batch = "localtime_step_midtick_freeze", timeoutTicks = TIMEOUT)
     public static void freezeAfterTheSnapshotCommitsNoClock(GameTestHelper helper) {
@@ -1868,10 +1822,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Review 0018, point 2. 4x, P riding V at the snapshot, both pigs. P's own {@code EntityTickEvent.Post} of its
-     * first step (round one, as V's passenger) detaches it; in P's next {@code MobDespawnEvent} (its round-2 slot) a
-     * player is seated on P. P's group then carries a player, so P takes no step in round 2 or later: the observer sees
-     * P only in round one while the player stays aboard (until the end of the tick). V keeps its four steps.
+     * At 4x, P detaches from V after its round-one step, and a player is seated on P in its round-2 despawn check: P's
+     * group now carries a player, so P takes no step in round 2 or later; V keeps its four.
      */
     @GameTest(template = "empty", batch = "localtime_step_despawn_board", timeoutTicks = TIMEOUT)
     public static void playerBoardingInTheRoundTwoDespawnCheckGetsNoExtraStep(GameTestHelper helper) {
@@ -1942,11 +1894,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * The round-one cap of a detached member that a player boards, allowance 0. 1/4x, V at phase 1 (allowance 0)
-     * carrying P at the snapshot; order A, V, P; A is an ordinary pig outside the field. A member with allowance 0 never
-     * runs a despawn check (round one gives it only the discard rule), so the player is seated on P from A's own
-     * {@code EntityTickEvent.Post}, right after A's tick detaches P (P stays in the field), before P's visit. P keeps its
-     * snapshot cap: 0 steps and no dispatch, with the player aboard. V commits its zero as usual (phase 1 to 2).
+     * At 1/4x (allowance 0) outsider A detaches P from V and seats a player on P before P's visit; a zero-allowance
+     * member runs no despawn check, so A does it. P keeps its snapshot cap of 0; V commits its zero (phase 1 to 2).
      */
     @GameTest(template = "empty", batch = "localtime_step_detached_player_zero", timeoutTicks = TIMEOUT)
     public static void detachedMemberWithAllowanceZeroStaysAtZeroWhenAPlayerBoards(GameTestHelper helper) {
@@ -2016,10 +1965,8 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * The round-one cap of a detached member that a player boards, allowance 4. 4x, P riding V at the snapshot; order
-     * A, V, P; A is an ordinary pig outside the field. A's {@code EntityTickEvent.Post} detaches P (it stays in the
-     * field); P's round-one {@code MobDespawnEvent} seats a player on P. P takes exactly one step (round one), none in
-     * rounds 2 and up while the player is aboard; V keeps its four.
+     * At 4x outsider A detaches P from V, and P's round-one despawn check seats a player on it: P takes exactly its
+     * round-one step and none later while the player is aboard; V keeps its four.
      */
     @GameTest(template = "empty", batch = "localtime_step_detached_player_four", timeoutTicks = TIMEOUT)
     public static void detachedMemberWithAllowanceFourTakesOneStepWhenAPlayerBoards(GameTestHelper helper) {
@@ -2087,23 +2034,11 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Seeded stress test of invariants I1 and I2. Six pigs across a 4x field, a 1/4x field and the space outside both
-     * mount, dismount, pick each other up and teleport, from their own {@code EntityTickEvent.Post} handlers and from
-     * their own {@code MobDespawnEvent} handlers (inside vanilla's per-entity body, before its vehicle check), for 40
-     * ticks.
-     *
-     * <p>Reproducibility: the pigs have no AI, no gravity and are spawned only once every spot is entity-ticking, so they
-     * join the tick list at once, in spawn order; the run starts at a fixed 1/4x phase; and every random decision of a
-     * tick is drawn at the start of that tick, for each pig in a fixed order (which occurrence of its tick event and of
-     * its despawn event acts, and how), so the random sequence never depends on how many steps anything takes. A
-     * fingerprint of the actions performed is logged so runs can be compared.
-     *
-     * <p>Before each tick the test computes each pig's allowance from what the snapshot will see (its root's field rate
-     * and stored phase). At the end of the tick, using the dispatch observer: every step of every pig went through the
-     * dispatch rule (observed steps equal the {@code tickCount} delta); a pig with a plan never stepped twice in one
-     * round, never in a round above its allowance and never more often than its allowance; a pig without a plan
-     * stepped only in round one. Vanilla itself may step a pig without a plan twice in round one (visited as a root,
-     * then picked up by a vehicle visited later); such ticks are logged, not asserted.
+     * Seeded stress test: six pigs across a 4x field, a 1/4x field and outside mount, dismount, pick each other up and
+     * teleport from their tick and despawn handlers for 40 ticks. Each tick's random decisions are drawn at its start
+     * in a fixed order, so the sequence never depends on step counts; a fingerprint is logged to compare runs. Every
+     * step goes through the dispatch rule; a pig with a plan never steps twice in a round or beyond its allowance; one
+     * without steps only in round one (vanilla's own double step there, root then passenger, is logged, not asserted).
      */
     @GameTest(template = "empty", batch = "localtime_step_stress", timeoutTicks = TIMEOUT)
     public static void seededRegroupingNeverExceedsTheAllowance(GameTestHelper helper) {
@@ -2348,9 +2283,8 @@ public final class EntityStepGameTests {
     // ---------------------------------------------------------------------------------------------------------------
 
     /**
-     * Picks a chunk 40 chunks east of {@code c}, force-loads it, and loads it and its eastern neighbour now (test set-up
-     * only: the server ticks faster than real time, so waiting for asynchronous generation could outlast the timeout).
-     * {@code far[0]} is in the forced chunk, {@code far[1]} in the neighbour, which is loaded but not entity-ticking.
+     * Force-loads a chunk 40 chunks east of {@code c} and loads its eastern neighbour now, since waiting for generation
+     * could outlast the timeout. {@code far[0]} is in the forced chunk, {@code far[1]} in the non-entity-ticking one.
      */
     private static void loadFarChunks(TestFixture fx, Vec3 c, Vec3[] far) {
         int cx = SectionPos.blockToSectionCoord(Mth.floor(c.x)) + 40;
@@ -2467,9 +2401,9 @@ public final class EntityStepGameTests {
         }
 
         /**
-         * Like {@link #start}, but takes the baseline (sample 0) now, between two level ticks, so the window's first tick
-         * is the very next level tick. {@code after}, if not null, runs right after each sample {@code i} (0 to
-         * {@code ticks}) with {@code i}: after sample 0 it runs now, so it can arm probes for the window's first tick.
+         * Like {@link #start}, but takes the baseline now, so the window starts with the next level tick.
+         * {@code after}, if not null, runs after each sample {@code i}; after sample 0 it runs now, to arm probes for
+         * the first tick.
          */
         static Samples startNow(TestFixture fx, int ticks, IntConsumer after, Entity... entities) {
             Samples s = new Samples(entities, ticks);

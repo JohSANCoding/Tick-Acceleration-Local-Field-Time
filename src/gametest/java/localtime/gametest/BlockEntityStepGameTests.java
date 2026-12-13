@@ -48,15 +48,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for unit W4a: server-side stepping of block entities inside a field.
- *
- * <p>Steps are counted with {@link BlockEntityStepper#setObserver}, which is called once per block-entity step (round
- * one and every extra step) while a field is active in the level; counts are sampled at the end of level ticks
- * ({@code LevelTickEvent.Post}, see {@link TickProbe}), so a window of {@code n} samples spans exactly {@code n} level
- * ticks. Machines are compared against an identical control outside the field (Local-Time.md, page 6).
- *
- * <p>Blocks are placed in the air three blocks above the field owner's feet (and the same height outside the field)
- * and removed, with their contents cleared, on every outcome. Each test has its own batch: fields are per dimension.
+ * Covers server-side stepping of block entities in a field. Rig: machines three blocks above the owner's feet and
+ * identical controls outside, removed on every outcome. Steps are counted by {@link BlockEntityStepper#setObserver}
+ * (every step while a field is active) and sampled at the end of level ticks, so {@code n} samples span exactly
+ * {@code n} ticks. Each test has its own batch: fields are per dimension.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -72,7 +67,7 @@ public final class BlockEntityStepGameTests {
     // ---------------------------------------------------------------------------------------------------------------
     // Step counts
 
-    /** Page 6, "Clock and boundary": over 80 ticks a block entity at 1/4x steps 20 times; one outside steps 80. */
+    /** Over 80 ticks a block entity at 1/4x steps 20 times; one outside steps 80. */
     @GameTest(template = "empty", batch = "localtime_be_quarter", timeoutTicks = TIMEOUT)
     public static void quarterSpeedBlockEntityStepsTwentyInEighty(GameTestHelper helper) {
         Setup s = new Setup(helper, QUARTER);
@@ -112,7 +107,7 @@ public final class BlockEntityStepGameTests {
                 .thenSucceed();
     }
 
-    /** Page 6, "Clock and boundary": over 80 ticks a block entity at 4x steps 320 times; one outside steps 80. */
+    /** Over 80 ticks a block entity at 4x steps 320 times; one outside steps 80. */
     @GameTest(template = "empty", batch = "localtime_be_fast", timeoutTicks = TIMEOUT)
     public static void fourTimesBlockEntityStepsThreeHundredTwentyInEighty(GameTestHelper helper) {
         Setup s = new Setup(helper, FAST);
@@ -150,9 +145,8 @@ public final class BlockEntityStepGameTests {
     // Furnace
 
     /**
-     * A furnace in a 4x field and an identical control outside are loaded with the same input and fuel at the end of
-     * the same tick. After 100 ticks the inside furnace has made four times the control's cooking and fuel progress,
-     * and its whole state (fuel left, burn time, cook time, input, output) equals the control's after 400 ticks.
+     * After 100 ticks a 4x furnace has made four times the control's progress, and its whole state equals the
+     * control's after 400 ticks.
      */
     @GameTest(template = "empty", batch = "localtime_be_furnace_fast", timeoutTicks = TIMEOUT)
     public static void furnaceAtFourTimesMatchesControlRunFourTimesAsLong(GameTestHelper helper) {
@@ -238,15 +232,10 @@ public final class BlockEntityStepGameTests {
     // Hopper
 
     /**
-     * Hopper chains (hopper, hopper, chest) in a 4x field after 30 ticks equal identical control chains outside after
-     * 120 ticks: the same items in every container and the same transfer cooldowns. No item is lost or made, and the
-     * inside chains have moved more than the controls in the same 30 ticks.
-     *
-     * <p>The first hopper of each chain starts with transfer cooldown 2, so its pushes fall on the second step of an
-     * outer tick (round 2): that is where the cooldown synchronisation between chained hoppers must compare rounds,
-     * not game time (with cooldown 0 at 4x every push would fall on round 1). Chain A places the pushing hopper first
-     * in vanilla's ticker order, so the receiver has not yet taken the current round when the item arrives (vanilla
-     * gives 8); chain B places the receiver first, so it has (vanilla gives 7).
+     * Hopper chains in a 4x field after 30 ticks equal control chains after 120: items and cooldowns. The first hopper
+     * starts with cooldown 2 so its pushes fall on round 2, where chained hoppers' cooldown sync must compare rounds,
+     * not game time. Chain A ticks the pusher first, so the receiver has not yet stepped this round (vanilla gives 8);
+     * chain B the receiver first (vanilla gives 7).
      */
     @GameTest(template = "empty", batch = "localtime_be_hopper", timeoutTicks = TIMEOUT)
     public static void hopperChainAtFourTimesMatchesControlRunFourTimesAsLong(GameTestHelper helper) {
@@ -338,9 +327,8 @@ public final class BlockEntityStepGameTests {
     }
 
     /**
-     * A fast hopper stops when its destination is full: exactly the free room is filled, nothing is lost or made. The
-     * hopper takes all 160 steps of the 40 ticks; next to a mod that puts the idle hopper to sleep (Lithium) it takes
-     * at least the steps its three pushes need, and no more than 160.
+     * Exactly the free room is filled. The hopper takes all 160 steps of the 40 ticks; with a mod that puts idle
+     * hoppers to sleep (Lithium), at least the steps its three pushes need and at most 160.
      */
     @GameTest(template = "empty", batch = "localtime_be_hopper_full", timeoutTicks = TIMEOUT)
     public static void fastHopperStopsWhenDestinationIsFull(GameTestHelper helper) {
@@ -424,8 +412,8 @@ public final class BlockEntityStepGameTests {
     }
 
     /**
-     * Boundary rule: a fast hopper just inside the field pushes into a hopper just outside, which pushes into a chest.
-     * The inside hopper moves items at its local rate; the outside hopper keeps one step per tick and its own cooldown.
+     * A fast hopper just inside pushes into one just outside, which feeds a chest: each moves items at its own rate,
+     * the outside one at one step per tick with its own cooldown.
      */
     @GameTest(template = "empty", batch = "localtime_be_boundary_feed", timeoutTicks = TIMEOUT)
     public static void fastHopperFeedsOutsideContainerWithoutSpeedingItUp(GameTestHelper helper) {
@@ -464,7 +452,7 @@ public final class BlockEntityStepGameTests {
                     int middle = count(box[1], Items.COBBLESTONE);
                     int chest = count(box[2], Items.COBBLESTONE);
                     helper.assertValueEqual(left + middle + chest, total, "items in the three containers");
-                    // The inside hopper pushes one item per 8 local steps (2 ticks); far more than an outside one could.
+                    // The inside hopper pushes one item per 8 local steps (2 ticks): more than an outside one could.
                     helper.assertTrue(total - left > 10, "inside hopper pushed at its local rate: " + (total - left));
                     // The outside hopper passes on at most one item per 8 ordinary ticks.
                     helper.assertTrue(chest >= 4 && chest <= 6, "outside hopper kept its own rate: " + chest);
@@ -477,12 +465,9 @@ public final class BlockEntityStepGameTests {
     // Stale tickers
 
     /**
-     * Three furnaces are removed or replaced in the middle of an outer tick by another block entity's step (at that
-     * block entity's round 2, after the victim's round 2): removed by breaking the block, replaced by placing a new
-     * furnace block, and replaced in place by a new block entity on the same live wrapper. None of the stale tickers
-     * takes a further step that tick; the new block entities, created during round 2's block-entity group, take the
-     * steps of rounds 3 and 4 that tick (unit W4c, rule S10, which replaced "new tickers wait" at positions earning two
-     * or more steps) and four the next; nothing throws.
+     * In round 2 of a 4x tick, three furnaces are broken, replaced by a new block, or given a new block entity on the
+     * same wrapper. No stale ticker steps again that tick; the new block entities, created in round 2's block-entity
+     * group, take rounds 3 and 4 that tick and four the next.
      */
     @GameTest(template = "empty", batch = "localtime_be_stale", timeoutTicks = TIMEOUT)
     public static void removedOrReplacedTickerTakesNoFurtherSteps(GameTestHelper helper) {
@@ -568,7 +553,7 @@ public final class BlockEntityStepGameTests {
                         helper.assertValueEqual(first[i], 4, "trigger " + (i - 3) + " steps");
                         helper.assertValueEqual(second[i], 4, "trigger " + (i - 3) + " steps in the next tick");
                     }
-                    // W4c, S10: created in round 2's block-entity group, so rounds 3 and 4.
+                    // Created in round 2's block-entity group, so rounds 3 and 4.
                     helper.assertValueEqual(first[6], 2, "new furnace block's steps in the tick it was placed");
                     helper.assertValueEqual(first[7], 2, "new in-place block entity's steps in that tick");
                     helper.assertValueEqual(second[6], 6, "new furnace block's steps (cumulative) after the next tick");
@@ -612,11 +597,7 @@ public final class BlockEntityStepGameTests {
         }
     }
 
-    /**
-     * Whether the live wrapper at {@code pos} is bound to a vanilla bound ticker now. False while another mod has
-     * rebound it to a stand-in (Lithium's sleeping block entities); always true for a ticking block entity without
-     * such a mod.
-     */
+    /** Whether the live wrapper at {@code pos} is bound to vanilla's ticker; false while Lithium has it asleep. */
     private static boolean awake(ServerLevel level, BlockPos pos) {
         Object wrapper = ((TickerViews.ChunkTickers) level.getChunkAt(pos)).localtime$tickersInLevel().get(pos);
         return wrapper instanceof TickingBlockEntity t && TickerViews.blockEntityOf(t) != null;
@@ -679,9 +660,8 @@ public final class BlockEntityStepGameTests {
     // New tickers, exit, freeze
 
     /**
-     * A furnace placed inside a 4x field at the start of a tick (after the snapshot, before the block entities tick)
-     * takes four steps in that tick (vanilla's call in round one, then rounds 2 to 4: unit W4c, rule S10, which
-     * replaced "new tickers wait" at positions earning two or more steps) and four in the next.
+     * A furnace placed in a 4x field at the start of a tick, after the snapshot, takes four steps that tick (vanilla's
+     * round-one call, then rounds 2 to 4) and four in the next.
      */
     @GameTest(template = "empty", batch = "localtime_be_newcomer", timeoutTicks = TIMEOUT)
     public static void newTickerInAFastFieldStepsFromItsFirstTick(GameTestHelper helper) {
@@ -751,10 +731,8 @@ public final class BlockEntityStepGameTests {
     }
 
     /**
-     * Review 0030, finding 3: a ticker vanilla does not visit keeps no clock once no field covers it. A furnace in a
-     * 4x field has a clock; the server is frozen (so vanilla calls no ticker) and the owner moves so that the field
-     * (still active) no longer covers the furnace; a few frozen ticks later the furnace has taken no step and has no
-     * clock.
+     * A ticker vanilla does not visit keeps no clock once no field covers it: with the server frozen, the owner moves
+     * the active field off a furnace, and a few ticks later the furnace has taken no step and has no clock.
      */
     @GameTest(template = "empty", batch = "localtime_be_sweep_uncovered", timeoutTicks = TIMEOUT)
     public static void uncoveredTickerLosesItsClockWithoutBeingVisited(GameTestHelper helper) {
@@ -917,18 +895,13 @@ public final class BlockEntityStepGameTests {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // Field clocks (finding F1)
+    // Field clocks
 
     /**
-     * Two-hopper loops (A pushes into B, B back into A, one item) in a 1/4x field, the two hoppers of each loop placed
-     * one tick apart, in both ticker orders (A first, B first). In each loop both hoppers step on the same outer ticks
-     * (they share the field's phase), A pushes every 14 of its local steps, and after every number K of local steps
-     * the loop equals an identical control loop outside the field after K ticks (items and both cooldowns).
-     *
-     * <p>Next to Lithium the empty hopper of each loop is asleep when the item arrives; then the item's first hop is
-     * the case Lithium marks with {@code tickedGameTime = Long.MAX_VALUE} and "sleep until the next tick", and the
-     * control loops check that LocalTime keeps vanilla's period there (14 ticks) as well. Ticks on which a hopper is
-     * asleep are left out of the "same outer ticks" check.
+     * Two-hopper loops in a 1/4x field, hoppers placed one tick apart in both orders: both share the field's phase, A
+     * pushes every 14 local steps, and after K local steps each loop equals its control after K ticks. With Lithium the
+     * empty hopper is asleep when the item arrives ({@code tickedGameTime = Long.MAX_VALUE}); the period stays 14, and
+     * ticks with a hopper asleep are left out of the same-ticks check.
      */
     @GameTest(template = "empty", batch = "localtime_be_loop_quarter", timeoutTicks = TIMEOUT)
     public static void hopperLoopAtQuarterSpeedKeepsTheVanillaPeriod(GameTestHelper helper) {
@@ -985,10 +958,8 @@ public final class BlockEntityStepGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(box[3][0] != null && box[3][1] != null, "waiting for hoppers"))
                 .thenIdle(12)
                 .thenExecute(s.fx.step(() -> {
-                    // Per loop: each hopper's step count at the last tick end, whether it was awake then, and K, the
-                    // loop's local steps so far (per tick the larger of the two hoppers' steps; at least the hopper
-                    // holding the item is always awake, and without a mod that puts hoppers to sleep both step
-                    // together, so K is A's step count).
+                    // Per loop: each hopper's steps and awake state at the last tick end, and K, the loop's local
+                    // steps (per tick the larger of the two: the hopper holding the item is always awake).
                     int[][] last = new int[4][2];
                     boolean[][] wasAwake = new boolean[4][2];
                     int[] localSteps = new int[4];
@@ -1018,8 +989,7 @@ public final class BlockEntityStepGameTests {
                                 bothAwake &= now && wasAwake[loop][h];
                                 wasAwake[loop][h] = now;
                             }
-                            // A hopper that another mod has put to sleep (bound to a stand-in ticker at the start or
-                            // end of the tick) is idle and is not counted; without such a mod this checks every tick.
+                            // A hopper another mod has put to sleep is idle and not counted.
                             if (d[0] != d[1] && bothAwake && outOfStep.size() < 10) {
                                 outOfStep.add("loop " + loop + " at game time " + s.level().getGameTime() + ": A "
                                         + d[0] + " steps, B " + d[1]);
@@ -1078,9 +1048,8 @@ public final class BlockEntityStepGameTests {
     }
 
     /**
-     * Fractional progress is kept across a rate change, and a ticker placed after the change starts in phase with one
-     * placed before it: a furnace placed in a 1/4x field, the field changed to 1/2x while the furnace's phase is odd,
-     * and a second furnace placed after the change step on the same ticks with the same phase.
+     * A 1/4x field changed to 1/2x while a furnace's phase is odd: the phase is kept, and a furnace placed after the
+     * change steps on the same ticks with the same phase.
      */
     @GameTest(template = "empty", batch = "localtime_be_rate_change", timeoutTicks = TIMEOUT)
     public static void tickerPlacedAfterARateChangeStaysInStep(GameTestHelper helper) {
@@ -1156,12 +1125,11 @@ public final class BlockEntityStepGameTests {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // The step context names the block entity (finding F2)
+    // The step context names the block entity
 
     /**
-     * Inside a 4x furnace's step, the local-time reads answer vanilla's values for every other block entity, and a
-     * hopper ticker called directly from that step (as a tick-accelerator mod would) records round 1 of 1, not the
-     * furnace's round.
+     * Inside a 4x furnace's step, local-time reads give vanilla's values for every other block entity, and a hopper
+     * ticker called from that step (as a tick-accelerator mod would) records round 1 of 1.
      */
     @GameTest(template = "empty", batch = "localtime_be_context", timeoutTicks = TIMEOUT)
     public static void stepContextAppliesOnlyToTheSteppedBlockEntity(GameTestHelper helper) {
@@ -1236,12 +1204,11 @@ public final class BlockEntityStepGameTests {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // Conduit deadline (finding F3)
+    // Conduit deadline
 
     /**
-     * An active conduit in a 4x field keeps its short ambient-sound deadline in game time (never more than 100 ticks
-     * ahead of it, while its local time runs ahead), and after the field is switched off the deadline is still near
-     * game time and is renewed within 100 ticks (the sound is not silenced).
+     * A 4x conduit keeps its ambient-sound deadline within 100 ticks of game time while its local time runs ahead;
+     * after the field goes off the deadline is renewed within 100 ticks, so the sound is not silenced.
      */
     @GameTest(template = "empty", batch = "localtime_be_conduit", timeoutTicks = TIMEOUT)
     public static void conduitShortSoundDeadlineStaysOnGameTime(GameTestHelper helper) {
@@ -1338,7 +1305,7 @@ public final class BlockEntityStepGameTests {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // Tickers whose chunk would not tick them (finding F5)
+    // Tickers whose chunk would not tick them
 
     /**
      * A furnace inside a 1/4x field but outside the world border gets no clock, no phase and no step; a furnace inside
@@ -1350,9 +1317,8 @@ public final class BlockEntityStepGameTests {
     }
 
     /**
-     * The same at 4x (no extra steps for the furnace outside the border). Then the border is moved, during the inside
-     * furnace's second step of a tick, so that it is outside too: the recheck before each extra step drops its rounds
-     * 3 and 4, and the next tick it takes no step.
+     * The same at 4x; then the border moves past the inside furnace during its second step, and the recheck before each
+     * extra step drops its rounds 3 and 4.
      */
     @GameTest(template = "empty", batch = "localtime_be_border_fast", timeoutTicks = TIMEOUT)
     public static void tickerOutsideTheWorldBorderGetsNoExtraSteps(GameTestHelper helper) {
@@ -1445,11 +1411,7 @@ public final class BlockEntityStepGameTests {
     // ---------------------------------------------------------------------------------------------------------------
     // Machines that go idle and wake (Lithium's sleeping block entities); these pass with and without such a mod
 
-    /**
-     * A hopper feeding a chest in a 4x field, loaded with 64 items between two ticks at the same time as an identical
-     * control outside: after n ticks the inside hopper and chest equal the control's after 4n ticks (n = 10, 20, 30),
-     * exactly (both take one local step per step, from the same state).
-     */
+    /** A hopper feeding a chest in a 4x field equals its control's after 4n ticks at n = 10, 20, 30. */
     @GameTest(template = "empty", batch = "localtime_be_feed_fast", timeoutTicks = TIMEOUT)
     public static void hopperFeedingAChestAtFourTimesMatchesControl(GameTestHelper helper) {
         hopperFeedAgainstControl(helper, FAST);
@@ -1533,11 +1495,8 @@ public final class BlockEntityStepGameTests {
     }
 
     /**
-     * A hopper inside a 1/4x field that has gone idle (next to Lithium: asleep) is given 64 items during a tick on
-     * which the field takes no step, together with an identical idle control hopper outside. From that tick on the
-     * inside hopper takes exactly the field's steps in every tick (no step on the tick it was given the items, so its
-     * first transfer falls on the field's next step), and after k of its steps hopper and chest equal the control's
-     * after k of the control's steps.
+     * An idle hopper (asleep, with Lithium) in a 1/4x field is fed on a zero-step tick: from then on it takes exactly
+     * the field's steps, its first transfer on the field's next step, and after k steps equals the control after k.
      */
     @GameTest(template = "empty", batch = "localtime_be_wake_hopper_quarter", timeoutTicks = TIMEOUT)
     public static void idleHopperGivenItemsFollowsTheFieldAtQuarterSpeed(GameTestHelper helper) {
@@ -1551,10 +1510,8 @@ public final class BlockEntityStepGameTests {
     }
 
     /**
-     * A blast furnace inside a 1/4x field smelts one raw iron on two sticks (exactly enough fuel), goes out and idles
-     * (next to Lithium: asleep), and is refilled during a tick on which the field takes no step, together with an
-     * identical control outside that went through the same. From that tick on the inside furnace takes exactly the
-     * field's steps in every tick, and after k of its steps its whole state equals the control's after k steps.
+     * A blast furnace in a 1/4x field that smelted one iron and went out is refilled on a zero-step tick: from then on
+     * it takes exactly the field's steps, and after k steps its whole state equals the control's after k.
      */
     @GameTest(template = "empty", batch = "localtime_be_wake_furnace_quarter", timeoutTicks = 2 * TIMEOUT)
     public static void finishedFurnaceRefilledFollowsTheFieldAtQuarterSpeed(GameTestHelper helper) {
@@ -1699,10 +1656,8 @@ public final class BlockEntityStepGameTests {
     }
 
     /**
-     * Review of the Lithium work, item 1: in a 4x field, a busy furnace that comes before an identical control in tick
-     * order is put to sleep and woken again (rebound to a stand-in ticker and back, the way Lithium does it) in round
-     * one, right after it has taken its round-one step. It takes exactly its four steps that tick, one per round, and
-     * the same in the following ticks; its state equals the control's at the end of every tick.
+     * A busy 4x furnace put to sleep and woken as Lithium does, right after its round-one step, still takes one step
+     * per round that tick and after, and matches its control at every tick end.
      */
     @GameTest(template = "empty", batch = "localtime_be_rewake_round1", timeoutTicks = TIMEOUT)
     public static void machineSleptAndWokenInRoundOneStepsOncePerRound(GameTestHelper helper) {
@@ -1806,9 +1761,8 @@ public final class BlockEntityStepGameTests {
     }
 
     /**
-     * Rebinds the live wrapper at {@code pos} to a no-op stand-in ticker and straight back to its bound ticker: what
-     * Lithium does when a block entity goes to sleep and is woken. The stand-in keeps the position (unlike Lithium's,
-     * whose {@code null} position its own mixin filters out), so it is safe even if vanilla's loop met it.
+     * Rebinds the wrapper at {@code pos} to a no-op stand-in and back, as Lithium sleeps and wakes a block entity. The
+     * stand-in keeps the position, unlike Lithium's, so it is safe even if vanilla's loop met it.
      */
     private static void sleepAndWake(ServerLevel level, BlockPos pos) {
         Object live = ((TickerViews.ChunkTickers) level.getChunkAt(pos)).localtime$tickersInLevel().get(pos);
@@ -1887,7 +1841,7 @@ public final class BlockEntityStepGameTests {
         return sb.toString();
     }
 
-    /** One test's fixture: the shared {@link TestFixture}, the owner with an active field, blocks and a step counter. */
+    /** One test's fixture: the {@link TestFixture}, the owner with an active field, blocks and a step counter. */
     private static final class Setup {
         final GameTestHelper helper;
         final TestFixture fx;
@@ -1900,8 +1854,7 @@ public final class BlockEntityStepGameTests {
             this.helper = helper;
             this.blocks = new PlacedBlocks(helper.getLevel());
             this.fx = new TestFixture(helper);
-            // Runs before the fixture's own clean-up: restores blocks and the observer on every outcome, including a
-            // failure outside a step or a timeout.
+            // Restores blocks and the observer on every outcome, including a timeout.
             fx.onCleanup(this::cleanupOwn);
             this.owner = fx.player(true);
             fx.activate(owner, rate);
@@ -1952,10 +1905,7 @@ public final class BlockEntityStepGameTests {
             return new BlockPos[] {inside, outside};
         }
 
-        /**
-         * A furnace kept busy (lit, cooking) for the whole test, so it is a step counter that a mod putting idle block
-         * entities to sleep (Lithium) leaves awake. Steps are counted the same way; only the furnace's work differs.
-         */
+        /** A furnace kept cooking for the whole test: a step counter that Lithium never puts to sleep. */
         BlockEntity placeBusyFurnace(BlockPos pos) {
             BlockEntity be = blocks.place(pos, Blocks.FURNACE.defaultBlockState());
             keepBusy(be);

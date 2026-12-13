@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import org.junit.jupiter.api.Test;
 
 class AllowanceWindowTest {
-    /** Unit W3c, rule R8: the vehicle's squared-distance limit grows with the square of the allowance. */
+    /** The vehicle's squared-distance limit grows with the square of the allowance. */
     @Test
     void vehicleLimitGrowsWithTheSquareOfTheAllowance() {
         assertEquals(100.0, AllowanceWindow.vehicleBudget(100.0, 1));
@@ -49,7 +49,6 @@ class AllowanceWindowTest {
         assertEquals(8, w.max(0), "negative ticks work too");
     }
 
-    /** Rule V1. */
     @Test
     void packetCapScalesWithTheAllowance() {
         assertEquals(5, AllowanceWindow.packetCap(5, 1), "normal");
@@ -60,7 +59,6 @@ class AllowanceWindowTest {
         assertEquals(Integer.MAX_VALUE, AllowanceWindow.packetCap(5, Integer.MAX_VALUE));
     }
 
-    /** Rule V2. */
     @Test
     void miningSlackIsTheStepsBeyondTheFirst() {
         assertEquals(0, AllowanceWindow.miningSlack(0), "slow rate, waiting tick");
@@ -73,7 +71,7 @@ class AllowanceWindowTest {
     /** Dirt with a stone shovel: 4 / 0.5 / 30 per step, accepted at STOP from 3 steps (0.8 >= 0.7). */
     private static final float DIRT_STONE_SHOVEL = 4.0F / 0.5F / 30.0F;
 
-    /** Rule V2, round 2 (review point 4): one budget per player per server tick, shared by its STOP actions. */
+    /** One budget per player per server tick, shared by its STOP actions. */
     @Test
     void miningSlackIsOneBudgetPerServerTick() {
         AllowanceWindow w = new AllowanceWindow();
@@ -115,9 +113,8 @@ class AllowanceWindowTest {
     }
 
     /**
-     * Rule V1, round 2 (review point 6): vanilla refuses a packet when {@code d10 - d9 > budget * i}, {@code d10} the
-     * squared distance from the tick's first position and {@code i} the packets this tick; the budget is now scaled
-     * by S.
+     * Vanilla refuses a packet when {@code d10 - d9 > budget * i}, {@code d10} the squared distance from the tick's
+     * first position and {@code i} the packets this tick; the budget is scaled by S.
      */
     @Test
     void movementBudgetFollowsTheAllowance() {
@@ -126,7 +123,7 @@ class AllowanceWindowTest {
         assertEquals(300.0F, AllowanceWindow.movementBudget(300.0F, 1));
         assertEquals(800.0F, AllowanceWindow.movementBudget(100.0F, 8));
         assertEquals(2400.0F, AllowanceWindow.movementBudget(300.0F, 8), "gliding");
-        // The review's example: 8x, eight steps down of 3.7 blocks each in one server tick, velocity^2 at most 16.
+        // 8x, eight steps down of 3.7 blocks each in one server tick, velocity^2 at most 16.
         int s = 8;
         int packets = 8;
         double d10 = Math.pow(8 * 3.7, 2); // 876.16
@@ -144,7 +141,7 @@ class AllowanceWindowTest {
         assertEquals(true, refused(900.0, 0.0, AllowanceWindow.movementBudget(100.0F, s), 1, s));
     }
 
-    /** Vanilla's "moved too quickly" test with the packet cap and budget of rule V1. */
+    /** Vanilla's "moved too quickly" test with the scaled packet cap and budget. */
     private static boolean refused(double d10, double d9, float budget, int packets, int allowance) {
         int i = packets;
         if (i > AllowanceWindow.packetCap(AllowanceWindow.VANILLA_PACKET_CAP, allowance)) {
@@ -154,7 +151,7 @@ class AllowanceWindowTest {
     }
 
     /**
-     * Rule V2 with vanilla's STOP check {@code progress * (j + 1) >= 0.7}: a block broken by a stone shovel (dirt,
+     * With vanilla's STOP check {@code progress * (j + 1) >= 0.7}: a block broken by a stone shovel (dirt,
      * 0.2667 per step, 4 steps) with START and STOP in the same server tick is accepted at 4x and 8x, not at 1x.
      */
     @Test

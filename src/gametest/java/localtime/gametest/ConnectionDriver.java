@@ -21,29 +21,10 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
 /**
- * Test-only: runs the connection path of GameTest mock players, which the server itself never runs.
- *
- * <p><b>Why.</b> {@code GameTestHelper.makeMockServerPlayerInLevel} (and the player factory in
- * {@link PlayerStepGameTests}, which copies it) gives the player a {@code Connection} on an {@code EmbeddedChannel}
- * and places it through {@code PlayerList.placeNewPlayer}. That connection is never added to
- * {@code ServerConnectionListener.connections} (only the Netty channel initialisers add to that list), so
- * {@code ServerConnectionListener.tick} never ticks it and {@code ServerPlayer.doTick} is never called for a mock
- * player. The level path ({@code ServerPlayer.tick} from the entity loop) does run for it.
- *
- * <p><b>What this does.</b> For each driven player, once per server tick, at the end of the tick of the last level in
- * {@code MinecraftServer.getAllLevels()} order ({@code LevelTickEvent.Post}, lowest priority): it calls
- * {@code Connection.tick()} on the player's connection, the call {@code ServerConnectionListener.tick} makes for a
- * real connection, which runs {@code ServerGamePacketListenerImpl.tick} (resetPosition, {@code doTick},
- * {@code absMoveTo(firstGood...)}, keepalive, ...). In vanilla the connection tick runs after every level has ticked
- * and before {@code PlayerList.tick}; the only code between the end of the last level tick and that point is other
- * {@code LevelTickEvent.Post} listeners, so the order relative to the level path is the real one. Differences from a
- * real connection: there is no client, so no packet ever arrives (no movement, no actions unless a test calls a handler
- * itself); the driver reads every packet the server queued on the embedded channel and counts health packets; it
- * answers each keepalive challenge immediately with the matching {@code ServerboundKeepAlivePacket}, as a
- * client would, so a test longer than 30 seconds is not kicked; and the real path for real clients is not exercised.
- *
- * <p>Tasks registered with {@link #afterEachServerTick} run right after the driven connection ticks, so they see the
- * state at the end of the server's player work for that tick.
+ * Runs the connection path of mock players, which the server never ticks: their connection is not in the server's
+ * connection list, so {@code ServerPlayer.doTick} never runs. Once per server tick, after the last level's tick (where
+ * vanilla ticks connections), it calls {@code Connection.tick()}, counts health packets and answers keepalives so long
+ * tests are not kicked. No client packet ever arrives. Tasks from {@link #afterEachServerTick} run right after.
  */
 final class ConnectionDriver {
     private static boolean registered;
@@ -86,7 +67,6 @@ final class ConnectionDriver {
         return d;
     }
 
-    /** Stops driving {@code player}. */
     static void stop(ServerPlayer player) {
         DRIVEN.removeIf(d -> d.player == player);
     }

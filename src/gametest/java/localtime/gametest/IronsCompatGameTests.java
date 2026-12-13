@@ -8,13 +8,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * Unit W7a: compatibility check next to the real Iron's Spells 'n Spellbooks, in its own GameTest namespace
- * ({@code -PgameTestNamespaces=localtime_irons} with the mod jar in {@code -PpackMods}). Iron's Spells cannot take
- * GameTest mock players, so this class creates none. Everything of Iron's is reached by reflection: the build has no
- * dependency on it.
- *
- * <p>Template: NeoForge both filters tests by and resolves templates in the test's template namespace, so this
- * namespace has its own copy of the 1x1x1 air template, {@code data/localtime_irons/structure/empty.nbt}.
+ * Checks the Iron's Spells bridge against the real mod, in its own namespace
+ * ({@code -PgameTestNamespaces=localtime_irons} with the jar in {@code -PpackMods}). Iron's cannot take mock players,
+ * so none is created, and it is reached only by reflection. NeoForge resolves templates in the test's namespace, so
+ * this one has its own copy of {@code empty.nbt}.
  */
 @GameTestHolder(IronsCompatGameTests.NAMESPACE)
 @PrefixGameTestTemplate(false)
@@ -25,9 +22,8 @@ public final class IronsCompatGameTests {
     }
 
     /**
-     * {@code IronsSpellbooks.MAGIC_MANAGER} implements {@link MagicTicker} (the compat mixin applied, with its shadow of
-     * {@code tick(Level)}); one {@code tick(level)} through that interface runs hooks H1 and H2 once each.
-     * {@code PlayerRecasts} is loaded so that H3 is applied (checked with javap and the injection count of the run).
+     * Iron's magic manager implements {@link MagicTicker}, so the compat mixin applied; one {@code tick(level)} runs
+     * the players hook and the tick-count hook once each. {@code PlayerRecasts} is loaded so its hook is applied too.
      */
     @GameTest(template = "empty", batch = "localtime_irons_compat")
     public static void bridgeHooksApplyToIronsSpells(GameTestHelper helper) {

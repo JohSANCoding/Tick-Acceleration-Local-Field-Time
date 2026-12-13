@@ -98,7 +98,7 @@ class RelativeClockTest {
         assertThrows(IllegalArgumentException.class, () -> RelativeClock.convertPhase(0, 0, 8));
     }
 
-    /** Rule C4: the client's world-time advance runs 4 / clientRate times per client tick on average. */
+    /** The client's world-time advance runs 4 / clientRate times per client tick on average. */
     @Test
     void worldTimeRunsAtTheServersPace() {
         for (int clientRate : RATES) {

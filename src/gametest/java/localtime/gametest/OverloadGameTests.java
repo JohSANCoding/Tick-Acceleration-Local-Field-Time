@@ -20,12 +20,9 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for unit W5a, overload protection. A test clock replaces the one the extra rounds are timed with
- * ({@link LevelStepper#setClockForTests}): it advances by a fixed amount on every read, so each tick's extra rounds
- * report exactly that amount. The budget is overridden ({@link FieldManager#setOverloadBudgetForTests}). Both are
- * global, so each test has its own batch and restores both in its clean-up.
- *
- * <p>The subject is a still pig 2 blocks from the owner's feet, in a 4x field: every tick has extra rounds.
+ * Covers overload protection. A test clock that advances a fixed amount per read times the extra rounds, so each tick
+ * reports exactly that amount, and the budget is overridden; both are global, so each test has its own batch and
+ * restores them in clean-up. Rig: a still pig 2 blocks from the owner in a 4x field, so every tick has extra rounds.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -39,10 +36,8 @@ public final class OverloadGameTests {
     }
 
     /**
-     * Rules O1 to O6: 20 ms per tick against a 5 ms budget. The field is switched off at the tick boundary after the
-     * window fills (41 ticks after activation, give or take the test ticker's position), the trip is counted once, the
-     * owner gets one chat message with the average and the budget, the level's index and stepper are gone. The owner
-     * may switch the field on again at once, and the overload trips again after another full window.
+     * 20 ms per tick against a 5 ms budget: the field goes off when the window fills (about 41 ticks after activation,
+     * give or take the test ticker's position) with one message. It may be switched on again at once and trips again.
      */
     @GameTest(template = "empty", batch = "localtime_overload_trip", timeoutTicks = TIMEOUT)
     public static void sustainedOverloadSwitchesTheFieldOffAndTellsTheOwner(GameTestHelper helper) {
@@ -62,7 +57,7 @@ public final class OverloadGameTests {
                     helper.assertFalse(LevelStepper.isActive(s.level()), "no stepper after the trip");
                     helper.assertValueEqual(s.messages.size(), 1, "messages to the owner");
                     helper.assertValueEqual(s.messages.get(0), List.of("20.0", "5"), "message arguments");
-                    activatedAt[0] = s.activate(); // O6: no cooldown, no refusal
+                    activatedAt[0] = s.activate(); // no cooldown, no refusal
                 }))
                 .thenWaitUntil(() -> offAt[1] = s.awaitOff())
                 .thenExecute(s.fx.step(() -> {
@@ -76,13 +71,13 @@ public final class OverloadGameTests {
                 .thenSucceed();
     }
 
-    /** Rule O2: 2 ms per tick against a 5 ms budget: the field stays on for three windows, nothing trips. */
+    /** 2 ms per tick against a 5 ms budget: the field stays on for three windows. */
     @GameTest(template = "empty", batch = "localtime_overload_under", timeoutTicks = TIMEOUT)
     public static void underTheBudgetTheFieldStaysOn(GameTestHelper helper) {
         staysOn(helper, new Scene(helper, 2 * MS, 5));
     }
 
-    /** Rule O3: budget 0 is off: 1000 ms per tick never trips. */
+    /** Budget 0 turns protection off: even 1000 ms per tick never trips. */
     @GameTest(template = "empty", batch = "localtime_overload_disabled", timeoutTicks = TIMEOUT)
     public static void budgetZeroNeverTrips(GameTestHelper helper) {
         staysOn(helper, new Scene(helper, 1000 * MS, 0));

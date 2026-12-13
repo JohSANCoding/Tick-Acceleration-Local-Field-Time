@@ -23,29 +23,11 @@ import net.neoforged.neoforge.event.tick.EntityTickEvent;
 import net.neoforged.neoforge.event.tick.LevelTickEvent;
 
 /**
- * Test-only observers on the game bus, for the entity stepping GameTests. The listeners are registered on first use
- * (only when a GameTest runs) and do nothing while no recorder or task is active.
- *
- * <ul>
- * <li>A {@link Recorder} logs, for a set of watched entities, every {@link EntityTickEvent.Pre} (fired by
- * {@code ServerLevel.tickNonPassenger} for a root and by NeoForge's {@code Entity.rideTick} for a passenger, once per
- * real tick) with the level's game time, and counts every
- * {@link MobDespawnEvent} (fired by each {@code Mob.checkDespawn}).</li>
- * <li>{@link #everyLevelTick} runs a task at the start ({@code LevelTickEvent.Pre}, normal priority, so after the
- * field snapshot) or end ({@code LevelTickEvent.Post}) of each tick of one level until it returns true. These run even
- * while the server is frozen, when the GameTest ticker itself does not.</li>
- * <li>{@link #everyEntityTick} runs a task at each {@link EntityTickEvent.Pre} or {@link EntityTickEvent.Post} of one
- * entity until it returns true, so a test can act in the middle of a level tick (between two entities' turns, or
- * during a given round of an entity).</li>
- * <li>{@link #everyDespawnCheck} runs a task at each {@link MobDespawnEvent} of one entity, that is inside vanilla's
- * per-entity body before its vehicle check.</li>
- * <li>A {@link DispatchLog} logs every step {@code LevelStepper}'s dispatch rule allows to a watched entity, with its
- * round (the observer is installed on first use and stays; it does nothing while no log is active).</li>
- * </ul>
- *
- * <p>A task that throws is stopped, the error is kept for {@link #takeError()} and logged, and the server keeps running.
- * Each task, recorder and log registered while a test's rig has set {@link #sendCancellationsTo} is cancelled in that
- * test's clean-up, also when the test timed out before the task completed; a task registration returns its handle.
+ * Observers on the game bus for the stepping GameTests: a {@link Recorder} of real entity ticks (one
+ * {@link EntityTickEvent.Pre} per tick, root or passenger) and despawn checks, a {@link DispatchLog} of the steps the
+ * dispatch rule allows, and tasks run at level ticks (also while the server is frozen), entity ticks, dispatches or
+ * despawn checks, so a test can act in the middle of a level tick. A task that throws is stopped and its error kept;
+ * everything registered during a test is cancelled in its clean-up.
  */
 final class TickProbe {
     private static boolean registered;
@@ -102,10 +84,7 @@ final class TickProbe {
     record Dispatch(long gameTime, Entity entity, int round) {
     }
 
-    /**
-     * Logs, for a set of watched entities, every step {@link LevelStepper}'s dispatch rule allows (through
-     * {@link LevelStepper#setDispatchObserver}), with its round.
-     */
+    /** Logs every step the dispatch rule allows a watched entity, with its round. */
     static final class DispatchLog {
         private final Set<Entity> watched = Collections.newSetFromMap(new IdentityHashMap<>());
         final List<Dispatch> dispatches = new ArrayList<>();
@@ -161,11 +140,7 @@ final class TickProbe {
         return CANCELLATIONS.register(() -> DESPAWN_TASKS.removeIf(t -> t == task));
     }
 
-    /**
-     * Runs {@code body} at each {@link EntityTickEvent.Pre} ({@code post == false}) or {@link EntityTickEvent.Post} of
-     * {@code entity} (one per real tick of it, as a root or as a passenger) until it returns true. A body that throws is
-     * stopped and its error kept for {@link #takeError()}.
-     */
+    /** Runs {@code body} at the start or end of each real tick of {@code entity} until it returns true. */
     static Runnable everyEntityTick(Entity entity, boolean post, BooleanSupplier body) {
         register();
         EntityTask task = new EntityTask(entity, post, body);
@@ -181,7 +156,10 @@ final class TickProbe {
         return r;
     }
 
-    /** Runs {@code body} at the start ({@code post == false}) or end of each tick of {@code level} until it returns true. */
+    /**
+     * Runs {@code body} at the start (after the field snapshot) or end of each tick of {@code level} until it returns
+     * true.
+     */
     static Runnable everyLevelTick(ServerLevel level, boolean post, BooleanSupplier body) {
         register();
         Task task = new Task(level, post, body);
@@ -225,10 +203,7 @@ final class TickProbe {
 
     private static final List<DispatchTask> DISPATCH_TASKS = new ArrayList<>();
 
-    /**
-     * Runs {@code body} with the round at each step {@link LevelStepper}'s dispatch rule allows {@code entity} (before
-     * that step runs), until it returns true. A body that throws is stopped and its error kept for {@link #takeError()}.
-     */
+    /** Runs {@code body} with the round before each step the dispatch rule allows {@code entity}, until it is done. */
     static Runnable everyDispatch(Entity entity, IntPredicate body) {
         register();
         DispatchTask task = new DispatchTask(entity, body);

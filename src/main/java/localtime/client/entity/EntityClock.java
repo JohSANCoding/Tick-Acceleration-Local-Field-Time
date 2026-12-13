@@ -4,21 +4,13 @@ import localtime.rate.StepClock;
 import localtime.time.RelativeClock;
 
 /**
- * The client's clock for one governed root entity (unit W6a, rules C2 to C4): its phase on the quarter-step clock, what
- * the last client tick earned, and what the renderer needs to draw it this tick. Created at phase 0 on the first client
- * tick the entity is governed; kept, phase included, while it stays governed, also across a change of field or rate;
- * dropped by {@link EntityClockTable} when it is not governed. Since unit W3b the clock runs relative to the client's
- * own rate ({@code clientRate}, one client tick per local step of the local player): an entity at rate {@code r} takes
- * {@code r / clientRate} steps per client tick on average, and a change of the client's rate converts the phase.
- *
- * <p>Per client tick: {@link #advance} once, then the entity is ticked {@link #calls} times, then {@link #classify}
- * with its state after the tick, then, if {@link #needsClip}, {@link #limitLead} with the first block hit along its
- * next step. Each frame until the next client tick: {@link #partialTick} and {@link #cameraX} etc.
- *
- * <p>No Minecraft types, so this is testable on a plain JVM. Not thread-safe; client main thread only.
+ * The client's clock for one governed root entity, relative to the client's rate: an entity at rate {@code r} takes
+ * {@code r / clientRate} steps per client tick on average. Kept, phase included, while the entity stays governed.
+ * Per client tick: {@link #advance}, then {@link #calls} vanilla ticks, {@link #classify}, and {@link #limitLead} if
+ * {@link #needsClip}; each frame, {@link #partialTick} and the camera offsets. Pure; client main thread only.
  */
 public final class EntityClock {
-    /** How the entity is drawn at a slow rate. */
+    /** How the entity is drawn at a slow rate ({@link DrawRule}). */
     public enum Kind {
         /** Not a projectile: the last step is spread over the ticks to the next one. */
         LAG,
@@ -50,25 +42,23 @@ public final class EntityClock {
             this.selfMoving = selfMoving;
         }
 
-        /** Whether the client moves this kind by itself. */
         public boolean selfMoving() {
             return selfMoving;
         }
     }
 
-    /** Vanilla calls of one root in one client tick, at most (unit W3b, rule C2). */
+    /** Vanilla calls of one root in one client tick, at most. */
     public static final int MAX_CALLS = 32;
 
     private int phase;
     private int phaseBefore;
     private int steps;
     private int rate = StepClock.QUARTERS_PER_STEP;
-    /** The client's rate the phase is measured against (unit W3b): one client tick is {@code base} quarters. */
+    /** The client's rate the phase is measured against: one client tick is {@code base} quarters. */
     private int base = StepClock.QUARTERS_PER_STEP;
     /**
-     * Whether a step has been taken at a slow rate since the clock was created or last advanced at a rate that is not
-     * slow. Only such a step may be spread by lag drawing: after a tick that is not slow the old-position fields hold
-     * the start of that tick's whole movement (rule C3), which must not be drawn again.
+     * Whether a step was taken at a slow rate since creation or the last tick that was not slow. Only such a step may
+     * be spread by lag drawing: after a tick that was not slow, the old-position fields span that tick's movement.
      */
     private boolean slowStepTaken;
 
@@ -81,18 +71,15 @@ public final class EntityClock {
     /** The table's tick in which this clock was last governed. */
     long lastTick;
 
-    /** {@link #advance(int, int)} with the client at normal speed (4 quarters): the server's rule, {@link StepClock}. */
+    /** {@link #advance(int, int)} with the client at normal speed: the server's rule. */
     public int advance(int rateQuarters) {
         return advance(rateQuarters, StepClock.QUARTERS_PER_STEP);
     }
 
     /**
-     * Advances the clock by one client tick of a client at {@code clientRate} quarters, for an entity at
-     * {@code rateQuarters}, and returns the steps earned ({@link RelativeClock}: {@code units = phase + rate},
-     * {@code steps = units div clientRate}, {@code phase = units mod clientRate}). A change of {@code clientRate}
-     * converts the phase to the new base, {@code floor(phase * clientRate / oldBase)} ({@link RelativeClock#convertPhase}),
-     * so a lead-drawn projectile keeps the fraction of a step it was drawn ahead; lag drawing holds (partial 1) until the
-     * next slow step, as after any tick that is not slow, because its partial anticipates one tick at the old base.
+     * Advances by one client tick and returns the steps earned ({@link RelativeClock}). A change of client rate
+     * converts the phase, so a lead-drawn projectile keeps its fraction of a step; lag drawing holds until the next
+     * slow step, because its partial anticipated a tick at the old rate.
      */
     public int advance(int rateQuarters, int clientRate) {
         if (clientRate != base) {
@@ -113,20 +100,15 @@ public final class EntityClock {
     }
 
     /**
-     * How many times vanilla's per-entity tick runs for {@code steps} earned (rule C3): {@code steps} only for a root
-     * the client moves by itself and that carries no passenger; at most 1 for every other root (a living entity, whose
-     * combined movement the server already sends; a boat or minecart, whose packet interpolation and passengers a
-     * repeated tick would run ahead; anything carrying a passenger, whose passengers vanilla ticks on every call).
-     * Never more than {@link #MAX_CALLS}.
+     * How many times vanilla's per-entity tick runs for {@code steps} earned: all of them only for a self-moving root
+     * without passengers; at most 1 otherwise, since a living entity's movement comes from the server, a vehicle's
+     * interpolation would run ahead, and vanilla ticks passengers on every call.
      */
     public static int calls(int steps, Mover mover, boolean hasPassengers) {
         return Math.min(MAX_CALLS, mover.selfMoving() && !hasPassengers ? steps : Math.min(steps, 1));
     }
 
-    /**
-     * Records how the entity is drawn, from its state after this client tick: whether it is a projectile, whether it
-     * is stuck in the ground, and its velocity per step. Resets the lead limit to a whole step.
-     */
+    /** Records how the entity is drawn, from its state after this client tick; resets the lead limit to one step. */
     public void classify(boolean projectile, boolean stuck, double vx, double vy, double vz) {
         this.vx = vx;
         this.vy = vy;
@@ -146,10 +128,7 @@ public final class EntityClock {
         return kind == Kind.LEAD && steps == 0 && DrawRule.slow(rate, base);
     }
 
-    /**
-     * Limits the lead to the first block hit ({@code hx, hy, hz}) on the step from the entity's position
-     * ({@code fx, fy, fz}) along its velocity.
-     */
+    /** Limits the lead to the first block hit h on the step from the entity's position f along its velocity. */
     public void limitLead(double fx, double fy, double fz, double hx, double hy, double hz) {
         leadLimit = DrawRule.fractionAlong(fx, fy, fz, vx, vy, vz, hx, hy, hz);
     }
@@ -171,10 +150,7 @@ public final class EntityClock {
         return kind == Kind.LEAD ? DrawRule.leadShift(phaseBefore, rate, base, steps, leadLimit, pt) : 0.0;
     }
 
-    /**
-     * The camera x to pass to the renderer so that the entity is drawn shifted: the renderer subtracts the camera
-     * position from the entity position, so the camera moves the other way.
-     */
+    /** The camera x that draws the entity shifted: the renderer subtracts the camera, so it moves the other way. */
     public double cameraX(double camX, float pt) {
         return camX - vx * shiftFraction(pt);
     }
@@ -203,7 +179,6 @@ public final class EntityClock {
         return rate;
     }
 
-    /** The client's rate the phase is measured against. */
     public int base() {
         return base;
     }

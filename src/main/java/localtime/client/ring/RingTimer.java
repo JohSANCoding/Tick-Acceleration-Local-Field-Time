@@ -1,20 +1,13 @@
 package localtime.client.ring;
 
 /**
- * When to show the radius ring (Local-Time.md, page 2, "Feedback": "A brief wireframe ring marks the radius on
- * change. Offer a persistent outline"). Pure; driven with the server's view of the own field once per client tick and
- * with the real time once per frame.
- *
- * <p>A change of the own field (turned on, rate changed, turned off) starts a ring of {@link #DURATION_MILLIS}
- * milliseconds of real time, fading out over the last {@link #FADE_MILLIS}. The client's tick rate follows the field
- * (D31), so the ring is timed in real time, not in client ticks: it lasts 1.5 s at every rate. Time while the game is
- * paused is not counted ({@link #advance}). With the persistent option the ring also stays visible, at full strength,
- * for as long as the own field is on.
+ * When to show the radius ring. Pure. A change of the own field (on, rate, off) starts a ring that lasts
+ * {@link #DURATION_MILLIS} of unpaused real time and fades over the last {@link #FADE_MILLIS}; it is timed in real
+ * time because the client's tick rate follows the field. With the persistent option the ring also stays at full
+ * strength while the own field is on.
  */
 public final class RingTimer {
-    /** How long a ring stays after a change, in milliseconds of unpaused real time (30 ticks at 20 per second). */
     public static final long DURATION_MILLIS = 1500L;
-    /** Over how many of the last milliseconds the ring fades out (10 ticks at 20 per second). */
     public static final long FADE_MILLIS = 500L;
 
     private boolean active;
@@ -34,9 +27,8 @@ public final class RingTimer {
     private long startedAt;
 
     /**
-     * Moves the timer's clock to the real time {@code realMillis} (any monotonic millisecond clock). The time since the
-     * last call counts towards the ring's life unless {@code paused}. Called once per frame and before each
-     * {@link #tick}; calling it more often changes nothing.
+     * Moves the clock to {@code realMillis}; the time since the last call counts unless {@code paused}. Calling it more
+     * often changes nothing.
      */
     public void advance(long realMillis, boolean paused) {
         if (haveReal) {
@@ -50,8 +42,8 @@ public final class RingTimer {
     }
 
     /**
-     * Once per client tick: the own field's state as the server reports it, and the server's radius (0 if unknown,
-     * in which case the last known radius is kept). A change starts the ring at the clock's current time.
+     * Once per client tick: the own field's state as the server reports it, and the radius (0 keeps the last known).
+     * A change starts the ring.
      */
     public void tick(boolean active, int rateQuarters, int radius) {
         int rate = active ? rateQuarters : 0;
@@ -81,10 +73,8 @@ public final class RingTimer {
     }
 
     /**
-     * The local player was replaced (respawn or dimension change): the ring belonged to the old place. Ends any ring,
-     * the persistent outline included, at once, and the next {@link #tick} records the own field's state as it finds it without starting a ring, so
-     * the state the client drops on a transfer does not read as "turned off" at the arrival point. Changes after that
-     * tick ring as usual. The radius, a server setting, is kept.
+     * Respawn or dimension change: ends any ring at once, and the next {@link #tick} takes the own field's state
+     * without a ring, so the state dropped on a transfer does not read as "turned off" on arrival. Keeps the radius.
      */
     public void onClone() {
         active = false;
@@ -94,7 +84,6 @@ public final class RingTimer {
         settling = true;
     }
 
-    /** Whether a ring should be drawn now. */
     public boolean visible(boolean persistent) {
         return radius > 0 && (remainingMillis() > 0 || (persistent && active));
     }
@@ -119,7 +108,7 @@ public final class RingTimer {
         return persistent && active ? rate : shownRate;
     }
 
-    /** The ring's radius in blocks; 0 if none known. */
+    /** The radius in blocks; 0 if none known. */
     public int radius() {
         return radius;
     }

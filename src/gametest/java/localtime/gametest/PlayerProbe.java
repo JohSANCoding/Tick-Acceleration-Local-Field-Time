@@ -16,15 +16,9 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 /**
- * Test-only observers of {@code Player.tick()} runs, through NeoForge's {@link PlayerTickEvent} (fired at the start and
- * end of {@code Player.tick}, so once per local simulation step of a server player). Listeners are registered on first
- * use and do nothing while nothing is watched.
- *
- * <ul>
- * <li>{@link #steps} counts every {@code Player.tick} run of a player since it was first watched.</li>
- * <li>A {@link Trace} runs an optional action at the start of each of the next {@code limit} steps of a player and
- * records a sample after each of them, so two players can be compared after equal local steps.</li>
- * </ul>
+ * Observes {@code Player.tick()} runs through {@link PlayerTickEvent}, which fires once per local step of a server
+ * player. {@link #steps} counts runs since a player was watched; a {@link Trace} runs an action before and records a
+ * sample after each of a player's next steps, so two players can be compared after equal local steps.
  */
 final class PlayerProbe {
     private static boolean registered;

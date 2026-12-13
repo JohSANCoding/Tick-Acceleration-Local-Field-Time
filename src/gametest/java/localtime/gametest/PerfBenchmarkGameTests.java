@@ -75,35 +75,23 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * Performance benchmark (unit W5 profile), in its own GameTest namespace so it never runs in the ordinary
- * {@code localtime} run:
- *
- * <pre>
- * tools\gradle.ps1 runGameTestServer -PgameTestNamespaces=localtime_perf --console=plain
- * </pre>
- *
- * <p>It measures the server tick wall time ({@code ServerTickEvent.Pre} at highest priority to
- * {@code ServerTickEvent.Post} at lowest priority, {@link System#nanoTime()}) of scenes built from code, with and
- * without a field, and logs every result on lines starting {@code [PERF]}. The mode is read from the first word of
- * {@code localtime_perf.txt} in the server's working directory ({@code run/}); without that file it is {@code full}:
+ * Performance benchmark, in its own GameTest namespace so the ordinary run skips it:
+ * {@code tools\gradle.ps1 runGameTestServer -PgameTestNamespaces=localtime_perf --console=plain}. It measures server
+ * tick wall time of scenes built from code, with and without a field, and logs lines starting {@code [PERF]}. The mode
+ * is the first word of {@code run/localtime_perf.txt}, else {@code full}:
  *
  * <ul>
- * <li>{@code full}: empty world, mob pen (none, 1/4x, 2x, 4x, 8x), machine room (same), both scenes (none, far field
- * at 8x, one 4x field on each scene); 3 rounds in rotated order; 300 warm-up and 600 measured ticks each.</li>
- * <li>{@code profile}: mob pen 8x, machine room 8x, distant field 8x, once each, with a Flight Recorder recording
- * (execution samples every 2 ms, allocation samples) over 1200 measured ticks, dumped to {@code run/prof-*.jfr} and
- * analysed in process.</li>
+ * <li>{@code full}: empty world, mob pen and machine room (none, 1/4x, 2x, 4x, 8x), both scenes (none, far field at
+ * 8x, a 4x field on each); 3 rounds in rotated order; 300 warm-up and 600 measured ticks each.</li>
+ * <li>{@code profile}: mob pen, machine room and distant field at 8x, each with a Flight Recorder recording over 1200
+ * ticks, dumped to {@code run/prof-*.jfr} and analysed in process.</li>
  * <li>{@code lithium}: mob pen and machine room, none and 8x, 3 rounds (for a run with other mods loaded).</li>
  * <li>{@code quick}: as full with 20 + 40 ticks and one round (to check the scenes).</li>
  * </ul>
  *
- * <p>Overload protection is switched off for the whole run ({@link FieldManager#setOverloadBudgetForTests}); every
- * measurement asserts at its end that the expected fields are still on with their rate and that no overload trip
- * happened. Natural mob spawning, cramming damage, the daylight cycle (fixed at noon) and the weather cycle are
- * switched off for the run, randomTickSpeed (0 on the GameTest server) is set to vanilla's 3, and all are restored
- * afterwards. A measurement during which other processes used more than
- * {@value #BUSY} of all CPUs (machine load minus this process's load, from the platform OperatingSystemMXBean) is
- * logged as {@code DISCARDED} and repeated. Each scene is left to settle for 600 ticks after it is built.
+ * <p>Overload protection, mob spawning, cramming, daylight (fixed at noon) and weather are off for the run and
+ * randomTickSpeed is vanilla's 3; all are restored afterwards. Each measurement checks its fields are still on, and is
+ * repeated if other processes used more than {@value #BUSY} of all CPUs.
  */
 @GameTestHolder(PerfBenchmarkGameTests.NAMESPACE)
 @PrefixGameTestTemplate(false)
@@ -567,10 +555,9 @@ public final class PerfBenchmarkGameTests {
         }
 
         /**
-         * Machine room around the owner's feet {@code c} (owner on a stone at y-1): 10x10 farmland at y-1 (four water
-         * sources, the owner's stone) with wheat at y0; 64 furnaces at y+2 (8x8); 16 smokers at y+3 (4x4); 16 rings of 4
-         * hoppers (64) at y-3, each ring passing items round; four repeater clocks (3x3 rings of 4 repeaters and 4 dust
-         * corners) at y-5 on stone at y-6.
+         * Machine room around the owner's feet {@code c}: 10x10 farmland with wheat at y-1 (four water sources, the
+         * owner's stone); 64 furnaces at y+2; 16 smokers at y+3; 16 rings of 4 hoppers at y-3, each passing items
+         * round; four 3x3 repeater clocks at y-5 on stone.
          */
         private void buildRoom(BlockPos c) {
             clear(c);

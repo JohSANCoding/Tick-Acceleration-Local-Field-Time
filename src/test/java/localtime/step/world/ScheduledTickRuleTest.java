@@ -94,7 +94,7 @@ class ScheduledTickRuleTest {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // The invariant, on a model queue that applies S1 to S5 tick by tick
+    // The invariant, on a model queue that applies the rules tick by tick
 
     @Test
     void fourTimesFromRoundOneFromExtraRoundsAndAcrossTicks() {
@@ -255,7 +255,7 @@ class ScheduledTickRuleTest {
 
     /**
      * One queue of a level, a set of fields with field clocks, and positions governed by a field or by none. Each
-     * {@link #tick()} applies S1, vanilla's round one, S3/S4 in rounds 2 and up, and S5, using the rule functions.
+     * {@link #tick()} holds, runs vanilla's round one, pulls in rounds 2 and up and rebases, using the rule functions.
      * Every entry records the local time of its position when it was scheduled and its delay; {@link #assertAllOnTime}
      * checks that it fired at exactly that local time plus its delay.
      */
@@ -403,7 +403,7 @@ class ScheduledTickRuleTest {
 
         void tick() {
             if (!running) {
-                return; // frozen: vanilla advances no game time and runs no scheduled work; S7: nothing moves
+                return; // frozen: vanilla advances no game time and runs no scheduled work; nothing moves
             }
             k++;
             ticks++;
@@ -417,13 +417,13 @@ class ScheduledTickRuleTest {
                 maxN = Math.max(maxN, steps[f]);
             }
             boolean driver = maxN >= 2;
-            // S1, once, before collection.
+            // Hold the entries at zero-step positions, once, before collection.
             for (Entry e : queue.values()) {
                 if (ScheduledTickRule.held(n(e.pos))) {
                     e.trigger = ScheduledTickRule.hold(e.trigger, k);
                 }
             }
-            // S2: vanilla's round one.
+            // Vanilla's round one.
             round = 1;
             runPending(1);
             List<Entry> due = new ArrayList<>();
@@ -434,7 +434,7 @@ class ScheduledTickRuleTest {
             }
             ScheduledTickRule.orderAndLimit(due, INTRA, limit);
             fire(due);
-            // S3 / S4.
+            // Rounds 2 and up pull the entries due at each position's local time.
             for (int r = 2; driver && r <= maxN; r++) {
                 round = r;
                 runPending(r);
@@ -447,7 +447,7 @@ class ScheduledTickRuleTest {
                 ScheduledTickRule.orderAndLimit(due, INTRA, limit);
                 fire(due);
             }
-            // S5.
+            // End-of-tick rebase: each entry shifts by its position's steps minus one.
             if (driver) {
                 for (Entry e : queue.values()) {
                     e.trigger -= ScheduledTickRule.rebaseShift(n(e.pos));

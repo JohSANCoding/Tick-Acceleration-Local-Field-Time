@@ -14,14 +14,10 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 /**
- * Draws the wireframe ring marking the own field's radius. Client only.
- *
- * <p>The ring is a horizontal circle of the field's radius around the field's centre, the feet of the local player's
- * root vehicle, interpolated with the frame's partial tick. It is drawn in {@link RenderLevelStageEvent} (game bus) at
- * {@link RenderLevelStageEvent.Stage#AFTER_BLOCK_ENTITIES} into the shared buffer source with
- * {@link RenderType#lines()}, exactly as vanilla draws the block hit outline: {@code LevelRenderer.renderLevel} fires
- * that stage and then, in both the Fabulous and the Fast/Fancy branch, flushes {@code RenderType.lines()} itself before
- * translucent geometry. Nothing is allocated per frame beyond the vertices.
+ * Draws the wireframe ring marking the own field's radius: a horizontal circle around the feet of the local player's
+ * root vehicle. It is drawn at {@code AFTER_BLOCK_ENTITIES} into the shared buffer with {@link RenderType#lines()},
+ * like vanilla's block outline, because {@code renderLevel} flushes that buffer after this stage in both the Fabulous
+ * and the Fast/Fancy branch.
  */
 public final class FieldRing {
     private static final RingTimer TIMER = new RingTimer();
@@ -37,10 +33,7 @@ public final class FieldRing {
         TIMER.tick(ClientFields.isOwnFieldActive(), ClientFields.ownRateQuarters(), ClientFields.radius());
     }
 
-    /**
-     * Once per frame: the ring's life runs on real time, whatever the client's tick rate, and stops while the game is
-     * paused ({@code Minecraft.isPaused()}, which {@code Minecraft.runTick} sets for a pause screen in single player).
-     */
+    /** Once per frame: the ring's life runs on real time, whatever the client's tick rate, and stops while paused. */
     public static void frame() {
         advance();
     }
@@ -54,7 +47,7 @@ public final class FieldRing {
         TIMER.reset();
     }
 
-    /** Respawn or dimension change: no ring carries over (see {@link RingTimer#onClone}). */
+    /** Respawn or dimension change: no ring carries over. */
     public static void onClone() {
         TIMER.onClone();
     }
@@ -88,9 +81,8 @@ public final class FieldRing {
         }
 
         Entity root = mc.player.getRootVehicle();
-        // The partial tick vanilla renders this entity with (LevelRenderer.renderLevel:
-        // getGameTimeDeltaPartialTick(!tickRateManager.isEntityFrozen(entity))): under /tick freeze the player and
-        // anything carrying a player are not frozen and keep moving smoothly, where "false" would give 1.0.
+        // The partial tick vanilla renders this entity with: under /tick freeze a player and its vehicle are not frozen
+        // and keep moving smoothly.
         float partialTick = event.getPartialTick()
                 .getGameTimeDeltaPartialTick(!mc.level.tickRateManager().isEntityFrozen(root));
         Vec3 camera = event.getCamera().getPosition();

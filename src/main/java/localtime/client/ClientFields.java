@@ -19,17 +19,15 @@ import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;
 
 /**
- * Client-side entry point for field state: the game's {@link ClientFieldState}, kept up to date from the server's
- * messages and the client's connection events, and the queries and request sending that controls and HUD use.
- * Client only; call from the client main thread.
+ * The game's {@link ClientFieldState}, kept up to date from the server's messages and connection events, with the
+ * queries and request sending the controls and HUD use. Client main thread only.
  */
 public final class ClientFields {
     private static final ClientFieldState STATE = new ClientFieldState();
 
     /**
-     * Applies the server's messages; installed with {@code Network.setClientHandler} by {@link LocalTimeClient}. A
-     * message whose connection is not the client's current one (a callback queued before logout and run after it, or
-     * after the next login) is dropped, so it cannot write into another session's state.
+     * Applies the server's messages. A message from another connection than the current one (queued before a logout
+     * and run after it) is dropped, so it cannot write into another session's state.
      */
     static final ClientboundHandler HANDLER = new ClientboundHandler() {
         @Override
@@ -58,12 +56,10 @@ public final class ClientFields {
     private ClientFields() {
     }
 
-    /** The state model. */
     public static ClientFieldState state() {
         return STATE;
     }
 
-    /** Whether the local player's own field is on. */
     public static boolean isOwnFieldActive() {
         return STATE.isOwnFieldActive();
     }
@@ -73,7 +69,7 @@ public final class ClientFields {
         return STATE.ownRateQuarters();
     }
 
-    /** The server's usable preset rates in quarter-steps, in order; may be empty (D11). */
+    /** The server's usable preset rates in quarter-steps, in order; may be empty. */
     public static List<Integer> usableRates() {
         return STATE.usableRates();
     }
@@ -83,10 +79,7 @@ public final class ClientFields {
         return STATE.radius();
     }
 
-    /**
-     * The current dimension's fields as last sent, centred at their owners' root vehicles where the client tracks
-     * them; empty when there is no level. Includes the local player's own entry as the list has it.
-     */
+    /** The current dimension's fields centred at their owners' root vehicles, where the client tracks them. */
     public static List<Field> locatedFields() {
         ClientLevel level = Minecraft.getInstance().level;
         if (level == null) {
@@ -96,9 +89,8 @@ public final class ClientFields {
     }
 
     /**
-     * Sends a field request with the next sequence number. {@code on} with {@code rateQuarters} (a usable rate, 1 to
-     * 2048) turns the field on or changes its rate; {@code on == false} turns it off and ignores
-     * {@code rateQuarters}. Returns the sequence number sent, or empty if there is no connection that can carry it.
+     * Sends a request to turn the field on at {@code rateQuarters} (or change its rate), or off. Returns the sequence
+     * sent, or empty if no connection can carry it.
      */
     public static OptionalInt sendRequest(boolean on, int rateQuarters) {
         ClientPacketListener connection = Minecraft.getInstance().getConnection();
@@ -125,11 +117,7 @@ public final class ClientFields {
         STATE.onDimension(dimensionId(event.getNewPlayer().level()));
     }
 
-    /**
-     * Whether {@code connection} is the client's current game connection: the connection of
-     * {@code Minecraft.getConnection()}, which is the local player's packet listener and is {@code null} when there is
-     * no player (after logout). Each login creates a new {@link Connection}.
-     */
+    /** Whether {@code connection} is the current game connection; there is none after logout. */
     private static boolean isCurrent(Connection connection) {
         ClientPacketListener current = Minecraft.getInstance().getConnection();
         return ClientFieldState.isCurrentSession(connection, current == null ? null : current.getConnection());

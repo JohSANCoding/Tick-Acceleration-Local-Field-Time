@@ -9,20 +9,9 @@ import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 
 /**
- * Connects the {@link TapLatch} to the game (unit W3b, review point 2). Client only, client main thread only.
- *
- * <ul>
- *   <li>{@link InputEvent.Key} and {@link InputEvent.MouseButton.Post} (game bus): NeoForge fires them after vanilla
- *       handled the physical event ({@code KeyboardHandler.keyPress} and {@code MouseHandler.onPress} call
- *       {@code KeyMapping.set(key, true)} for a press only with no screen open and no debug chord). A GLFW PRESS whose
- *       key is the jump (sneak) mapping's key and after which that mapping is down is a press of it.</li>
- *   <li>{@link MovementInputUpdateEvent} (game bus): fired in {@code LocalPlayer.aiStep} right after
- *       {@code input.tick}, once per local-player tick; the latched keys are applied to the sampled input.</li>
- * </ul>
- *
- * <p>Only while the client runs slower than normal ({@link ClientRate#quarters()} below 4): at normal and fast rates,
- * and with no field at all, vanilla's sampling is left exactly as it is, and a tap pending when the client stops being
- * slow is dropped at the next tick.
+ * Connects the {@link TapLatch} to the game, only while the client runs slower than normal. A GLFW PRESS of the jump
+ * or sneak mapping's key, after which the mapping is down, is latched; the latch is applied in
+ * {@link MovementInputUpdateEvent}, which fires right after vanilla samples the input once per local-player tick.
  */
 public final class MovementTaps {
     private static final TapLatch LATCH = new TapLatch();

@@ -26,14 +26,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for unit W7a (Iron's Spells bridge), without Iron's Spells. A {@link Fake} stands in for Iron's
- * {@code MagicManager}: its {@code tick(level)} does what Iron's does, through the bridge's public methods (the values
- * the compat hooks H1, H2 and H3 would modify), and counts per player the calls, mana pulses and recast advance. The
- * test plays the part of Iron's own level-tick listener ({@code LevelTickEvent.Pre}, normal priority) and forces the
- * bridge on through its test-only hooks; all are restored in clean-up.
- *
- * <p>Players are survival mock players driven by {@link ConnectionDriver} (see {@link PlayerStepGameTests}): the
- * subject owns the field, the control stands 48 blocks away in the same level, outside it. Each test has its own batch.
+ * Covers the Iron's Spells bridge without Iron's: a {@link Fake} {@code MagicManager} calls the bridge where the compat
+ * hooks would and counts per player its calls, mana pulses and recast advance; the test plays Iron's level-tick
+ * listener and forces the bridge on, all undone in clean-up. Rig ({@link PlayerStepGameTests}'s): the subject owns the
+ * field, the control stands 48 blocks away outside it.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -44,7 +40,6 @@ public final class IronsBridgeGameTests {
     private IronsBridgeGameTests() {
     }
 
-    /** Per player counts of the fake's work. */
     static final class Counts {
         int calls;
         int pulses;
@@ -171,9 +166,8 @@ public final class IronsBridgeGameTests {
     }
 
     /**
-     * Per server tick (sampled after the driven connection ticks): each player's living steps and fake calls in that
-     * tick, and whether that tick's ordinary pass saw a field in the level. {@code onTick} runs after each sample with
-     * the number of ticks recorded so far.
+     * Per server tick, after the connection ticks: each player's living steps and fake calls, and whether the ordinary
+     * pass saw a field. {@code onTick} runs after each sample with the number of ticks recorded.
      */
     static final class Record {
         final Fake fake;
@@ -262,10 +256,8 @@ public final class IronsBridgeGameTests {
     // 1. 4x field
 
     /**
-     * 4x field, 20 ticks from the first tick of the field: the subject takes 80 living steps and gets 80 calls, all
-     * from driven steps, each inside one of its own living steps, as many per tick as living steps; mana pulses on its
-     * 10th, 20th ... 80th magic step (8) and recasts advance on every 2nd (40 x 2 = 80). The control, in the same level
-     * outside the field, is driven too (its level has a field), one step per tick: 20 calls, 2 pulses, recast 20.
+     * 20 ticks at 4x: 80 living steps, 80 calls each inside its own step, a pulse every 10th magic step (8), recast
+     * every 2nd (40 x 2 = 80). The control, driven too because its level has a field: 20 calls, 2 pulses, recast 20.
      */
     @GameTest(template = "empty", batch = "localtime_irons_bridge_fast", timeoutTicks = 400)
     public static void fastFieldDrivesMagicPerLivingStep(GameTestHelper helper) {
@@ -310,9 +302,8 @@ public final class IronsBridgeGameTests {
     // 2. 1/4x field
 
     /**
-     * 1/4x field, 40 ticks from the first tick of the field (the owner starts from phase 0: one living step every 4th
-     * tick, 10 in all): 10 calls, all inside its own steps; 1 pulse (magic step 10); recast advances on steps 2, 4, 6,
-     * 8 and 10: 10.
+     * 40 ticks at 1/4x from phase 0 give 10 living steps: 10 calls inside its own steps, 1 pulse (magic step 10),
+     * recast on steps 2, 4, 6, 8 and 10 (10).
      */
     @GameTest(template = "empty", batch = "localtime_irons_bridge_quarter", timeoutTicks = 400)
     public static void slowFieldDrivesMagicPerLivingStep(GameTestHelper helper) {
@@ -348,13 +339,13 @@ public final class IronsBridgeGameTests {
     // ------------------------------------------------------------------------------------------------------------
     // 3. No field, 4. switch off
 
-    /** No field in the level, 20 ticks: the pass list comes back unchanged; one ordinary call per tick each. */
+    /** No field in the level: the pass list comes back unchanged; one ordinary call per tick each. */
     @GameTest(template = "empty", batch = "localtime_irons_bridge_none", timeoutTicks = 400)
     public static void noFieldLeavesIronsPassAlone(GameTestHelper helper) {
         ordinaryOnly(helper, false);
     }
 
-    /** {@code ironsSpellsFollowField} false (test override) with a 4x field: one ordinary call per tick each. */
+    /** {@code ironsSpellsFollowField} false with a 4x field: one ordinary call per tick each. */
     @GameTest(template = "empty", batch = "localtime_irons_bridge_off", timeoutTicks = 400)
     public static void switchOffLeavesIronsPassAlone(GameTestHelper helper) {
         ordinaryOnly(helper, true);
@@ -405,10 +396,8 @@ public final class IronsBridgeGameTests {
     // 5. Field switched on and off during the run
 
     /**
-     * 40 recorded ticks: a 4x field is switched on after tick 10 and off after tick 30 (at the end of those ticks, so
-     * the level's index has the field in ticks 11 to 30). For every tick and player: calls equal that player's living
-     * steps in that tick when the tick's ordinary pass saw a field, and 1 otherwise; the 1x control gets exactly 1 call
-     * in every tick (never 0, never 2).
+     * A 4x field is in the index for ticks 11 to 30 of 40. Each player's calls equal its living steps in ticks whose
+     * ordinary pass saw a field and 1 otherwise; the 1x control gets exactly 1 every tick, never 0 or 2.
      */
     @GameTest(template = "empty", batch = "localtime_irons_bridge_toggle", timeoutTicks = 400)
     public static void fieldOnAndOffKeepsOneMechanismPerTick(GameTestHelper helper) {
@@ -459,7 +448,7 @@ public final class IronsBridgeGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // 6. Review fix 1: a teleport made inside a driven step is not put back by the step's position wrapper
+    // 6. A teleport made inside a driven step is not put back by the step's position wrapper
 
     /** 4x field: the fake teleports the subject 5 blocks east in the first driven step of a tick (a round step). */
     @GameTest(template = "empty", batch = "localtime_irons_bridge_tp_first", timeoutTicks = 400)
@@ -474,11 +463,9 @@ public final class IronsBridgeGameTests {
     }
 
     /**
-     * In the third tick of a 4x field the fake calls {@code teleportTo(x + 5, y, z)} once, in the tick's first or last
-     * driven step. There is a floor at the destination, and the mock client never acknowledges the teleport. The
-     * server-side position must be the destination at the end of that step's wrapper (for the first step: at the start
-     * of the next living step; for the last: after the connection tick), at the end of that server tick and at the end
-     * of the next one.
+     * In the third tick of a 4x field the fake teleports the subject 5 blocks east, onto a floor, in the first or last
+     * driven step; the mock client never acknowledges it. The position must be the destination after that step's
+     * wrapper, at the end of the tick and at the end of the next.
      */
     private static void teleportStays(GameTestHelper helper, boolean first) {
         Rig rig = new Rig(helper);
@@ -560,14 +547,12 @@ public final class IronsBridgeGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // 7. Review fix 2: a 1x player's mana pulse and recast phase do not shift when a field appears or disappears
+    // 7. A 1x player's mana pulse and recast phase do not shift when a field appears or disappears
 
     /**
-     * A 1x control 48 blocks from the subject's 4x field. The field is in the level's index for ticks A to A + 4, where
-     * A % 10 == 8 (so the window holds a tick whose count is a multiple of 10), and again for B to B + 4, where
-     * B % 10 == 1 (no multiple of 10). Over every recorded tick (before, during, between and after the windows) the
-     * control gets exactly one call, a pulse exactly when the tick count Iron's own pass reads is a multiple of 10, and
-     * a recast advance exactly when the game time it reads is even.
+     * The field is in the index for ticks A to A + 4 with A % 10 == 8 (the window holds a multiple of 10) and B to
+     * B + 4 with B % 10 == 1 (none). In every tick the 1x control gets one call, a pulse exactly when the tick count
+     * Iron's pass reads is a multiple of 10, and a recast advance exactly when the game time it reads is even.
      */
     @GameTest(template = "empty", batch = "localtime_irons_bridge_phase", timeoutTicks = 400)
     public static void oneTimesPlayerKeepsPulseAndRecastPhase(GameTestHelper helper) {

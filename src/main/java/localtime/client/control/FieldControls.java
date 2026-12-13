@@ -10,17 +10,9 @@ import localtime.net.FieldReply;
 import localtime.net.RejectionReason;
 
 /**
- * What the toggle and cycle keys do (Local-Time.md, page 2, "G · Toggle field", "V · Cycle preset"). Pure: works on
- * a {@link ClientFieldState} and three small interfaces, so it is tested on a plain JVM; the game's instance is wired
- * in {@code ClientPresentation}.
- *
- * <p><b>Believed state.</b> While a request this class sent is awaiting its reply, the next key press is decided from
- * what that request asked for, not from the last confirmed state, so two quick toggles mean on then off (page 6,
- * "rapid toggles"). Once the reply has arrived, the server's state is used again. Nothing here changes what the HUD
- * shows: the HUD reads only server state.
- *
- * <p><b>Empty usable list</b> (DECISIONS.md, D11): toggling on and cycling only show a message; turning off is always
- * sent when the field is believed on.
+ * What the toggle and cycle keys do; pure, so it is unit-tested. While a request awaits its reply, the next press is
+ * decided from what that request asked for, so two quick toggles mean on then off; the HUD still shows only server
+ * state. With no usable rates, toggling on and cycling only show a message; turning off is always sent.
  */
 public final class FieldControls {
     /** Sends a field request; returns the sequence number sent, or empty if it could not be sent. */
@@ -116,7 +108,7 @@ public final class FieldControls {
         }
     }
 
-    /** Once per frame (unit W3b; formerly per client tick): reports a newly arrived rejected reply to the player. */
+    /** Once per frame: reports a newly arrived rejected reply to the player. */
     public void tick() {
         FieldReply reply = state.lastReply();
         if (reply != null && reply != lastSeenReply) {
@@ -152,7 +144,6 @@ public final class FieldControls {
         return usable.get(i < 0 ? 0 : (i + 1) % usable.size());
     }
 
-    /** The message for a rejection reason. */
     static Message rejectionMessage(RejectionReason reason) {
         return Message.of(switch (reason) {
             case NOT_AUTHORISED -> "localtime.rejected.not_authorised";

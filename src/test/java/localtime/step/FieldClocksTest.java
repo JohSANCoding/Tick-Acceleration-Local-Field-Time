@@ -33,7 +33,7 @@ class FieldClocksTest {
         assertArrayEquals(new int[] {1, 2, 3, 0, 1, 2, 3, 0}, after);
     }
 
-    /** W4c, S11: the field's cumulative local steps before each tick, frozen ticks adding none, reset with the clock. */
+    /** The field's cumulative local steps before each tick, frozen ticks adding none, reset with the clock. */
     @Test
     void elapsedStepsCountTheFieldsLocalTime() {
         FieldClocks clocks = new FieldClocks();
@@ -148,7 +148,7 @@ class FieldClocksTest {
         }
     }
 
-    /** What finding F1 was: clocks started at phase 0 one tick apart never step on the same tick at 1/4x. */
+    /** Why tickers use the field's clock: own clocks started at phase 0 one tick apart never step together at 1/4x. */
     @Test
     void clocksStartedAtPhaseZeroOneTickApartWouldNotShareTicks() {
         TickerClock first = new TickerClock();

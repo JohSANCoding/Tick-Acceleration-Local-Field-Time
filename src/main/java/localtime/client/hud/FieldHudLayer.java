@@ -18,16 +18,10 @@ import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
 
 /**
- * The status line above the hotbar ("FAST 4× · 8 m"). Client only.
- *
- * <p>The line is chosen once per client tick ({@link #tick}) from server state and kept as a component, rebuilt only
- * when the line changes; the layer only draws it. Position: centred, one line above the action-bar message. Vanilla (with NeoForge's {@code leftHeight}
- * and {@code rightHeight}) puts the selected-item name with its top at {@code height - max(M, 59)} and centres the
- * action-bar message on {@code height - max(M + 9, 68)}, where {@code M} is the height of the hearts/armour and
- * food/air/mount-health stacks. This line's top is {@value #GAP_ABOVE_OVERLAY} pixels above that centre, so it clears
- * the action-bar text and its backdrop, the item name below it and the status bars however many rows they have. The
- * layer is registered directly below {@link VanillaGuiLayers#OVERLAY_MESSAGE}, so it sees the same final
- * {@code leftHeight}/{@code rightHeight} as the action bar.
+ * The status line above the hotbar ("FAST 4× · 8 m"), chosen once per client tick from server state. It is drawn
+ * centred above the action-bar message, which vanilla centres on {@code height - max(M + 9, 68)} with {@code M} the
+ * taller status-bar stack, so it clears the action bar, the item name and the status bars however many rows they have.
+ * Registered directly below the action-bar layer so it sees the same final {@code leftHeight}/{@code rightHeight}.
  */
 public final class FieldHudLayer {
     public static final ResourceLocation ID = ResourceLocation.fromNamespaceAndPath(LocalTime.MODID, "field_status");
@@ -51,9 +45,8 @@ public final class FieldHudLayer {
     }
 
     /**
-     * Once per client tick: resolves which field governs the local player (it moves, and so do the others) from the
-     * server's state, with the current own state substituted ({@link HudLine#resolve}). The component is rebuilt only
-     * when the line changes. Nothing is computed while the HUD line is turned off.
+     * Once per client tick: resolves the field governing the local player ({@link HudLine#resolve}) and rebuilds the
+     * component only when the line changes. Nothing is computed while the HUD line is turned off.
      */
     public static void tick(Minecraft mc) {
         if (mc.player == null || mc.level == null || !showHud()) {
@@ -76,7 +69,6 @@ public final class FieldHudLayer {
         line = null;
     }
 
-    /** A translatable component for a message. */
     public static Component toComponent(Message message) {
         return Component.translatable(message.key(), message.args().toArray());
     }
