@@ -47,7 +47,7 @@ public final class MountedPlayerGameTests {
      * Over 8 more ticks the horse's and the rider's counters rise by 4 per tick and the rider takes 4 living steps per
      * tick (the control: 1 each), and the rider's level-path items of rounds 2 to 4 run 3 times per tick.
      */
-    @GameTest(template = "empty", batch = "localtime_w3c_horse_fast", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "localtime_mounted_horse_fast", timeoutTicks = 400)
     public static void controlledHorseAtFourTimes(GameTestHelper helper) {
         PlayerStepGameTests.Rig rig = new PlayerStepGameTests.Rig(helper);
         ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), PlayerStepGameTests.Layout.FLOOR);
@@ -143,7 +143,7 @@ public final class MountedPlayerGameTests {
      * the clock (0, 0, 0, 1, four times): on the zero-step ticks nothing of the group ticks, the horse included. The
      * control takes 1 of each per tick.
      */
-    @GameTest(template = "empty", batch = "localtime_w3c_horse_quarter", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "localtime_mounted_horse_quarter", timeoutTicks = 400)
     public static void controlledHorseAtQuarterRate(GameTestHelper helper) {
         PlayerStepGameTests.Rig rig = new PlayerStepGameTests.Rig(helper);
         ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), PlayerStepGameTests.Layout.FLOOR);
@@ -195,7 +195,7 @@ public final class MountedPlayerGameTests {
      * absolute coordinates (about 1e-15 per operation); 1e-6 is far above that and far below any real difference (a
      * single missing or extra step changes the distance by about 0.15).
      */
-    @GameTest(template = "empty", batch = "localtime_w3c_minecart", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "localtime_mounted_minecart", timeoutTicks = 400)
     public static void minecartRiderAtFourTimesMatchesTheControlAfterEqualSteps(GameTestHelper helper) {
         PlayerStepGameTests.Rig rig = new PlayerStepGameTests.Rig(helper);
         BlockPos[] start = {rig.subjectFeet().west(4), rig.controlFeet().west(4)};
@@ -287,7 +287,7 @@ public final class MountedPlayerGameTests {
      * sneak dismount the rider and the horse take one step each (the horse's round one before the dismount; nothing
      * after it), and the next tick is 4 again. No tick has more than its decision.
      */
-    @GameTest(template = "empty", batch = "localtime_w3c_board", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "localtime_mounted_board_and_dismount", timeoutTicks = 400)
     public static void boardingAndDismountingKeepEveryTicksSteps(GameTestHelper helper) {
         PlayerStepGameTests.Rig rig = new PlayerStepGameTests.Rig(helper);
         ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), PlayerStepGameTests.Layout.FLOOR);
@@ -343,7 +343,7 @@ public final class MountedPlayerGameTests {
      * Case 6, rule R1: two players in one boat inside the owner's 4x field (the owner is one of them) are an ordinary
      * group: both players and the boat take one step per tick, as outside every field.
      */
-    @GameTest(template = "empty", batch = "localtime_w3c_two_players", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "localtime_mounted_two_players", timeoutTicks = 400)
     public static void twoPlayersInOneBoatStayOrdinary(GameTestHelper helper) {
         PlayerStepGameTests.Rig rig = new PlayerStepGameTests.Rig(helper);
         ServerPlayer owner = rig.player("lt-owner", true, rig.subjectFeet(), PlayerStepGameTests.Layout.FLOOR);

@@ -123,7 +123,7 @@ public final class BrainTimeGameTests {
                     helper.assertValueEqual(after[1][0], 10L, "own time of the control over 10 ticks");
                     helper.assertValueEqual(steps[0][1] - steps[0][0], 10, "steps after the field is off");
                     helper.assertValueEqual(OwnTime.offsetOf(v[0]), offsetAtOff[0], "the offset is kept");
-                    LocalTime.LOGGER.info("W4d own time 4x: offset kept {} after the field was switched off",
+                    LocalTime.LOGGER.info("BRAIN-TIME own time 4x: offset kept {} after the field was switched off",
                             offsetAtOff[0]);
                 }))
                 .thenExecute(fx::cleanup)
@@ -219,7 +219,7 @@ public final class BrainTimeGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(b[0].runs.size() >= 1 && b[1].runs.size() >= 1,
                         "waiting for one complete run each"))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d behaviour duration at {}: inside runs {} (steps {}), control runs {} "
+                    LocalTime.LOGGER.info("BRAIN-TIME behaviour duration at {}: inside runs {} (steps {}), control runs {} "
                             + "(steps {})", name, b[0].runs, b[0].runSteps, b[1].runs, b[1].runSteps);
                     helper.assertValueEqual(b[1].runs.get(0), TICKS_PER_RUN, "tick calls per run at 1x (control)");
                     helper.assertValueEqual(b[0].runs.get(0), TICKS_PER_RUN, "tick calls per run at " + name);
@@ -365,7 +365,7 @@ public final class BrainTimeGameTests {
                     naturalStop[1] = b[0].stops;
                 }))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d behaviour arguments: own-time calls {}, other {} (first {} own {} world "
+                    LocalTime.LOGGER.info("BRAIN-TIME behaviour arguments: own-time calls {}, other {} (first {} own {} world "
                             + "{}); starts {} canStillUse {} ticks {} stops {} (natural {}, after stopAll {}), stopAll's "
                             + "value {} own {}; trigger world {} other {}; offset {}; runs {}", b[0].ownTimeCalls,
                             b[0].otherTimeCalls, b[0].firstOther, b[0].firstOtherOwn, b[0].firstOtherWorld, b[0].starts,
@@ -461,7 +461,7 @@ public final class BrainTimeGameTests {
                         || (got[0][0] >= 0 && got[0][1] >= 0 && got[1][0] >= 0 && got[1][1] >= 0),
                         "waiting for both villagers' claims"))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d AcquirePoi: ticks after placing to home/job site: inside {}/{}, control "
+                    LocalTime.LOGGER.info("BRAIN-TIME AcquirePoi: ticks after placing to home/job site: inside {}/{}, control "
                             + "{}/{} (-1: none); inside offset {}", d(got[0][0], placed[0]), d(got[0][1], placed[0]),
                             d(got[1][0], placed[0]), d(got[1][1], placed[0]), OwnTime.offsetOf(v[0]));
                     String[] what = {"home", "job site"};
@@ -563,7 +563,7 @@ public final class BrainTimeGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(own[0][1] != 0L, "window running"))
                 .thenWaitUntil(() -> helper.assertTrue(b[0].runs.size() >= 1, "waiting for one complete run"))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d passenger: steps {}, own time {} over 20 ticks, runs {}, riding {}",
+                    LocalTime.LOGGER.info("BRAIN-TIME passenger: steps {}, own time {} over 20 ticks, runs {}, riding {}",
                             steps[0][1] - steps[0][0], own[0][1] - own[0][0], b[0].runs, v[0].getVehicle() == cart[0]);
                     helper.assertTrue(v[0].getVehicle() == cart[0], "still riding");
                     helper.assertValueEqual(steps[0][1] - steps[0][0], 80, "passenger steps at 4x over 20 ticks");
@@ -620,7 +620,7 @@ public final class BrainTimeGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(log[0].runs.size() >= 1 && log[1].runs.size() >= 1,
                         "waiting for one complete SonicBoom run each"))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d warden at {}: inside booms per run {} (run steps {}), control {} ({})",
+                    LocalTime.LOGGER.info("BRAIN-TIME warden at {}: inside booms per run {} (run steps {}), control {} ({})",
                             name, log[0].runs, log[0].runSteps, log[1].runs, log[1].runSteps);
                     helper.assertValueEqual(log[1].runs.get(0), 1, "booms in the first run at 1x (control)");
                     helper.assertValueEqual(log[0].runs.get(0), 1, "booms in the first run at " + name);
@@ -721,7 +721,7 @@ public final class BrainTimeGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(probe[0].startStep >= 0 && probe[1].startStep >= 0,
                         "waiting for both goals to start"))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d melee gate: inside {} steps / {} ticks, control {} steps / {} ticks",
+                    LocalTime.LOGGER.info("BRAIN-TIME melee gate: inside {} steps / {} ticks, control {} steps / {} ticks",
                             probe[0].startStep - probe[0].firstStep, probe[0].startGame - probe[0].firstGame,
                             probe[1].startStep - probe[1].firstStep, probe[1].startGame - probe[1].firstGame);
                     helper.assertValueEqual(probe[1].startStep - probe[1].firstStep, 20, "control: steps to re-check");
@@ -953,7 +953,7 @@ public final class BrainTimeGameTests {
                 .thenWaitUntil(() -> fx.assertEntityTicking(v[0][0], v[0][1], v[1][0], v[1][1]))
                 .thenWaitUntil(() -> helper.assertTrue(w[0].done && w[1].done, "waiting for births"))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d villagers breed at {}: inside {}; control {}", name, w[0], w[1]);
+                    LocalTime.LOGGER.info("BRAIN-TIME villagers breed at {}: inside {}; control {}", name, w[0], w[1]);
                     helper.assertValueEqual(w[0].babies, 1, "babies of the pair at " + name);
                     helper.assertValueEqual(w[1].babies, 1, "babies of the control pair");
                     helper.assertTrue(w[0].steps >= 275 && w[0].steps <= 324,
@@ -1022,7 +1022,7 @@ public final class BrainTimeGameTests {
                 }))
                 .thenWaitUntil(() -> helper.assertTrue(w[0].done && w[1].done, "waiting for both kids"))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d goats breed at {}: inside {} ({} ticks from in-love); control {}", name,
+                    LocalTime.LOGGER.info("BRAIN-TIME goats breed at {}: inside {} ({} ticks from in-love); control {}", name,
                             w[0], w[0].birthTick - loveTick[0], w[1]);
                     helper.assertValueEqual(w[0].babies, 1, "kids of the pair at " + name);
                     helper.assertValueEqual(w[1].babies, 1, "kids of the control pair");
@@ -1145,7 +1145,7 @@ public final class BrainTimeGameTests {
                         + " " + digStart[2] + ", B checked " + bChecked[0] + ", running A " + s[0].getBrain().getRunningBehaviors()
                         + " C " + s[2].getBrain().getRunningBehaviors() + ", A activity " + s[0].getBrain().getActiveNonCoreActivity()))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d sniffer after {}: offsets A {} B {} C {}; dig starts {} {} {}; A cooldown {}"
+                    LocalTime.LOGGER.info("BRAIN-TIME sniffer after {}: offsets A {} B {} C {}; dig starts {} {} {}; A cooldown {}"
                             + ", C cooldown {}; B after interruption: {}", name, offsets[0], offsets[1], offsets[2],
                             digStart[0], digStart[1], digStart[2],
                             s[0].getBrain().hasMemoryValue(MemoryModuleType.SNIFF_COOLDOWN),
@@ -1238,7 +1238,7 @@ public final class BrainTimeGameTests {
                 }))
                 .thenWaitUntil(() -> helper.assertTrue(jump[0] >= 0 && jump[1] >= 0, "waiting for both jumps"))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d goat long jump: 8x {} own steps / {} ticks from start to jump, control {} "
+                    LocalTime.LOGGER.info("BRAIN-TIME goat long jump: 8x {} own steps / {} ticks from start to jump, control {} "
                             + "steps / {} ticks", jump[0] - start[0], jumpTick[0] - startTick[0], jump[1] - start[1],
                             jumpTick[1] - startTick[1]);
                     helper.assertValueEqual(jump[1] - start[1], 40, "1x: steps from start to jump");
@@ -1371,7 +1371,7 @@ public final class BrainTimeGameTests {
                 })))
                 .thenWaitUntil(() -> helper.assertTrue(ticks[0] >= 100, "waiting for 100 ticks of trading"))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d gossip over {} ticks: accepted {} (runs started A {} B {}; offsets {} and {}; stamps A {} B {} at "
+                    LocalTime.LOGGER.info("BRAIN-TIME gossip over {} ticks: accepted {} (runs started A {} B {}; offsets {} and {}; stamps A {} B {} at "
                             + "world {}), control accepted {} (stamps {} {} at world {})", ticks[0], accepted[0], starts[0], starts[1],
                             OwnTime.offsetOf(v[0][0]), OwnTime.offsetOf(v[0][1]), stamp[0][0], stamp[0][1], stamp[0][2],
                             accepted[1], stamp[1][0], stamp[1][1], stamp[1][2]);
@@ -1385,7 +1385,7 @@ public final class BrainTimeGameTests {
                         && fx.level().getGameTime() > boundaryTick[0] + 2
                         && fx.level().getGameTime() > boundaryTick[1] + 2, "waiting for the boundary ticks"))
                 .thenExecute(fx.step(() -> {
-                    LocalTime.LOGGER.info("W4d gossip boundary: stamps set to T - 1199 at T = {} and {}; accepted at T {} "
+                    LocalTime.LOGGER.info("BRAIN-TIME gossip boundary: stamps set to T - 1199 at T = {} and {}; accepted at T {} "
                             + "and {}, at T + 1 {} and {} (stamps {} {} at world {}; control {} {} at world {})",
                             boundaryTick[0], boundaryTick[1], atBoundary[0], atBoundary[1], afterBoundary[0],
                             afterBoundary[1], stamp[0][0], stamp[0][1], stamp[0][2], stamp[1][0], stamp[1][1],

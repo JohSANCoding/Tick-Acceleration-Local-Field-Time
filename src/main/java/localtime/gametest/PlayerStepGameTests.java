@@ -778,13 +778,13 @@ public final class PlayerStepGameTests {
                     rig.assertNoErrors();
                     helper.assertTrue(rider.getVehicle() == pig[0], "rider still mounted");
                     helper.assertTrue(spectator.isSpectator(), "spectator");
-                    helper.assertValueEqual(rec[0].steps(0), repeat(4, 8), "mounted player's steps per tick (W3c)");
-                    helper.assertValueEqual(rec[0].api(0), repeat(4, 8), "mounted player's stepsThisTick (W3c)");
+                    helper.assertValueEqual(rec[0].steps(0), repeat(4, 8), "mounted player's steps per tick");
+                    helper.assertValueEqual(rec[0].api(0), repeat(4, 8), "mounted player's stepsThisTick");
                     helper.assertValueEqual(rec[0].phase(0), repeat(0, 8), "mounted player's phase");
                     helper.assertValueEqual(rec[0].steps(1), repeat(1, 8), "spectator's steps per tick");
                     helper.assertValueEqual(rec[0].api(1), repeat(1, 8), "spectator's stepsThisTick");
                     helper.assertValueEqual(rec[0].api(2), repeat(4, 8), "the owner (not driven) is stepped");
-                    helper.assertValueEqual(pig[0].tickCount - pigTicks[0], 32, "the pig carrying its only player (W3c)");
+                    helper.assertValueEqual(pig[0].tickCount - pigTicks[0], 32, "the pig carrying its only player");
                 }))
                 .thenExecute(rig.fx::cleanup)
                 .thenSucceed();
@@ -1481,7 +1481,7 @@ public final class PlayerStepGameTests {
      * pigs, gives {@code A1 L B1 P}, vanilla's order of one tick; its first three entries also show that round one keeps
      * the player's place.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_order", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "localtime_player_living_order", timeoutTicks = 400)
     public static void livingStepsInterleaveWithEntityRounds(GameTestHelper helper) {
         Rig rig = new Rig(helper);
         ServerPlayer[] both = new ServerPlayer[2];
@@ -1572,7 +1572,7 @@ public final class PlayerStepGameTests {
      * use ticks). Round 4 must not be blocked, round 6 must; the control outside every field, doing the same check in
      * each of the next 8 server ticks, must give the same 8 answers and use-tick counts.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_shield", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "localtime_player_shield_eight", timeoutTicks = 400)
     public static void shieldBlocksFromTheSixthStepAtEightTimes(GameTestHelper helper) {
         Rig rig = new Rig(helper);
         ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
@@ -1627,7 +1627,7 @@ public final class PlayerStepGameTests {
      * subject's field sees 12, 11, 10 in rounds 1 to 3 (each round's level-path item has already run) and hits the
      * subject in round 3: a full hit (timer back to 20), as the control's pig's hit in the control's third tick.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_immunity", timeoutTicks = 600)
+    @GameTest(template = "empty", batch = "localtime_player_immunity_within_tick", timeoutTicks = 600)
     public static void hurtImmunityRunsOutWithinTheTickAtFourTimes(GameTestHelper helper) {
         immunity(helper, false, List.of("inv=12", "inv=11", "inv=10 hit: inv=20 hp=19.0"));
     }
@@ -1639,7 +1639,7 @@ public final class PlayerStepGameTests {
      * the control's pig in the control's ticks 1 to 3. The old order (every level-path item before the entities) gave
      * 13, 11, 10 and a full hit one step early.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_immunity_first", timeoutTicks = 600)
+    @GameTest(template = "empty", batch = "localtime_player_immunity_attacker_first", timeoutTicks = 600)
     public static void hurtImmunityFromAnAttackerBeforeThePlayer(GameTestHelper helper) {
         immunity(helper, true, List.of("inv=13", "inv=12", "inv=11 hit: inv=11 hp=19.0"));
     }
@@ -1714,7 +1714,7 @@ public final class PlayerStepGameTests {
      * subject's entry must be 7 steps away, as the control's is after its steps 2 to 4 (10 - 3); shifted as round 2 it
      * would be 8.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_living_schedule", timeoutTicks = 400)
+    @GameTest(template = "empty", batch = "localtime_player_living_schedule", timeoutTicks = 400)
     public static void tickScheduledInALivingStepBelongsToItsStep(GameTestHelper helper) {
         Rig rig = new Rig(helper);
         ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);

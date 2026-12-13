@@ -49,12 +49,12 @@ public final class ClientClockGameTests {
     private ClientClockGameTests() {
     }
 
-    @GameTest(template = "empty", batch = "localtime_w3b_quick_break_fast", timeoutTicks = 300)
+    @GameTest(template = "empty", batch = "localtime_mining_quick_break_fast", timeoutTicks = 300)
     public static void quickBreakAcceptedAtStopAtFourTimes(GameTestHelper helper) {
         quickBreak(helper, 16);
     }
 
-    @GameTest(template = "empty", batch = "localtime_w3b_quick_break_eight", timeoutTicks = 300)
+    @GameTest(template = "empty", batch = "localtime_mining_quick_break_eight", timeoutTicks = 300)
     public static void quickBreakAcceptedAtStopAtEightTimes(GameTestHelper helper) {
         quickBreak(helper, 32);
     }
@@ -117,7 +117,7 @@ public final class ClientClockGameTests {
      * extra steps and is accepted; the second would need 2 more but only 1 is left, so it is not accepted at STOP (it
      * is left to vanilla's delayed destroy).
      */
-    @GameTest(template = "empty", batch = "localtime_w3b_shared_slack", timeoutTicks = 300)
+    @GameTest(template = "empty", batch = "localtime_mining_shared_slack", timeoutTicks = 300)
     public static void miningSlackSharedAcrossBlocksInOneServerTick(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerLevel level = helper.getLevel();
@@ -181,7 +181,7 @@ public final class ClientClockGameTests {
      * Each break drops exactly one dirt and costs the shovel exactly one point of durability. The players are not
      * driven (no living step runs), so their ground state is only what the test sets.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_mining_accumulation", timeoutTicks = 900)
+    @GameTest(template = "empty", batch = "localtime_mining_accumulation", timeoutTicks = 900)
     public static void miningAccumulatesPerStepAtQuarterRate(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerLevel level = helper.getLevel();
@@ -292,7 +292,7 @@ public final class ClientClockGameTests {
      * </ol>
      * No planks and no dirt drop, and the shovel takes no damage, for either player.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_mining_block", timeoutTicks = 900)
+    @GameTest(template = "empty", batch = "localtime_mining_progress_per_block", timeoutTicks = 900)
     public static void miningProgressBelongsToTheBlockItWasEarnedOn(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerLevel level = helper.getLevel();
@@ -349,7 +349,7 @@ public final class ClientClockGameTests {
      * B's STOP right after is priced at 4 samples (1.067) and accepted, for the control as for the subject. One dirt
      * and one point of shovel damage per block.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_mining_overlap", timeoutTicks = 900)
+    @GameTest(template = "empty", batch = "localtime_mining_overlap", timeoutTicks = 900)
     public static void breakStartedDuringADelayedBreakKeepsItsSteps(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerLevel level = helper.getLevel();
@@ -398,7 +398,7 @@ public final class ClientClockGameTests {
      * vanilla prices the whole break at STOP's (air) speed, 8 x 0.0533 = 0.43, and refuses it, so the control is only
      * checked to do exactly that. The subject gets one dirt and one point of shovel damage per block.
      */
-    @GameTest(template = "empty", batch = "localtime_w3d_mining_overlap_speed", timeoutTicks = 900)
+    @GameTest(template = "empty", batch = "localtime_mining_overlap_priced_per_step", timeoutTicks = 900)
     public static void breakStartedDuringADelayedBreakIsPricedPerStep(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
         ServerLevel level = helper.getLevel();

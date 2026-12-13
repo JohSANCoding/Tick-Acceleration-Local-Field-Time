@@ -133,7 +133,7 @@ public final class ScheduledTickGameTests {
             s.helper.assertTrue(s.level().getBlockState(in.offset(2, 1, 0)).is(Blocks.IRON_BLOCK),
                     "inside: the block was not pulled back, found " + s.level().getBlockState(in.offset(2, 1, 0)));
             s.helper.assertTrue(s.level().getBlockState(in.offset(2, 2, 0)).isAir(), "inside: a block was left behind");
-            s.helper.assertTrue(run.lateSteps > 0, "no late block-entity step was taken (S10)");
+            s.helper.assertTrue(run.lateSteps > 0, "no late block-entity step was taken");
         };
         compare(helper, FAST, r, 24);
     }
@@ -296,7 +296,7 @@ public final class ScheduledTickGameTests {
                 })
                 .thenExecute(s.fx.step(() -> {
                     int d = released[1];
-                    LocalTime.LOGGER.info("W4c switch test: control {} / {}, inside A {}, inside B {}", released[1],
+                    LocalTime.LOGGER.info("SCHEDULED-TICK switch test: control {} / {}, inside A {}, inside B {}", released[1],
                             released[3], released[0], released[2]);
                     helper.assertValueEqual(d, 20, "vanilla stone button delay (control)");
                     helper.assertValueEqual(released[3], d, "control delay in phase 2");
@@ -748,7 +748,7 @@ public final class ScheduledTickGameTests {
                 changed |= !control.get(t).equals(control.get(0));
             }
             s.helper.assertTrue(changed, rig.name + ": the control machine never changed");
-            LocalTime.LOGGER.info("W4c {}: {} local times compared, steps {}", rig.name, compared, stepsSeen);
+            LocalTime.LOGGER.info("SCHEDULED-TICK {}: {} local times compared, steps {}", rig.name, compared, stepsSeen);
             if (rig.finalCheck != null) {
                 rig.finalCheck.check(s, this);
             }

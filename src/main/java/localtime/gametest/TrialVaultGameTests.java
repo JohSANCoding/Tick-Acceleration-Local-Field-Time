@@ -119,13 +119,13 @@ public final class TrialVaultGameTests {
     // 1. Own time counts calls
 
     /** In a 4x field own time advances by 80 over 20 ticks; outside by 20. After the field ends the offset stays. */
-    @GameTest(template = "empty", batch = "localtime_w4e_own_fast", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_own_time_fast", timeoutTicks = TIMEOUT)
     public static void ownTimeCountsCallsAtFourTimes(GameTestHelper helper) {
         ownTimeCountsCalls(helper, FAST, 20, 80);
     }
 
     /** In a 1/4x field own time advances by 10 over 40 ticks; outside by 40. After the field ends the offset stays. */
-    @GameTest(template = "empty", batch = "localtime_w4e_own_quarter", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_own_time_quarter", timeoutTicks = TIMEOUT)
     public static void ownTimeCountsCallsAtQuarterSpeed(GameTestHelper helper) {
         ownTimeCountsCalls(helper, QUARTER, 40, 10);
     }
@@ -201,7 +201,7 @@ public final class TrialVaultGameTests {
                     helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
                     String[] name = {"trial spawner in the field", "vault in the field", "trial spawner outside",
                             "vault outside"};
-                    LocalTime.LOGGER.info("W4e own time (rate {}, {} ticks): advance {} {} {} {}, calls {} {} {} {},"
+                    LocalTime.LOGGER.info("TRIAL-VAULT own time (rate {}, {} ticks): advance {} {} {} {}, calls {} {} {} {},"
                             + " offsets after the field {} {}", rate, ticks, own[ticks][0] - own[0][0],
                             own[ticks][1] - own[0][1], own[ticks][2] - own[0][2], own[ticks][3] - own[0][3],
                             calls[ticks][0] - calls[0][0], calls[ticks][1] - calls[0][1], calls[ticks][2] - calls[0][2],
@@ -252,13 +252,13 @@ public final class TrialVaultGameTests {
     // 2 to 4. Timelines, call by call, against a control outside the field
 
     /** Trial spawner and vault timelines in a 4x field equal their controls' call by call (test 2 and 3). */
-    @GameTest(template = "empty", batch = "localtime_w4e_timeline_fast", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_timeline_fast", timeoutTicks = TIMEOUT)
     public static void timelinesAtFourTimesMatchControl(GameTestHelper helper) {
         timeline(helper, FAST, false);
     }
 
     /** The same in a 1/4x field. */
-    @GameTest(template = "empty", batch = "localtime_w4e_timeline_quarter", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_timeline_quarter", timeoutTicks = TIMEOUT)
     public static void timelinesAtQuarterSpeedMatchControl(GameTestHelper helper) {
         timeline(helper, QUARTER, false);
     }
@@ -267,13 +267,13 @@ public final class TrialVaultGameTests {
      * Test 4: the 4x field is switched off while the trial spawner waits for its second spawn and the vault waits for
      * its second ejection; the remaining calls are unchanged and they finish at one call per tick.
      */
-    @GameTest(template = "empty", batch = "localtime_w4e_off_fast", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_off_fast", timeoutTicks = TIMEOUT)
     public static void fieldSwitchedOffMidwayAtFourTimes(GameTestHelper helper) {
         timeline(helper, FAST, true);
     }
 
     /** The same from a 1/4x field. */
-    @GameTest(template = "empty", batch = "localtime_w4e_off_quarter", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_off_quarter", timeoutTicks = TIMEOUT)
     public static void fieldSwitchedOffMidwayAtQuarterSpeed(GameTestHelper helper) {
         timeline(helper, QUARTER, true);
     }
@@ -412,7 +412,7 @@ public final class TrialVaultGameTests {
                             EJECTION_2, VAULT_DONE);
                     List<Integer> vaultSubject = vaultEvents(helper, trace[2], inserted[2], name[2]);
                     List<Integer> vaultControl = vaultEvents(helper, trace[3], inserted[3], name[3]);
-                    LocalTime.LOGGER.info("W4e timeline (rate {}, switch off {}): trial in {}, control {}; vault in {},"
+                    LocalTime.LOGGER.info("TRIAL-VAULT timeline (rate {}, switch off {}): trial in {}, control {}; vault in {},"
                             + " control {}; switched at {}; subject offsets {} and {}", rate, switchOff, trialSubject,
                             trialControl, vaultSubject, vaultControl, java.util.Arrays.toString(switchedAt),
                             BlockOwnTime.offsetOf(be[0]), BlockOwnTime.offsetOf(be[2]));
@@ -494,7 +494,7 @@ public final class TrialVaultGameTests {
      * and the live one after its offset was cleared) has the same offset and deadlines, so the same remaining delay in
      * own time. Controls with offset 0 write no key.
      */
-    @GameTest(template = "empty", batch = "localtime_w4e_save", timeoutTicks = TIMEOUT)
+    @GameTest(template = "empty", batch = "localtime_trial_vault_save", timeoutTicks = TIMEOUT)
     public static void offsetIsSavedAndLoaded(GameTestHelper helper) {
         Setup s = new Setup(helper, FAST);
         BlockPos[] p = new BlockPos[4]; // trial spawner in, vault in, trial spawner out, vault out
@@ -558,7 +558,7 @@ public final class TrialVaultGameTests {
             long offset = BlockOwnTime.offsetOf(b);
             check(wrong, offset > 0, i + ": offset in a 4x field " + offset);
             long[] deadlines = deadlines(b);
-            LocalTime.LOGGER.info("W4e save: {} offset {}, deadlines minus own time {}", b.getClass().getSimpleName(),
+            LocalTime.LOGGER.info("TRIAL-VAULT save: {} offset {}, deadlines minus own time {}", b.getClass().getSimpleName(),
                     offset, java.util.Arrays.toString(java.util.Arrays.stream(deadlines)
                             .map(d -> d - BlockOwnTime.ownTime(b)).toArray()));
             CompoundTag tag = b.saveWithFullMetadata(registries);
@@ -864,7 +864,7 @@ public final class TrialVaultGameTests {
         ServerPlayer survivalPlayer(BlockPos feet) {
             place(feet.below(), Blocks.GLASS.defaultBlockState());
             ServerLevel level = level();
-            CommonListenerCookie cookie = TestFixture.cookie("w4e-survivor");
+            CommonListenerCookie cookie = TestFixture.cookie("lt-survivor");
             ServerPlayer p = new ServerPlayer(level.getServer(), level, cookie.gameProfile(), cookie.clientInformation()) {
                 @Override
                 public boolean isSpectator() {

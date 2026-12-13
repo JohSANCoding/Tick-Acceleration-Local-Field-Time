@@ -235,7 +235,7 @@ public final class RandomTickGameTests {
                     int n = inside.size();
                     int in = s.unlit(inside);
                     int out = s.unlit(outside);
-                    LocalTime.LOGGER.info("W4b ore test: {} pairs, unlit inside {}, outside {}", n, in, out);
+                    LocalTime.LOGGER.info("RANDOM-TICK ore test: {} pairs, unlit inside {}, outside {}", n, in, out);
                     helper.assertTrue(out > 0, "no ore outside was random-ticked: the control chunks do not tick");
                     helper.assertTrue(in < n, "every ore inside unlit: the test saturated");
                     helper.assertTrue(in - out >= n / 5, "unlit inside " + in + ", outside " + out + " of " + n);
