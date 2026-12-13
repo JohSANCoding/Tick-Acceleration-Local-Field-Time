@@ -1,0 +1,22 @@
+# Gradle and build output
+.gradle/
+build/
+bin/
+out/
+
+# Game run directories
+run/
+runs/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.eclipse/
+.metadata/
+.settings/
+.classpath
+.project
+
+# Turn marker temp file
+correspondence/TURN.txt.tmp

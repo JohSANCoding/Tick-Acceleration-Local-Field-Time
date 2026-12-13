@@ -1,0 +1,8 @@
+holder=CLAUDE
+unit=W0
+round=0
+seq=1
+roundstart=1
+gemini=-
+gpt=-
+updated=2026-12-13T09:51:00+08:00

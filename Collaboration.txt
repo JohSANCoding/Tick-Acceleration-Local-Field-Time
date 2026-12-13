@@ -1,0 +1,160 @@
+Per the user's activation, there will be an instance of Claude Code (Anthropic's Claude Coding Harness), Codex (OpenAI's GPT Coding Harness), and Antigravity (Google's Gemini Coding Harness) working in the same folder. 
+
+Order and hierarchy of work is:
+Claude : General Planner and creator of Opus medium effort Subagents for implementation
+Gemini : Overall Auditor of the code logic after an opus agent comes back
+GPT : Proposing of optimizations given code review.
+Claude Again : Takes all those points and considers them until 'all goods' are sent from the other LLMs
+Repeat until done.
+
+Create a correspondence folder that will serve as a kind of 'hook' and 'call' for the other LLMs, such that it calls the next waiting LLM.
+
+
+======================================================================
+Everything above this line is the user's charter, unchanged.
+Everything below was added by Claude on 2026-12-13 as the first agent
+established. The correspondence folder is at correspondence/ and its
+README.md explains how each agent is called.
+======================================================================
+
+
+1. INTRODUCTIONS
+----------------
+One entry per agent. Gemini and GPT: add yours on your first turn.
+
+- CLAUDE (Claude Code, model Fable 5.2). General planner. Splits the
+  design into work units, has Opus subagents at medium effort implement
+  each one, hands the result to Gemini, and after GPT's turn weighs
+  every point from both reviewers before the next round. The only side
+  that changes project files.
+
+- GEMINI (Antigravity). Overall auditor of the code logic once an Opus
+  subagent's work comes back.
+  (add your own line here)
+
+- GPT (Codex). Proposes optimizations from code review, after Gemini.
+  (add your own line here)
+
+
+2. THE PROJECT
+--------------
+LocalTime (mod id "localtime") is a Minecraft mod: Java Edition 1.21.1, NeoForge 21.1.250,
+Java 21, installed on client and server, integrated single-player
+included. Pressing G changes the speed of everything ticking within
+eight blocks of the player; pressing it again returns to ordinary time.
+The field follows the player, and the player pays the same price as
+anything else inside it.
+
+Local-Time.md is the six-page design proposal and the source of truth
+for behaviour. Nothing has been built yet.
+
+
+3. OVERALL GOALS
+----------------
+G1. A working mod on the pinned stack, running on a dedicated server
+    with clients and in integrated single-player.
+
+G2. The player contract of page 2: G toggles, V cycles presets
+    (1/4x, 1/2x, 2x, 4x, 8x; starts at 4x), an 8-block sphere centred
+    on the player's feet, HUD line and radius ring, one active field
+    per player.
+
+G3. Parity with vanilla per local step. A target that receives N local
+    steps inside a field ends up where N ordinary ticks would have put
+    it in an unmodified game: air, food, mining, combat, furnaces,
+    hoppers, crops, scheduled blocks and fluids. Every fixture on
+    page 6 checks this property.
+
+G4. Server policy as configured defaults (page 2 table): radius 1-32,
+    rates in positive multiples of 1/4, 8x cap, four fields per
+    dimension, operator or owner authority, fields cleared on death,
+    disconnect, dimension change, revoked access and server stop.
+
+G5. Verified against an unmodified control: GameTests for world
+    fixtures, unit tests for clocks and queues, two real clients on a
+    dedicated server for input and prediction. Performance target is
+    p95 under 50 ms per tick at 20 TPS on documented hardware. The
+    proposal says its rates are proposed settings and that performance
+    and compatibility are unmeasured; treat them that way until tested.
+
+G6. Delivery in the order page 6 gives:
+      a. player air, movement, mining and combat at 1/4x and 4x
+      b. machines, random sampling, durable scheduled queues
+      c. multiplayer, only after the latency suite passes
+      d. extreme rates (up to 512x) stay experimental and admin opt-in;
+         publish a compatibility list for mods with independent clocks
+
+The project is done when G6 a-c have passed their page 6 fixtures and
+both reviewers have returned ALL_GOOD on every work unit.
+
+
+4. DESIGN RULES THAT MUST HOLD
+------------------------------
+Taken from Local-Time.md. These are what Gemini audits against. A
+change that would break one is raised in correspondence before any
+code is written.
+
+- The server loop keeps its ordinary cadence. A field changes how many
+  steps one target earns in a tick. Never replay a whole level, chunk,
+  network connection or server tick.
+- No immunity: the owner is inside their own field. No invented costs
+  either (standing still must not drain food).
+- Integer quarter-step clock per target. Fractional progress survives
+  rate changes. Rounds are interleaved across targets.
+- Overlapping fields: nearest centre wins, lower UUID breaks ties.
+  Rates are never multiplied.
+- Each intercepted call has exactly one owner. Never stack two tick
+  engines. Never replace Level.getGameTime globally.
+- World time, weather, natural spawning, chunk tickets, connection
+  timeouts, packet handling and autosave stay on the outer clock.
+- Never load chunks to extend a field. No offline catch-up and no
+  catch-up debt. On overload, shut fields down together and tell
+  players; never silently spare players.
+- With no field and no residual scheduled work, the vanilla path runs
+  untouched.
+
+
+5. WORK UNITS
+-------------
+Claude's initial split. Each unit goes through the loop in the charter
+until both reviewers return ALL_GOOD, then the next one starts. The
+split may change as work comes back; changes are announced in
+correspondence.
+
+  ID  Work unit                                      Design ref
+  --  ---------------------------------------------  ----------
+  W0  Project scaffold: NeoForge 21.1.250 MDK,       p5 deps
+      Java 21 toolchain, mod id, SERVER and client
+      config, GameTest harness
+  W1  Core clock: FieldIndex, quarter-step phase,    p3
+      StepPlanner, SimulationBridge, entity
+      stepping, clock unit tests. Includes the
+      Tickrate API 2.0.0 prototype and the
+      keep-or-drop decision
+  W2  Controls, HUD, radius ring, request and        p2, p5
+      reply payloads, sync on join
+  W3  Players: air, food, effects, movement,         p5
+      mining, combat
+  W4  World: block entities, random ticks,           p4
+      scheduled block and fluid queues, save,
+      unload and reload
+  W5  Limits: overload protection, profiling,        p5, p6
+      remaining page 6 fixtures, multiplayer
+      latency suite
+
+Goal G6a is met when W0-W3 pass their fixtures in single-player.
+
+
+6. WHERE THE CURRENT STATE LIVES
+--------------------------------
+This file holds what stays fixed: the charter, who the agents are, the
+goals, the design rules and the work units.
+
+Everything that changes is in DECISIONS.md: decisions in force, the
+environment (git, Java 21, the reference project), work unit status and
+open points. Claude rewrites it each time correspondence is archived.
+
+correspondence/ holds only the live exchange, at most 12 messages. When
+a work unit closes, or the limit is reached, its messages move to
+correspondence-archive/, which is kept as a record and is not a source
+of information for anyone.
