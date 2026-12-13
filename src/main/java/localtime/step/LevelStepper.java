@@ -158,6 +158,13 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
  * entity leaves the level ({@link EntityLeaveLevelEvent}: removal, unload, dimension change) or when the level's index
  * becomes empty.
  *
+ * <p><b>H. Own time (unit W4d, rule E2).</b> Every non-player living entity has an own-time offset ({@link OwnTime}).
+ * The dispatch rule adds one to it right before allowing a step to an entity that has already stepped this tick (any
+ * step after its first, root or rider), and {@link #hold} subtracts one, once per tick, when a planned entity with
+ * allowance 0 has its round-one call skipped or refused (a slow field holds it). So its own time
+ * ({@code getGameTime() + offset}) advances by exactly one per step. Nothing else changes the offset; an entity that is
+ * never held and never takes a second step in a tick keeps it as it is.
+ *
  * <p>Server thread only.
  */
 public final class LevelStepper {
@@ -203,6 +210,8 @@ public final class LevelStepper {
         int lastRound;
         /** Whether it has its slot in the scheduler's entity group this tick. */
         boolean queued;
+        /** Unit W4d, rule E2: whether this tick's "held by a slow field" ({@code offset -= 1}) has been applied. */
+        boolean held;
         /**
          * Unit W3d: non-null for a stepped player's slot in the entity group (its level-path item {@code L_r} of each
          * round, at its place in the entity order). Such a record has no plan and is not in {@link #members}.
@@ -534,6 +543,7 @@ public final class LevelStepper {
         m.plan = plan;
         m.lastRound = 0;
         m.queued = false;
+        m.held = false;
         members.put(entity, m);
     }
 
@@ -612,11 +622,13 @@ public final class LevelStepper {
         Plan plan = m.plan;
         if (plan.steps == 0) {
             if (isRiding(entity) || plan.root != entity) {
+                hold(m);
                 skipStep(entity);
             } else if (eligible(entity)) {
                 if (plan.state == UNRESOLVED) {
                     commit(plan); // vanilla would dispatch it now: its zero is consumed without any callback
                 }
+                hold(m);
                 skipStep(entity);
             } else {
                 vanilla.accept(entity); // vanilla's policy for a frozen or out-of-range entity; nothing committed
@@ -643,6 +655,7 @@ public final class LevelStepper {
         Plan plan = m.plan;
         resolvePlayerPlan(plan);
         if (plan.steps == 0) {
+            hold(m);
             skipStep(entity);
             return;
         }
@@ -716,6 +729,17 @@ public final class LevelStepper {
     private void skipStep(Entity entity) {
         if (access.localtime$shouldDiscard(entity)) {
             entity.discard();
+        }
+    }
+
+    /**
+     * Unit W4d, rule E2: {@code m}'s entity takes no step this tick because a slow field holds it (its allowance is 0):
+     * its own-time offset goes down by one, once per tick, so its own time stands still. Players are not adjusted.
+     */
+    private static void hold(Member m) {
+        if (!m.held) {
+            m.held = true;
+            OwnTime.shift(m.entity, -1L);
         }
     }
 
@@ -886,8 +910,14 @@ public final class LevelStepper {
                 cap = plan.steps;
             }
         }
+        if (cap == 0 && round == ROUND_ONE) {
+            hold(m); // W4d, E2: a slow field holds it this tick (its allowance is 0)
+        }
         if (cap < round || m.lastRound >= round) {
             return false;
+        }
+        if (m.lastRound != 0) {
+            OwnTime.shift(e, 1L); // W4d, E2: before each step after the first of this tick
         }
         m.lastRound = round;
         if (round == ROUND_ONE) {

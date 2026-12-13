@@ -30,7 +30,11 @@
     "TrialSpawnerStateMixin",
     "VaultBlockMixin",
     "VaultServerMixin",
-    "VaultStateMixin"
+    "VaultStateMixin",
+    "LivingEntityOwnTimeMixin",
+    "BehaviorOwnTimeMixin",
+    "DoNothingOwnTimeMixin",
+    "MeleeAttackGoalOwnTimeMixin"
   ],
   "client": [
     "client.ClientLevelMixin",
