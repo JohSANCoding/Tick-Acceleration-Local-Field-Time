@@ -278,7 +278,7 @@ public final class ScheduledTickSaveGameTests {
         }
 
         void assertDone() {
-            TickProbe.assertNoError();
+            TickProbe.assertNoError(helper);
             if (!done) {
                 throw fx.helper.assertionException(Component.literal("recorded " + n + " of " + END + " ticks"));
             }

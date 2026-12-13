@@ -323,6 +323,7 @@ public final class RandomTickGameTests {
      * the larger of the touched, randomly ticking section counts at start and end.
      */
     private static final class Window {
+        final GameTestHelper helper;
         final int n;
         final long[] time;
         final int[] steps;
@@ -333,7 +334,8 @@ public final class RandomTickGameTests {
         private int pre;
         private int post;
 
-        Window(int n) {
+        Window(GameTestHelper helper, int n) {
+            this.helper = helper;
             this.n = n;
             time = new long[n];
             steps = new int[n];
@@ -344,10 +346,9 @@ public final class RandomTickGameTests {
         }
 
         void assertDone() {
-            TickProbe.assertNoError();
+            TickProbe.assertNoError(helper);
             if (post < n) {
-                throw new net.minecraft.gametest.framework.GameTestAssertException(
-                        Component.literal("window " + post + " of " + n), 0);
+                throw helper.assertionException(Component.literal("window " + post + " of " + n));
             }
         }
     }
@@ -463,7 +464,7 @@ public final class RandomTickGameTests {
 
         /** Starts sampling the next {@code n} level ticks; {@code sections} also counts ticking touched sections. */
         Window window(int n, boolean sections) {
-            Window w = new Window(n);
+            Window w = new Window(helper, n);
             ServerLevel level = level();
             if (sections) {
                 TickProbe.everyLevelTick(level, false, () -> {

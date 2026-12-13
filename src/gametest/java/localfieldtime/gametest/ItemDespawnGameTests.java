@@ -160,7 +160,7 @@ public final class ItemDespawnGameTests {
         }
 
         void assertDone() {
-            TickProbe.assertNoError();
+            TickProbe.assertNoError(fx.helper);
             if (n < ticks) {
                 throw fx.helper.assertionException(Component.literal("recorded " + n + " of " + ticks + " ticks"));
             }

@@ -45,6 +45,9 @@ import net.minecraft.world.phys.Vec3;
  * mock player on the real operator list, so the production authority check runs unchanged.
  */
 final class TestFixture {
+    /** Real time the server thread pauses on each tick the footprint is not ready ({@link #assertFootprintTicking}). */
+    private static final long NOT_READY_PAUSE_MS = 10;
+
     final GameTestHelper helper;
     final MinecraftServer server;
     final FieldManager manager;
@@ -117,16 +120,15 @@ final class TestFixture {
 
     @SuppressWarnings("removal") // the only mock ServerPlayer factory in GameTestHelper
     ServerPlayer player(boolean operator) {
-        ServerPlayer player = helper.makeMockServerPlayerInLevel();
-        players.add(player);
-        if (operator) {
-            server.getPlayerList().op(player.nameAndId());
-        }
-        return player;
+        return adopt(helper.makeMockServerPlayerInLevel(), operator);
     }
 
-    /** Takes over clean-up of a mock player the test created and placed itself, as for {@link #player(boolean)}. */
+    /**
+     * Takes over clean-up of a mock player the test created and placed itself, as for {@link #player(boolean)}, and
+     * marks its client loaded, as a real client reports after joining; until then a player takes no damage at all.
+     */
     <P extends ServerPlayer> P adopt(P player, boolean operator) {
+        player.connection.markClientLoaded();
         players.add(player);
         if (operator) {
             server.getPlayerList().op(player.nameAndId());
@@ -140,15 +142,6 @@ final class TestFixture {
         new EmbeddedChannel(connection);
         server.getPlayerList().placeNewPlayer(connection, player, cookie);
         return adopt(player, operator);
-    }
-
-    /**
-     * Kills a mock player whose client never reports it has loaded: marks it loaded, as a real client does after
-     * joining, since a player still loading takes no damage at all, not even a kill.
-     */
-    static void kill(ServerPlayer player) {
-        player.connection.markClientLoaded();
-        player.kill(player.level());
     }
 
     /** The login cookie of a new mock player called {@code name} with a random UUID. */
@@ -259,9 +252,24 @@ final class TestFixture {
         }
         ServerLevel level = level();
         for (ChunkPos c : footprint) {
-            if (!level.shouldTickBlocksAt(c.pack()) || !level.isPositionEntityTicking(c.getWorldPosition())) {
+            // Vanilla ticks a block entity only once its chunk's entities are loaded (LevelChunk.isTicking).
+            if (!level.shouldTickBlocksAt(c.pack()) || !level.areEntitiesLoaded(c.pack())
+                    || !level.isPositionEntityTicking(c.getWorldPosition())) {
+                pauseForLoading();
                 helper.fail("waiting for chunk " + c + " of the test's footprint to tick");
             }
+        }
+    }
+
+    /**
+     * Gives the asynchronous chunk and entity loading some real time on each tick the footprint is not ready: the
+     * GameTest server runs ticks back to back, so a wait bounded in ticks alone can end before a loaded machine loads.
+     */
+    private static void pauseForLoading() {
+        try {
+            Thread.sleep(NOT_READY_PAUSE_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

@@ -28,6 +28,7 @@ import net.minecraft.advancements.criterion.ContextAwarePredicate;
 import net.minecraft.advancements.criterion.PlayerTrigger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
@@ -37,6 +38,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
@@ -47,6 +49,7 @@ import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.food.FoodData;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.BlocksAttacks;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -1047,7 +1050,7 @@ public final class PlayerStepGameTests {
                     PlayerProbe.trace(owner, 1, p -> "", (p, step) -> {
                         rec[0] = PlayerStepper.stepsThisTick(p);
                         rec[1] = PlayerProbe.steps(p) - start[0];
-                        TestFixture.kill(p);
+                        p.kill(p.level());
                     });
                     ConnectionDriver.afterEachServerTick(() -> {
                         rec[2] = PlayerProbe.steps(owner) - start[0];
@@ -1091,7 +1094,7 @@ public final class PlayerStepGameTests {
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
                     helper.assertValueEqual(PlayerStepper.stepsThisTick(victim), 4, "the victim's steps before death");
-                    TestFixture.kill(victim);
+                    victim.kill(victim.level());
                     helper.assertTrue(victim.isDeadOrDying(), "the victim should be dead");
                     rec[0] = PerTick.start(rig, ticks, victim, living);
                 }))
@@ -1530,7 +1533,7 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * A shield raised between ticks at 8x: a pig in the field checks {@code getItemBlockingWith} in each of the next
+     * A shield raised between ticks at 8x: a pig in the field checks whether its attack is blocked in each of the next
      * tick's 8 rounds (vanilla blocks after 5 use ticks). Round 4 is not blocked, round 6 is, matching the control's
      * answers over 8 server ticks.
      */
@@ -1564,8 +1567,7 @@ public final class PlayerStepGameTests {
                         Pig pig = pigs[i];
                         List<String> out = seen.get(i);
                         TickProbe.everyDispatch(pig, round -> {
-                            out.add(p.getTicksUsingItem() + ":"
-                                    + (p.getItemBlockingWith() != null));
+                            out.add(p.getTicksUsingItem() + ":" + blocks(p, p.damageSources().mobAttack(pig)));
                             return out.size() >= 8;
                         });
                     }
@@ -1792,6 +1794,25 @@ public final class PlayerStepGameTests {
                         + "], control [" + b.get(i) + "]");
             }
         }
+    }
+
+    /**
+     * Whether {@code p}'s raised item blocks {@code source}: the decision of {@code LivingEntity.applyItemBlocking}
+     * (use delay, direction, damage type), without its side effects.
+     */
+    private static boolean blocks(ServerPlayer p, DamageSource source) {
+        ItemStack item = p.getItemBlockingWith();
+        BlocksAttacks blocking = item == null ? null : item.get(DataComponents.BLOCKS_ATTACKS);
+        if (blocking == null) {
+            return false;
+        }
+        Vec3 from = source.getSourcePosition();
+        double angle = Math.PI;
+        if (from != null) {
+            Vec3 to = from.subtract(p.position());
+            angle = Math.acos(new Vec3(to.x, 0.0, to.z).normalize().dot(p.calculateViewVector(0.0F, p.getYHeadRot())));
+        }
+        return blocking.resolveBlockedDamage(source, 1.0F, angle) > 0.0F;
     }
 
     private static int firstIndexContaining(List<String> samples, String part) {

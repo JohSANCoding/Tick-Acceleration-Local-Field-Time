@@ -244,7 +244,7 @@ public final class ScheduledTickGameTests {
                     });
                 }))
                 .thenWaitUntil(() -> {
-                    TickProbe.assertNoError();
+                    TickProbe.assertNoError(helper);
                     helper.assertTrue(phaseDone[0], "phase 1 running");
                 })
                 .thenExecute(s.fx.step(() -> {
@@ -280,7 +280,7 @@ public final class ScheduledTickGameTests {
                     });
                 }))
                 .thenWaitUntil(() -> {
-                    TickProbe.assertNoError();
+                    TickProbe.assertNoError(helper);
                     helper.assertTrue(phaseDone[1], "phase 2 running");
                 })
                 .thenExecute(s.fx.step(() -> {
@@ -372,7 +372,7 @@ public final class ScheduledTickGameTests {
                     });
                 }))
                 .thenWaitUntil(() -> {
-                    TickProbe.assertNoError();
+                    TickProbe.assertNoError(helper);
                     helper.assertTrue(checked[0] && checked[1], "waiting for the event tick and the next");
                 })
                 .thenExecute(s::cleanup)
@@ -451,7 +451,7 @@ public final class ScheduledTickGameTests {
                     return true;
                 })))
                 .thenWaitUntil(() -> {
-                    TickProbe.assertNoError();
+                    TickProbe.assertNoError(helper);
                     helper.assertTrue(done[0], "waiting for the shulker box sequence");
                 })
                 .thenExecute(s::cleanup)
@@ -703,7 +703,7 @@ public final class ScheduledTickGameTests {
         }
 
         void assertDone() {
-            TickProbe.assertNoError();
+            TickProbe.assertNoError(s.helper);
             if (!finished) {
                 throw s.helper.assertionException(
                         Component.literal("recorded " + control.size() + " of " + (length + 1)));
