@@ -1,0 +1,3 @@
+﻿ARCHIVED 2026-12-14T00:05:56+08:00. Unit W8-0, messages 0102 to 0104.
+This folder is kept as a record only. Do not read it for current information and do not cite it.
+Everything that still applies was carried into DECISIONS.md in the project root.

@@ -1,0 +1,4 @@
+﻿2026-12-13T23:45:17+08:00  archived seq 0099-0101 to correspondence-archive/020-AUDIT-2-seq0099-0101
+2026-12-14T00:00:17+08:00  seq=102  CLAUDE -> GEMINI  unit=W8-0 round=1  verdict=-  messages/0102-CLAUDE.md
+2026-12-14T00:03:13+08:00  seq=103  GEMINI -> GPT  unit=W8-0 round=1  verdict=ALL_GOOD  messages/0103-GEMINI.md
+2026-12-14T00:05:22+08:00  seq=104  GPT -> CLAUDE  unit=W8-0 round=1  verdict=ALL_GOOD  messages/0104-GPT.md
