@@ -10,13 +10,10 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Unit W4a, absolute-time audit: the same hopper cooldown comparison as {@code HopperBlockEntity.tryMoveInItem}, in
- * NeoForge's copy {@code VanillaInventoryCodeHooks.insertStack}. NeoForge exposes vanilla hoppers as an item-handler
- * capability, so hopper-to-hopper pushes normally take this path. The method calls
- * {@code HopperBlockEntity.getLastUpdateTime()} exactly twice (javap: offsets 149 and 156), destination first, source
- * second; each is selected by ordinal with {@code require = 1, allow = 1}. See {@link HopperClock}. A destination
- * whose stored time is another mod's mark (Lithium's sleeping hopper, {@link HopperClock#marked}) is keyed by
- * {@link HopperClock#markedDestinationKey} from the steps its position earns this tick.
+ * Hooks NeoForge's copy of the hopper cooldown comparison, {@code VanillaInventoryCodeHooks.insertStack}, which
+ * hopper-to-hopper pushes normally take, to use round keys as in {@link HopperBlockEntityMixin}. The method calls
+ * {@code HopperBlockEntity.getLastUpdateTime()} exactly twice: destination first (ordinal 0), source second
+ * (ordinal 1). See {@link HopperClock}.
  */
 @Mixin(VanillaInventoryCodeHooks.class)
 public abstract class VanillaInventoryCodeHooksMixin {

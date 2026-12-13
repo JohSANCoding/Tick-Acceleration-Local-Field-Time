@@ -8,15 +8,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 
 /**
- * Unit W4d, rule E4 exception: the gossip time stamp is shared state. {@code TradeWithVillager.tick} receives its
- * owner's own time ({@link BehaviorMixin}) but hands it to {@code Villager.gossip}, which compares it with and
- * writes it to {@code lastGossipTime} on both villagers. Two villagers with different offsets would then pass each
- * other's 1200-tick throttle every tick (one via "time went backwards", the other via "elapsed"). The argument of that
- * one call is therefore the world game time; everything else in the behaviour keeps own time. With offset 0 the value
- * is unchanged, so a villager never in a field behaves as vanilla.
- *
- * <p>javap of NeoForge 21.1.250: {@code tick(ServerLevel, Villager, long)} holds one {@code Villager.gossip} call
- * (offset 45); the bridge {@code tick(ServerLevel, LivingEntity, long)} holds none.
+ * Hooks the only {@code Villager.gossip} call in {@code TradeWithVillager.tick(ServerLevel, Villager, long)} (the
+ * bridge method with {@code LivingEntity} has none) to pass world time instead of the owner's own time. The gossip
+ * time is stored on both villagers; with different offsets each would pass the other's 1200-tick throttle every tick.
  */
 @Mixin(TradeWithVillager.class)
 public abstract class TradeWithVillagerMixin {

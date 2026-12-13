@@ -18,19 +18,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Unit W4a, absolute-time audit: hopper transfer-cooldown synchronisation on local clocks (see {@link HopperClock}).
+ * Hooks {@code HopperBlockEntity} so the transfer-cooldown comparison uses round keys ({@link HopperClock}).
  * {@code tickedGameTime} keeps vanilla's value; only the comparison in {@code tryMoveInItem} reads it through a key.
- *
- * <ul>
- * <li>{@link #localtime$recordStep}, head of {@code pushItemsTick} (the hopper's ticker): records the round of the
- * step being taken and the steps the hopper earned this tick (1 and 1 outside a planned step of this same hopper, for
- * example when another block entity's step calls this hopper's ticker directly).</li>
- * <li>{@link #localtime$destinationKey} and {@link #localtime$sourceKey}: the two {@code GETFIELD tickedGameTime} in
- * {@code tryMoveInItem}, the destination's first and the source's second (javap: offsets 163 and 168, exactly two
- * reads in that method). Each is selected by ordinal with {@code require = 1, allow = 1}. A destination whose stored
- * time is another mod's mark (Lithium's sleeping hopper, {@link HopperClock#marked}) is keyed by
- * {@link HopperClock#markedDestinationKey} from the steps its position earns this tick.</li>
- * </ul>
+ * Also stores the round and earned steps of the hopper's current step for {@link HopperKeys}.
  */
 @Mixin(HopperBlockEntity.class)
 public abstract class HopperBlockEntityMixin implements TickerViews.HopperStep {
@@ -39,6 +29,10 @@ public abstract class HopperBlockEntityMixin implements TickerViews.HopperStep {
     @Unique
     private int localtime$earnedSteps = 1;
 
+    /**
+     * Head of {@code pushItemsTick}, the hopper's ticker: records this step's round and earned steps (1 and 1 when the
+     * call is not this hopper's own planned step, for example another block entity calling the ticker).
+     */
     @Inject(
             method = "pushItemsTick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;"
                     + "Lnet/minecraft/world/level/block/state/BlockState;"
@@ -52,6 +46,10 @@ public abstract class HopperBlockEntityMixin implements TickerViews.HopperStep {
                 BlockStepContext.stepRound(hopper), BlockStepContext.stepsEarned(hopper));
     }
 
+    /**
+     * The first of exactly two {@code tickedGameTime} reads in {@code tryMoveInItem}, the destination's. A destination
+     * carrying another mod's mark (Lithium's sleeping hopper) is keyed from the steps its position earns this tick.
+     */
     @WrapOperation(
             method = "tryMoveInItem",
             at = @At(value = "FIELD",
@@ -64,6 +62,7 @@ public abstract class HopperBlockEntityMixin implements TickerViews.HopperStep {
         return HopperKeys.destination(destination, original.call(destination));
     }
 
+    /** The second {@code tickedGameTime} read in {@code tryMoveInItem}, the source's. */
     @WrapOperation(
             method = "tryMoveInItem",
             at = @At(value = "FIELD",

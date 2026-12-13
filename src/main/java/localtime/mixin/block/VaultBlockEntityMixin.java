@@ -12,10 +12,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Unit W4e, rule T1: a vault's own-time offset ({@link BlockOwnTime}), saved in its NBT under {@link BlockOwnTime#TAG} only when
- * it is not 0 and read back on load. {@code saveAdditional} and {@code loadAdditional} are declared once in
- * {@code VaultBlockEntity}; each injector is at their tail, {@code require = 1, allow = 1}. The vault's update tag
- * holds only its shared data, so the offset is not sent to clients.
+ * Holds a vault's own-time offset ({@link BlockOwnTime}) and saves it in NBT under {@link BlockOwnTime#TAG}, only when
+ * it is not 0; hooks the tails of {@code saveAdditional} and {@code loadAdditional}. The update tag holds only the
+ * vault's shared data, so the offset is not sent to clients.
  */
 @Mixin(VaultBlockEntity.class)
 public abstract class VaultBlockEntityMixin implements OwnClock.Holder {

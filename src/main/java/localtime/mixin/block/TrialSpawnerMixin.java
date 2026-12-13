@@ -15,19 +15,9 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Unit W4e, rule T3, in {@code TrialSpawner}. Its owner is the {@code stateAccessor} it was built with (the
- * {@code TrialSpawnerBlockEntity}, also after a load replaces the spawner), so a {@code TrialSpawner} answers its block
- * entity's offset ({@link OwnClock}).
- *
- * <ul>
- * <li>{@code tickServer}: the one {@code getGameTime()} read (javap offset 38, the spawn delay restarted when a tracked
- * mob is gone) reads own time directly. {@code tickClient}'s read (client) is not touched (T5).</li>
- * <li>{@code tickServer}: the one call of {@code TrialSpawnerState.tickAndGetNext} (javap offset 58) runs inside the
- * spawner's context ({@link BlockOwnTime#enter}), restored in a {@code finally}; the data-class reads below it
- * ({@code TrialSpawnerData.isReadyToSpawnNextMob}, {@code isReadyToOpenShutter}, {@code isReadyToEjectItems},
- * {@code isCooldownFinished}, {@code TrialSpawnerState.timeToSpawnItemSpawner}) use that context.</li>
- * </ul>
- * Both injectors are {@code require = 1, allow = 1}.
+ * Hooks {@code TrialSpawner.tickServer} so it runs in the spawner's own time. The spawner's owner is its
+ * {@code stateAccessor} (the block entity, also after a load replaces the spawner), whose offset it answers as an
+ * {@link OwnClock}. {@code tickClient}'s read is client-side and left alone.
  */
 @Mixin(TrialSpawner.class)
 public abstract class TrialSpawnerMixin implements OwnClock {
@@ -40,6 +30,7 @@ public abstract class TrialSpawnerMixin implements OwnClock {
         return BlockOwnTime.offsetOf(this.stateAccessor);
     }
 
+    /** The only {@code getGameTime()} read in {@code tickServer}: the spawn delay restarted when a tracked mob is gone. */
     @ModifyExpressionValue(
             method = "tickServer(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Z)V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerLevel;getGameTime()J"),
@@ -49,6 +40,10 @@ public abstract class TrialSpawnerMixin implements OwnClock {
         return BlockOwnTime.of(this.stateAccessor, gameTime);
     }
 
+    /**
+     * The only {@code TrialSpawnerState.tickAndGetNext} call: runs it inside the spawner's own-time context, which the
+     * {@code TrialSpawnerData} and {@code TrialSpawnerState} reads below it use. Restored in a {@code finally}.
+     */
     @WrapOperation(
             method = "tickServer(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Z)V",
             at = @At(value = "INVOKE",

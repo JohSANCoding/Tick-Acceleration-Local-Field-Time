@@ -8,12 +8,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Unit W4a, absolute-time audit: the beacon's {@code getGameTime() % 80 == 0} pulse (base recount, effects, ambient
- * sound) in its ticker reads the stepped block entity's local time, so it pulses every 80 local steps. Without this a
- * beacon at 1/4x whose steps never fall on a multiple of 80 would never grant effects, and one at 4x would pulse four
- * times in one tick and then wait 80 ticks. Only the beacon taking the planned step sees local time; outside its own
- * planned step (including a call from another block entity's step) the value is vanilla's. The call occurs once in
- * {@code tick} (javap: offset 354); {@code require = 1, allow = 1}.
+ * Hooks {@code BeaconBlockEntity.tick} so its {@code getGameTime() % 80} pulse (base recount, effects, sound) reads
+ * the stepped beacon's local time and pulses every 80 local steps. Only the beacon taking its own planned step sees
+ * local time; any other caller gets vanilla's value. Targets the only {@code getGameTime()} call in {@code tick}.
  */
 @Mixin(BeaconBlockEntity.class)
 public abstract class BeaconBlockEntityMixin {

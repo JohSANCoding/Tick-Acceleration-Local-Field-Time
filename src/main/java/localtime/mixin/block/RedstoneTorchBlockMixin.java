@@ -15,14 +15,10 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Unit W4c, rule S11: redstone torch burnout counted on the field's local time. For a torch at a position inside a
- * field, the "toggled too often" memory is a list per field owner, kept apart from vanilla's level-wide list, and its
- * times are that field's local steps ({@link TorchBurnout#torchToggles}, {@link TorchBurnout#torchTime});
- * every other torch is vanilla. Each target occurs once in its method in NeoForge 21.1.250 (javap): in
- * {@code tick(BlockState, ServerLevel, BlockPos, RandomSource)}, {@code Map.get} (bytecode 13) and
- * {@code ServerLevel.getGameTime} (39); in the static {@code isToggledTooFrequently(Level, BlockPos, boolean)},
- * {@code Map.computeIfAbsent} (9) and {@code Level.getGameTime} (32). All are {@code require = 1, allow = 1}. With no
- * field in the level each handler is a null check before vanilla's call.
+ * Hooks {@code RedstoneTorchBlock} so burnout is counted on the field's local steps: a torch inside a field uses a
+ * toggle list per field owner, apart from vanilla's level-wide list ({@link TorchBurnout}); every other torch is
+ * vanilla. Each target is the only such call in its method: {@code Map.get} and {@code ServerLevel.getGameTime} in
+ * {@code tick}, {@code Map.computeIfAbsent} and {@code Level.getGameTime} in the static {@code isToggledTooFrequently}.
  */
 @Mixin(RedstoneTorchBlock.class)
 public abstract class RedstoneTorchBlockMixin {

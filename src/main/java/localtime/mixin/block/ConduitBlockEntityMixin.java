@@ -13,25 +13,10 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Unit W4a, absolute-time audit: the conduit's server ticker reads the game time once, into a local {@code i}, and
- * uses it for its {@code % 40} pulse (frame check, effects, attack), its {@code % 80} ambient sound and its short
- * ambient-sound deadline {@code nextAmbientSoundActivation}.
- *
- * <ul>
- * <li>{@link #localtime$localTime}: the {@code getGameTime()} read becomes the stepped conduit's local time, so the two
- * modulo pulses run every 40 and 80 local steps, for the same reason as the beacon. The call occurs once in
- * {@code serverTick} (javap: offset 11).</li>
- * <li>{@link #localtime$deadlineRead} and {@link #localtime$deadlineWrite} (finding F3): the deadline stays in game
- * time. Its only read in {@code serverTick} ({@code GETFIELD} at javap offset 148, in {@code i > deadline}) is shifted
- * by this step's offset {@code local - game}, so the comparison is {@code game > deadline}; its only write
- * ({@code PUTFIELD} at offset 175, {@code i + 60 + random}) is shifted back by the same offset, so the stored deadline
- * is {@code game + 60 + random}. Without this the conduit stored a local-time deadline, and after leaving a fast field
- * (reads fall back to game time) its short ambient sound stayed silent for as long as the local clock had run ahead.
- * In a field the short sound therefore keeps vanilla's cadence in game ticks.</li>
- * </ul>
- *
- * <p>Only the conduit taking the planned step sees local time (the offset is 0 otherwise, which makes both deadline
- * adapters the identity). Each injector is {@code require = 1, allow = 1}.
+ * Hooks {@code ConduitBlockEntity.serverTick}, which reads game time once into a local used for its {@code % 40}
+ * pulse, its {@code % 80} sound and the deadline {@code nextAmbientSoundActivation}. The pulses read the stepped
+ * conduit's local time; the deadline stays in game time, so leaving a fast field does not silence the sound.
+ * Only the conduit taking its own planned step sees local time; otherwise every handler is the identity.
  */
 @Mixin(ConduitBlockEntity.class)
 public abstract class ConduitBlockEntityMixin {
@@ -43,6 +28,7 @@ public abstract class ConduitBlockEntityMixin {
     private static final String DEADLINE =
             "Lnet/minecraft/world/level/block/entity/ConduitBlockEntity;nextAmbientSoundActivation:J";
 
+    /** The only {@code getGameTime()} call in {@code serverTick}: becomes the conduit's local step time. */
     @ModifyExpressionValue(
             method = SERVER_TICK,
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getGameTime()J"),
@@ -52,6 +38,10 @@ public abstract class ConduitBlockEntityMixin {
         return BlockStepContext.localGameTime(conduit, gameTime);
     }
 
+    /**
+     * The only read of the deadline (in {@code time > deadline}): shifted by this step's {@code local - game}
+     * offset, so the comparison is made in game time.
+     */
     @ModifyExpressionValue(
             method = SERVER_TICK,
             at = @At(value = "FIELD", target = DEADLINE, opcode = Opcodes.GETFIELD),
@@ -62,6 +52,7 @@ public abstract class ConduitBlockEntityMixin {
         return deadline + BlockStepContext.localTimeOffset(level, conduit);
     }
 
+    /** The only write of the deadline ({@code time + 60 + random}): shifted back, so the stored value is game time. */
     @WrapOperation(
             method = SERVER_TICK,
             at = @At(value = "FIELD", target = DEADLINE, opcode = Opcodes.PUTFIELD),

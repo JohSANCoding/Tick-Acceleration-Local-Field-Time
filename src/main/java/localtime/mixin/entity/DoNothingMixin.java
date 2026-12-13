@@ -14,12 +14,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
- * Unit W4d, rule E4 (revised): {@code DoNothing} implements {@code BehaviorControl} itself with its own
- * {@code endTimestamp}; its idle pause is counted on the owner's own time ({@link OwnTime}) as for {@code Behavior}.
- * javap of NeoForge 21.1.250: {@code tryStart} stores {@code endTimestamp} once (offset 40); {@code tickOrStop} reads
- * it once (offset 2) in {@code gameTime > endTimestamp}, with no method call to adapt, so that read is lowered by the
- * offset (the same comparison as own time against the stored end). {@code doStop} still receives the unchanged
- * {@code gameTime}.
+ * Hooks {@code DoNothing}, which implements {@code BehaviorControl} itself, so its idle pause counts the owner's own
+ * time ({@link OwnTime}) as for {@code Behavior}. The only write of {@code endTimestamp} (in {@code tryStart}) is
+ * raised by the offset; the only read (in {@code tickOrStop}, {@code gameTime > endTimestamp}) is lowered by it.
  */
 @Mixin(DoNothing.class)
 public abstract class DoNothingMixin {

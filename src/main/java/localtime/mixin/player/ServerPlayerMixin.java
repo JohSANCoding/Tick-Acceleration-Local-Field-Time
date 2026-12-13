@@ -21,38 +21,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * The hooks of unit W3a in {@code ServerPlayer} (see {@link PlayerStepper} for the design), plus the per-player slot for
- * the {@link PlayerStepState}. Every injector targets a point that occurs exactly once in its method in NeoForge
- * 21.1.250 (confirmed with {@code javap -c} on the merged jar) and is declared with {@code require = 1, allow = 1}, so a
- * missing or duplicated target fails at startup. None targets a synthetic lambda. Each handler starts with a null check
- * of the player's state, which is null until a field covers the player and again from the first tick after it is no
- * longer covered: without fields that check is the whole cost.
- *
- * <ol>
- * <li>{@link #localtime$levelPathHead}: head of {@code tick()} (the level path), cancellable. Makes the tick's decision
- * final ({@code PlayerDecisions.useDecision}: commit, or ordinary if the player is no longer eligible), records that the
- * level path ran this server tick, on a 0-step tick undoes the tick counter increment {@code ServerLevel} has just
- * made, and on an N-step tick (N >= 2) gives the player its slot in the level's extra rounds (unit W3d). It cancels
- * {@code tick()} only for a second level path in the same server tick after a living step already ran in a round
- * ({@link PlayerStepper#onLevelPath}).</li>
- * <li>{@link #localtime$stepMiningClock}: the {@code ServerPlayerGameMode.tick()} call in {@code tick()} (trace hook
- * S2): one call ({@code L_1}), none on a 0-step tick; the calls of later steps run in their rounds (unit W3d).</li>
- * <li>{@link #localtime$spawnInvulnerability} and {@link #localtime$hurtImmunity}: the writes of
- * {@code spawnInvulnerableTime--} and {@code invulnerableTime--} in {@code tick()}, skipped on a 0-step tick.</li>
- * <li>{@link #localtime$stepLivingSimulation}: the {@code super.tick()} call ({@code INVOKESPECIAL Player.tick()V}) in
- * {@code doTick()} (trace hook S1). It makes the decision final if the level path did not and runs what the level's
- * rounds left of this tick's steps ({@code PlayerItems.runConnection}): normally only the last living step, which is
- * this call; all N steps if the level path did not run; nothing if a stop ended the tick's items after a living step.
- * If vanilla's level path advanced the tick counter this tick, it leaves the counter at the snapshot value plus the
- * steps taken (plus 0 on a 0-step tick). In a tick without a covered decision it runs the one ordinary step and then
- * drops the player's state (both paths of the tick are done with it).</li>
- * <li>{@link #localtime$livingStep}: not an injector; the {@code Player.tick()} body for a living step run in a round
- * (the mixin extends {@code Player} so that {@code super.tick()} is the inherited method).</li>
- * <li>{@link #localtime$locationPollClock}: the only read of {@code tickCount} in {@code doTick()} (the
- * {@code tickCount % 20 == 0} test before {@code CriteriaTriggers.LOCATION.trigger}): in a tick whose decision was made
- * for a covered player it reads the server's tick count instead, so that once-per-server-tick poll fires every 20
- * server ticks at every rate; otherwise vanilla's own value.</li>
- * </ol>
+ * Hooks {@code ServerPlayer.tick()} (the level path) and {@code doTick()} (the living step) so a covered player takes
+ * its allowance of steps, and holds the player's {@link PlayerStepState}; the design is in {@link PlayerStepper}.
+ * Each handler starts with a null check of that state, which exists only while a field covers the player, so without
+ * fields that check is the whole cost. No target is a compiled lambda.
  */
 @Mixin(ServerPlayer.class)
 public abstract class ServerPlayerMixin extends Player implements StepPlayer {
@@ -63,7 +35,10 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
         super(level, pos, yRot, profile); // never called: a mixin's constructor is not merged
     }
 
-    /** The body of {@code Player.tick()}, which {@code ServerPlayer} overrides (unit W3d, rule P3). */
+    /**
+     * The body of {@code Player.tick()}, which {@code ServerPlayer} overrides, for a living step run in a round. The
+     * mixin extends {@code Player} so that {@code super.tick()} is the inherited method.
+     */
     @Override
     public void localtime$livingStep() {
         super.tick();
@@ -72,7 +47,7 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
     @Unique
     private PlayerStepState localtime$state;
 
-    /** Recent step allowances (unit W3b, rule V1); null until the player's first covered tick. */
+    /** Recent step allowances for the movement checks; null until the player's first covered tick. */
     @Unique
     private AllowanceWindow localtime$allowances;
 
@@ -121,6 +96,10 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
         return (ServerPlayer) (Object) this;
     }
 
+    /**
+     * Head of {@code tick()}: commits the tick's decision, undoes the tick-counter increment on a 0-step tick and gives
+     * an N-step player its slot in the extra rounds ({@link PlayerStepper#onLevelPath}).
+     */
     @Inject(method = "tick()V", at = @At("HEAD"), cancellable = true, require = 1, allow = 1)
     private void localtime$levelPathHead(CallbackInfo ci) {
         PlayerStepState s = this.localtime$state;
@@ -129,18 +108,20 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
         }
     }
 
+    /** The only {@code ServerPlayerGameMode.tick()} call in {@code tick()}: the first step's mining clock. */
     @WrapOperation(
             method = "tick()V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/level/ServerPlayerGameMode;tick()V"),
             require = 1,
             allow = 1)
     private void localtime$stepMiningClock(ServerPlayerGameMode gameMode, Operation<Void> original) {
-        // L_1's mining-clock call: none on a 0-step tick; the calls of L_2 .. L_N run in their rounds (W3d, rule P5).
+        // None on a 0-step tick; the mining-clock calls of steps 2 to N run in their rounds.
         if (this.localtime$state == null || PlayerStepper.stepsThisTick(localtime$self()) != 0) {
             original.call(gameMode);
         }
     }
 
+    /** The only write of {@code spawnInvulnerableTime--} in {@code tick()}: skipped on a 0-step tick. */
     @WrapOperation(
             method = "tick()V",
             at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD,
@@ -153,6 +134,7 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
         }
     }
 
+    /** The only write of {@code invulnerableTime--} in {@code tick()}: skipped on a 0-step tick. */
     @WrapOperation(
             method = "tick()V",
             at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD,
@@ -165,6 +147,10 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
         }
     }
 
+    /**
+     * The {@code super.tick()} call ({@code INVOKESPECIAL Player.tick()}) in {@code doTick()}: runs what the rounds left
+     * of this tick's steps, normally only the last one, which is vanilla's own call.
+     */
     @WrapOperation(
             method = "doTick()V",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/player/Player;tick()V"),
@@ -179,6 +165,10 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
         PlayerStepper.onLivingCall(self, s, () -> original.call(self));
     }
 
+    /**
+     * The first {@code tickCount} read in {@code doTick()}, the {@code % 20} location-advancement poll: for a covered
+     * player it reads the server's tick count, so the poll fires every 20 server ticks at every rate.
+     */
     @WrapOperation(
             method = "doTick()V",
             at = @At(value = "FIELD", opcode = Opcodes.GETFIELD,

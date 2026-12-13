@@ -16,11 +16,10 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Unit W4e, rule T3: the vault's server ticker is an entry point. Its lambda in {@code VaultBlock.getTicker}
- * ({@code lambda$getTicker$0(ServerLevel, Level, BlockPos, BlockState, VaultBlockEntity)}, NeoForge 21.1.250, javap)
- * makes the one call of {@code VaultBlockEntity.Server.tick} (offset 18); that call runs inside the vault's own-time
- * context ({@link BlockOwnTime#enter}, restored in a {@code finally}), taken from the block entity the lambda is given, so
- * the ticker costs no block-entity lookup. {@code require = 1, allow = 1}.
+ * Hooks the vault's server ticker so {@code VaultBlockEntity.Server.tick} runs inside the vault's own-time context
+ * ({@link BlockOwnTime#enter}, restored in a {@code finally}), taken from the block entity the ticker is given. The
+ * target is the compiled lambda in {@code VaultBlock.getTicker}, {@code lambda$getTicker$0(ServerLevel, Level,
+ * BlockPos, BlockState, VaultBlockEntity)}: the name changes between versions. It makes the only call of {@code tick}.
  */
 @Mixin(VaultBlock.class)
 public abstract class VaultBlockMixin {

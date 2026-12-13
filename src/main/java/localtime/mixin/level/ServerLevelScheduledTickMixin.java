@@ -17,14 +17,8 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Unit W4c's hook in {@code ServerLevel}, plus access to vanilla's private {@code handlingTick}, block-event set and
- * per-entry runners ({@link ScheduledTickLevel}).
- *
- * <p>{@link #localtime$holdSlowEntries}: rule S1, right before the first {@code LevelTicks.tick(JILBiConsumer)V} call
- * in {@code tick(BooleanSupplier)} (javap: two calls, ordinal 0 = the block queue at bytecode 236, ordinal 1 = the
- * fluid queue at 263; {@code require = 1, allow = 1}), so the hold is applied to both queues at one point, before
- * either is collected (finding F4). It is reached only when vanilla runs its scheduled-tick phase. With no field in
- * the level the handler is one null check.
+ * Hooks {@code ServerLevel.tick} to hold slow fields' scheduled ticks, and exposes vanilla's private
+ * {@code handlingTick}, block-event set and per-entry runners ({@link ScheduledTickLevel}).
  */
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelScheduledTickMixin implements ScheduledTickLevel {
@@ -50,6 +44,10 @@ public abstract class ServerLevelScheduledTickMixin implements ScheduledTickLeve
         throw new AssertionError("shadow");
     }
 
+    /**
+     * Before the first of the two {@code LevelTicks.tick} calls (ordinal 0, the block queue; the fluid queue is
+     * second), so the hold reaches both queues before either is collected. Runs only in vanilla's scheduled-tick phase.
+     */
     @Inject(
             method = "tick(Ljava/util/function/BooleanSupplier;)V",
             at = @At(value = "INVOKE",
