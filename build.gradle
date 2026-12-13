@@ -38,24 +38,20 @@ neoForge {
     runs {
         client {
             client()
-
-            // Comma-separated list of namespaces to load gametests from. Empty = all namespaces.
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
         server {
             server()
             programArgument '--nogui'
-            systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
         }
 
         // This run config launches GameTestServer and runs all registered gametests, then exits.
         // The server will crash when no gametests are provided.
         gameTestServer {
             type = "gameTestServer"
-            // -PgameTestNamespaces=<ns[,ns]> runs other GameTest namespaces instead (compatibility runs next to a
-            // mod that cannot take GameTest mock players, such as Iron's Spells: see DECISIONS.md).
-            systemProperty 'neoforge.enabledGameTestNamespaces', (project.findProperty('gameTestNamespaces') ?: project.mod_id)
+            // Runs the tests whose id matches "<namespace>:*"; the namespace is the mod id unless
+            // -PgameTestNamespaces=<namespace> names another one (the compatibility and benchmark runs).
+            programArguments.addAll '--tests', "${project.findProperty('gameTestNamespaces') ?: project.mod_id}:*"
             // An injector that applies fewer times than its 'expect' is an error in this run. Hooks that are
             // 'require = 0' for the sake of other mods (see ServerGamePacketListenerImplMixin) are still checked here.
             systemProperty 'mixin.debug.countInjections', 'true'
