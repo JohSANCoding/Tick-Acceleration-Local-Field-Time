@@ -22,7 +22,10 @@
     "LivingEntityLerpMixin",
     "LevelTicksMixin",
     "ServerLevelScheduledTickMixin",
-    "RedstoneTorchBlockMixin"
+    "RedstoneTorchBlockMixin",
+    "LivingEntityOwnTimeMixin",
+    "BrainOwnTimeMixin",
+    "MeleeAttackGoalOwnTimeMixin"
   ],
   "client": [
     "client.ClientLevelMixin",
