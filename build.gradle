@@ -52,6 +52,9 @@ neoForge {
         gameTestServer {
             type = "gameTestServer"
             systemProperty 'neoforge.enabledGameTestNamespaces', project.mod_id
+            // An injector that applies fewer times than its 'expect' is an error in this run. Hooks that are
+            // 'require = 0' for the sake of other mods (see ServerGamePacketListenerImplMixin) are still checked here.
+            systemProperty 'mixin.debug.countInjections', 'true'
         }
 
         data {
