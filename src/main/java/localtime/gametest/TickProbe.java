@@ -28,6 +28,9 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
  * <li>{@link #everyLevelTick} runs a task at the start ({@code LevelTickEvent.Pre}, normal priority, so after the
  * field snapshot) or end ({@code LevelTickEvent.Post}) of each tick of one level until it returns true. These run even
  * while the server is frozen, when the GameTest ticker itself does not.</li>
+ * <li>{@link #everyEntityTick} runs a task at each {@link EntityTickEvent.Pre} or {@link EntityTickEvent.Post} of one
+ * entity until it returns true, so a test can act in the middle of a level tick (between two entities' turns, or
+ * during a given round of an entity).</li>
  * </ul>
  *
  * <p>A task that throws is stopped, the error is kept for {@link #takeError()} and logged, and the server keeps running.
@@ -66,6 +69,21 @@ final class TickProbe {
     private record Task(ServerLevel level, boolean post, BooleanSupplier body) {
     }
 
+    private record EntityTask(Entity entity, boolean post, BooleanSupplier body) {
+    }
+
+    private static final List<EntityTask> ENTITY_TASKS = new ArrayList<>();
+
+    /**
+     * Runs {@code body} at each {@link EntityTickEvent.Pre} ({@code post == false}) or {@link EntityTickEvent.Post} of
+     * {@code entity} (one per real tick of it, as a root or as a passenger) until it returns true. A body that throws is
+     * stopped and its error kept for {@link #takeError()}.
+     */
+    static void everyEntityTick(Entity entity, boolean post, BooleanSupplier body) {
+        register();
+        ENTITY_TASKS.add(new EntityTask(entity, post, body));
+    }
+
     static Recorder record(Entity... entities) {
         register();
         Recorder r = new Recorder(entities);
@@ -92,12 +110,38 @@ final class TickProbe {
         }
         registered = true;
         NeoForge.EVENT_BUS.addListener(EntityTickEvent.Pre.class, TickProbe::onEntityTick);
+        NeoForge.EVENT_BUS.addListener(EntityTickEvent.Post.class, e -> runEntityTasks(e.getEntity(), true));
         NeoForge.EVENT_BUS.addListener(MobDespawnEvent.class, TickProbe::onDespawnCheck);
         NeoForge.EVENT_BUS.addListener(EventPriority.NORMAL, LevelTickEvent.Pre.class, e -> onLevelTick(e, false));
         NeoForge.EVENT_BUS.addListener(LevelTickEvent.Post.class, e -> onLevelTick(e, true));
     }
 
+    private static void runEntityTasks(Entity entity, boolean post) {
+        if (ENTITY_TASKS.isEmpty()) {
+            return;
+        }
+        for (EntityTask t : List.copyOf(ENTITY_TASKS)) {
+            if (t.post() != post || t.entity() != entity) {
+                continue;
+            }
+            boolean done;
+            try {
+                done = t.body().getAsBoolean();
+            } catch (RuntimeException | Error e) {
+                LocalTime.LOGGER.error("LocalTime GameTest entity probe task failed", e);
+                if (error == null) {
+                    error = e;
+                }
+                done = true;
+            }
+            if (done) {
+                ENTITY_TASKS.remove(t);
+            }
+        }
+    }
+
     private static void onEntityTick(EntityTickEvent.Pre event) {
+        runEntityTasks(event.getEntity(), false);
         if (RECORDERS.isEmpty()) {
             return;
         }

@@ -16,17 +16,23 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * The two hooks of unit W1b in {@code ServerLevel.tick(BooleanSupplier)}, plus the per-level slot for the
- * {@link LevelStepper}. Both injectors target a call site that occurs exactly once in {@code ServerLevel} of
- * NeoForge 21.1.250 and are declared with {@code require = 1, allow = 1}, so a missing or duplicated target fails at
- * startup instead of silently doing nothing. Neither targets a synthetic lambda.
+ * The three hooks of unit W1b in {@code ServerLevel}, plus the per-level slot for the {@link LevelStepper}. Every
+ * injector targets a point that occurs exactly once in {@code ServerLevel} of NeoForge 21.1.250 and is declared with
+ * {@code require = 1, allow = 1}, so a missing or duplicated target fails at startup instead of silently doing nothing.
+ * None targets a synthetic lambda.
  *
  * <ol>
- * <li>{@link #localtime$wrapEntityLoop}: the consumer passed to {@code EntityTickList.forEach} (vanilla's entity loop).
- * While the level has a stepper, the stepper's round-one consumer replaces it and calls vanilla's consumer for every
- * entity it does not skip. Otherwise vanilla's consumer is passed through unchanged.</li>
- * <li>{@link #localtime$runExtraRounds}: right after the {@code tickBlockEntities()} call, which is the last vanilla
- * phase of the level tick that steps things; rounds 2 and up run there.</li>
+ * <li>{@link #localtime$wrapEntityLoop}: the consumer passed to {@code EntityTickList.forEach} (vanilla's entity loop)
+ * in {@code tick(BooleanSupplier)}. While the level has a stepper, the stepper's round-one consumer replaces it and
+ * calls vanilla's consumer for every entity it does not skip. Otherwise vanilla's consumer is passed through
+ * unchanged.</li>
+ * <li>{@link #localtime$runExtraRounds}: right after the {@code tickBlockEntities()} call in
+ * {@code tick(BooleanSupplier)}, which is the last vanilla phase of the level tick that steps things; rounds 2 and up
+ * run there.</li>
+ * <li>{@link #localtime$guardPassenger}: the head of the private {@code tickPassenger(Entity, Entity)}, which ticks one
+ * passenger and then, recursively, its own passengers. While the level has a stepper, the stepper decides whether this
+ * passenger may step now (entitlement and round); a refusal cancels the call, which also withholds the passenger's own
+ * riders. Without a stepper the handler is one null check.</li>
  * </ol>
  */
 @Mixin(ServerLevel.class)
@@ -68,6 +74,19 @@ public abstract class ServerLevelMixin implements StepLevel {
         }
     }
 
+    @Inject(
+            method = "tickPassenger(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/entity/Entity;)V",
+            at = @At("HEAD"),
+            cancellable = true,
+            require = 1,
+            allow = 1)
+    private void localtime$guardPassenger(Entity vehicle, Entity passenger, CallbackInfo ci) {
+        LevelStepper stepper = this.localtime$stepper;
+        if (stepper != null && !stepper.mayStepPassenger(vehicle, passenger)) {
+            ci.cancel();
+        }
+    }
+
     @Override
     public LevelStepper localtime$stepper() {
         return this.localtime$stepper;
@@ -86,5 +105,10 @@ public abstract class ServerLevelMixin implements StepLevel {
     @Override
     public boolean localtime$isInTickList(Entity entity) {
         return entityTickList.contains(entity);
+    }
+
+    @Override
+    public void localtime$forEachInTickList(Consumer<Entity> action) {
+        entityTickList.forEach(action);
     }
 }

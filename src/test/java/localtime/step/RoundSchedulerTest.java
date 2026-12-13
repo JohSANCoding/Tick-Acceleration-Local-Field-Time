@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import localtime.AllocationProbe;
 import localtime.clock.StepClock;
 import org.junit.jupiter.api.Test;
 
@@ -229,6 +230,100 @@ class RoundSchedulerTest {
         }
         assertEquals(200, s.runExtraRounds());
         assertEquals(expected, r.steps);
+    }
+
+    @Test
+    void currentRoundIsTheRoundBeingRunAndNotRunningOutside() {
+        RoundScheduler s = new RoundScheduler();
+        assertEquals(RoundScheduler.NOT_RUNNING, s.currentRound());
+        List<String> seen = new ArrayList<>();
+        RoundScheduler.Stepper<String> logging = new RoundScheduler.Stepper<>() {
+            @Override
+            public boolean stillEligible(String target) {
+                seen.add("ask " + target + "@" + s.currentRound());
+                return true;
+            }
+
+            @Override
+            public void step(String target) {
+                seen.add(target + "@" + s.currentRound());
+            }
+        };
+        RoundScheduler.Group<String> a = s.addGroup("first", logging);
+        RoundScheduler.Group<String> b = s.addGroup("second", logging);
+        a.add("A", 3);
+        b.add("B", 4);
+        assertEquals(RoundScheduler.NOT_RUNNING, s.currentRound(), "adding targets starts nothing");
+        assertEquals(5, s.runExtraRounds());
+        assertEquals(List.of(
+                "ask A@2", "A@2", "ask B@2", "B@2",
+                "ask A@3", "A@3", "ask B@3", "B@3",
+                "ask B@4", "B@4"), seen);
+        assertEquals(RoundScheduler.NOT_RUNNING, s.currentRound());
+    }
+
+    @Test
+    void currentRoundIsResetWhenAStepThrows() {
+        RoundScheduler s = new RoundScheduler();
+        Recorder r = new Recorder();
+        RoundScheduler.Group<String> g = s.addGroup("entities", r);
+        g.add("A", 4);
+        r.onStep = t -> {
+            if (s.currentRound() == 3) {
+                throw new IllegalStateException("boom");
+            }
+        };
+        assertThrows(IllegalStateException.class, s::runExtraRounds);
+        assertEquals(RoundScheduler.NOT_RUNNING, s.currentRound());
+        assertFalse(s.isRunning());
+    }
+
+    @Test
+    void refusedReEntryDoesNotChangeTheCurrentRound() {
+        RoundScheduler s = new RoundScheduler();
+        Recorder r = new Recorder();
+        RoundScheduler.Group<String> g = s.addGroup("entities", r);
+        g.add("A", 3);
+        List<Integer> rounds = new ArrayList<>();
+        r.onStep = t -> {
+            int before = s.currentRound();
+            assertEquals(RoundScheduler.REFUSED, s.runExtraRounds());
+            rounds.add(before);
+            rounds.add(s.currentRound());
+        };
+        s.runExtraRounds();
+        assertEquals(List.of(2, 2, 3, 3), rounds);
+    }
+
+    /** Hot path: adding targets (within capacity) and running rounds over several groups allocates nothing. */
+    @Test
+    void runningRoundsDoesNotAllocate() {
+        RoundScheduler s = new RoundScheduler();
+        RoundScheduler.Stepper<String> noop = new RoundScheduler.Stepper<>() {
+            @Override
+            public boolean stillEligible(String target) {
+                return true;
+            }
+
+            @Override
+            public void step(String target) {
+            }
+        };
+        RoundScheduler.Group<String> a = s.addGroup("first", noop);
+        RoundScheduler.Group<String> b = s.addGroup("second", noop);
+        RoundScheduler.Group<String> c = s.addGroup("third", noop);
+        String[] targets = new String[12];
+        for (int i = 0; i < targets.length; i++) {
+            targets[i] = "T" + i;
+        }
+        AllocationProbe.assertAllocatesLessThan(64 * 1024, 20_000, 200_000, () -> {
+            for (int i = 0; i < targets.length; i++) {
+                (i % 3 == 0 ? a : i % 3 == 1 ? b : c).add(targets[i], 2 + i % 4);
+            }
+            s.runExtraRounds();
+            s.pending();
+            s.clear();
+        });
     }
 
     /**

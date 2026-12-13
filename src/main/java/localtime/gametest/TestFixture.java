@@ -91,6 +91,12 @@ final class TestFixture {
         return entity;
     }
 
+    /** Discards {@code entity} in {@link #cleanup()} without adding it to the level (for an entity kept out of it). */
+    <E extends Entity> E track(E entity) {
+        entities.add(entity);
+        return entity;
+    }
+
     /**
      * Records {@link PlayerList#isAllowCommandsForAllPlayers()} now and restores it in {@link #cleanup()}. Only the LAN
      * test needs this.
