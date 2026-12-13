@@ -43,19 +43,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for unit W4c: scheduled block and fluid ticks, block events and new piston block entities inside a field.
- *
- * <p><b>Method.</b> Most tests build the same machine twice: once inside the field (centred four blocks west of the
- * owner, {@link #HEIGHT} above its feet) and once as a control far outside it. Both are started by the same block
- * changes at the same <em>local</em> times, applied between ticks (at the end of a level tick). At the end of every
- * level tick the watched blocks of both are recorded together with the field's steps that tick, so the inside machine
- * is known after every local step {@code S} and the control after every game tick. The test then requires the inside
- * machine after {@code S} local steps to be exactly the control after {@code S} game ticks, for every {@code S}
- * recorded: the same number of local ticks as vanilla game ticks, in the same order. At 1/4x it also requires that the
- * inside machine does not change on a tick in which the field takes no step.
- *
- * <p>Each test has its own batch (fields are per dimension) and removes every block of both machines (the whole box
- * around them, so water too) on every outcome.
+ * Covers scheduled block and fluid ticks, block events and new piston block entities in a field. Rig: the same machine
+ * in the field and as a control far outside, driven by the same block changes at the same local times. The inside
+ * machine after {@code S} local steps must equal the control after {@code S} game ticks for every recorded {@code S},
+ * and at 1/4x must not change on a zero-step tick. Each test has its own batch and clears both machines' boxes.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -81,7 +72,7 @@ public final class ScheduledTickGameTests {
         compare(helper, FAST, repeaterChain(), 44);
     }
 
-    /** The same chain at 1/4x: local ticks equal vanilla's and nothing changes on a zero-step tick (S1). */
+    /** The same chain at 1/4x: local ticks equal vanilla's and nothing changes on a zero-step tick. */
     @GameTest(template = "empty", batch = "localtime_sched_repeater_quarter", timeoutTicks = TIMEOUT)
     public static void repeaterChainAtQuarterSpeedTakesVanillaLocalTicks(GameTestHelper helper) {
         compare(helper, QUARTER, repeaterChain(), 44);
@@ -106,13 +97,12 @@ public final class ScheduledTickGameTests {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // 2. Sticky piston on a 4-tick pulse (finding F1, rule S10)
+    // 2. Sticky piston on a 4-tick pulse
 
     /**
-     * An observer's 2-tick pulse through a repeater at delay 2 gives a sticky piston a 4-tick pulse. In vanilla the
-     * moving block finishes after 2 ticks and the piston pulls its block back. At 4x the same must happen in local
-     * ticks: the moving block entity created by the block event steps in the rounds after its creation (S10), so it
-     * has finished before the repeater turns off.
+     * A sticky piston on a 4-tick pulse: in vanilla the moving block finishes after 2 ticks and is pulled back.
+     * At 4x the moving block entity created by the block event steps in the rounds after its creation, so it has
+     * finished before the repeater turns off.
      */
     @GameTest(template = "empty", batch = "localtime_sched_piston_fast", timeoutTicks = TIMEOUT)
     public static void stickyPistonPullsItsBlockBackAtFourTimes(GameTestHelper helper) {
@@ -174,9 +164,8 @@ public final class ScheduledTickGameTests {
     // 4. Observer clock (order inside one outer tick)
 
     /**
-     * Two observers facing each other form a clock with a 2-tick half period; one drives a lamp directly, the other a
-     * repeater into a lamp. At 4x a whole cycle and more happens inside one outer tick, so every round must pull,
-     * shift and order the observers', the repeater's and the lamps' ticks exactly as vanilla's ticks do.
+     * Two facing observers form a clock with a 2-tick half period, driving a lamp and a repeater into a lamp. At 4x a
+     * whole cycle happens within one outer tick, so every round must order the ticks exactly as vanilla's ticks do.
      */
     @GameTest(template = "empty", batch = "localtime_sched_observer_fast", timeoutTicks = TIMEOUT)
     public static void observerClockKeepsVanillaOrderAtFourTimes(GameTestHelper helper) {
@@ -197,10 +186,9 @@ public final class ScheduledTickGameTests {
     // 5. Field switched off, field arriving
 
     /**
-     * A stone button pressed inside a 4x field keeps its remaining delay when the field is switched off after two ticks
-     * (8 local ticks), and one pressed with no field takes the field's clock when the field arrives two ticks later. A
-     * control button outside measures vanilla's delay {@code D} (20 for stone): the first releases {@code D - 6} ticks
-     * after its press, the second {@code 2 + ceil((D - 2) / 4)} ticks after its press.
+     * A stone button pressed in a 4x field switched off after 2 ticks (8 local) releases {@code D - 6} ticks after its
+     * press, {@code D} being vanilla's delay measured by a control (20); one pressed 2 ticks before the field arrives
+     * releases after {@code 2 + ceil((D - 2) / 4)}.
      */
     @GameTest(template = "empty", batch = "localtime_sched_switch", timeoutTicks = TIMEOUT)
     public static void entriesKeepTheirDelayWhenTheFieldGoesAndTakeItsClockWhenItComes(GameTestHelper helper) {
@@ -308,12 +296,11 @@ public final class ScheduledTickGameTests {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // 6. Outside a field nothing changes (finding F2)
+    // 6. Outside a field nothing changes
 
     /**
-     * A piston outside every field is powered from the entity phase (a block placed next to it while an entity ticks,
-     * as a pressure plate would) while a 4x field elsewhere in the level runs extra rounds. As in vanilla its block event
-     * stays queued through the rest of that tick (no extra round runs it) and the piston extends in the next tick.
+     * A piston outside every field powered during the entity phase (as by a pressure plate), while a 4x field elsewhere
+     * runs extra rounds: as in vanilla its block event waits for the next tick's drain; no extra round runs it.
      */
     @GameTest(template = "empty", batch = "localtime_sched_outside", timeoutTicks = TIMEOUT)
     public static void outsidePistonPoweredFromTheEntityPhaseMovesNextTickAsInVanilla(GameTestHelper helper) {
@@ -392,14 +379,12 @@ public final class ScheduledTickGameTests {
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // 6b. Container block events stay on vanilla's drain in a slow field (rule S6, round one)
+    // 6b. Container block events stay on vanilla's drain in a slow field
 
     /**
-     * A shulker box inside a 1/4x field: on three ticks whose block events drain on zero-step ticks, viewer A opens it,
-     * viewer B opens it and A closes it; after the next tick with a step, B closes it. Its block events carry the viewer
-     * count (1, 2, 1, 0) and are run by vanilla's drain in the tick they are queued, zero-step or not; were they held to
-     * the field's next step, the held {@code (1, 1)} would swallow the later identical one by de-duplication and the box
-     * would end open with no viewer. After enough local steps for the lid, it is closed and its count is 0.
+     * A shulker box in a 1/4x field opened and closed by two viewers (counts 1, 2, 1, 0) on zero-step ticks. Its block
+     * events run at vanilla's drain in the tick they are queued; held to the next step, the held {@code (1, 1)} would
+     * swallow the later identical one by de-duplication and the box would end open with no viewer.
      */
     @GameTest(template = "empty", batch = "localtime_sched_shulker_quarter", timeoutTicks = TIMEOUT)
     public static void shulkerBoxInAQuarterFieldClosesAfterViewersLeaveOnZeroStepTicks(GameTestHelper helper) {
@@ -443,7 +428,7 @@ public final class ScheduledTickGameTests {
                         }
                     }
                     if (closedB[0] < 0 && n[0] >= 3 && steps >= 1) {
-                        // After a tick with a step has drained the three events: B closes now, as in the review.
+                        // After a tick with a step has drained the three events: B closes now.
                         box.stopOpen(b);
                         closedB[0] = n[0];
                     }
@@ -479,19 +464,18 @@ public final class ScheduledTickGameTests {
         throw new IllegalStateException("no shulker box at " + s.inside);
     }
 
-    /** The box's private viewer count (Mojang names at run time in this development environment). */
+    /** The box's private viewer count. */
     private static int openCount(ShulkerBoxBlockEntity box) {
         return Reflect.getInt(box, ShulkerBoxBlockEntity.class, "openCount");
     }
 
     // ---------------------------------------------------------------------------------------------------------------
-    // 7. Torch clock (rule S11)
+    // 7. Torch clock
 
     /**
-     * A wall torch on a block, fed back into that block through two repeaters at delay 2 and redstone dust: a clock of
-     * period 20 ticks, three turn-offs per 60 ticks, stable in vanilla. At 4x it makes twelve turn-offs per 60 outer
-     * ticks, so with vanilla's game-time window it would burn out after about 40 outer ticks; with the window counted
-     * in the field's local steps (S11) it runs exactly as vanilla for 200 local ticks.
+     * A torch clock of period 20, three turn-offs per 60 ticks, stable in vanilla. At 4x it makes twelve per 60 outer
+     * ticks and would burn out after about 40 on vanilla's game-time window; counted in local steps, it runs as vanilla
+     * for 200 local ticks.
      */
     @GameTest(template = "empty", batch = "localtime_sched_torch_fast", timeoutTicks = TIMEOUT)
     public static void torchClockStableInVanillaStaysStableAtFourTimes(GameTestHelper helper) {
@@ -769,7 +753,7 @@ public final class ScheduledTickGameTests {
         Setup(GameTestHelper helper, int rate) {
             this.helper = helper;
             this.fx = new TestFixture(helper);
-            // Runs before the fixture's own clean-up: removes the machines on every outcome.
+            // Removes the machines on every outcome.
             fx.onCleanup(this::cleanupOwn);
             this.owner = fx.player(true);
             fx.activate(owner, rate);

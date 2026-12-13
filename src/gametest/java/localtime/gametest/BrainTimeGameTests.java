@@ -57,11 +57,9 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for unit W4d: mob AI on the entity's own time ({@link OwnTime}, rules E1 to E4).
- *
- * <p>Each test has a mob inside a field and an equal control outside every field (1x). Counts are taken at the end of
- * level ticks ({@link TickProbe#everyLevelTick}) or after each step of a mob ({@link TickProbe#everyEntityTick}, post).
- * Mobs float (no gravity) with movement speed 0, so they keep their places; each test has its own batch.
+ * Covers mob AI on the entity's own time ({@link OwnTime}). Rig: a mob in a field and an equal control outside every
+ * field, counted at the end of level ticks or after each mob step ({@link TickProbe}). Mobs float with movement speed
+ * 0, so they keep their places; each test has its own batch.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -80,7 +78,7 @@ public final class BrainTimeGameTests {
     // ---------------------------------------------------------------------------------------------------------------
     // 1. Own time counts steps
 
-    /** E1, E2: at 4x own time advances 80 in 20 ticks; outside 20; after the field is off the offset stays, +1 a tick. */
+    /** At 4x own time advances 80 in 20 ticks, outside 20; after the field is off the offset stays, +1 a tick. */
     @GameTest(template = "empty", batch = "localtime_brain_owntime_fast", timeoutTicks = 400)
     public static void ownTimeCountsStepsAtFourTimes(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
@@ -132,7 +130,7 @@ public final class BrainTimeGameTests {
                 .thenSucceed();
     }
 
-    /** E1, E2: at 1/4x own time advances 10 in 40 ticks; outside 40. */
+    /** At 1/4x own time advances 10 in 40 ticks; outside 40. */
     @GameTest(template = "empty", batch = "localtime_brain_owntime_quarter", timeoutTicks = 400)
     public static void ownTimeCountsStepsAtQuarter(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
@@ -188,13 +186,13 @@ public final class BrainTimeGameTests {
     // ---------------------------------------------------------------------------------------------------------------
     // 2. A behaviour's duration is counted in steps
 
-    /** E4: a duration-60 behaviour gets 61 tick calls per run at 4x, as at 1x. */
+    /** A duration-60 behaviour gets 61 tick calls per run at 4x, as at 1x. */
     @GameTest(template = "empty", batch = "localtime_brain_duration_fast", timeoutTicks = 400)
     public static void behaviourDurationCountsStepsAtFourTimes(GameTestHelper helper) {
         behaviourDuration(helper, FAST, "4x");
     }
 
-    /** E4: a duration-60 behaviour gets 61 tick calls per run at 1/4x, as at 1x. */
+    /** A duration-60 behaviour gets 61 tick calls per run at 1/4x, as at 1x. */
     @GameTest(template = "empty", batch = "localtime_brain_duration_quarter", timeoutTicks = 600)
     public static void behaviourDurationCountsStepsAtQuarter(GameTestHelper helper) {
         behaviourDuration(helper, QUARTER, "1/4x");
@@ -237,9 +235,8 @@ public final class BrainTimeGameTests {
     }
 
     /**
-     * A test behaviour with a fixed duration that counts its calls; runs while it is not timed out. Every {@code gameTime}
-     * it receives (start, canStillUse, tick, stop) is checked against the owner's own time at that moment
-     * ({@code level.getGameTime()} plus its offset).
+     * A fixed-duration behaviour that counts its calls and checks every {@code gameTime} it receives against the
+     * owner's own time then.
      */
     static final class CountingBehavior extends Behavior<LivingEntity> {
         int starts;
@@ -335,10 +332,9 @@ public final class BrainTimeGameTests {
     // 6. A behaviour lives on own time; a one-shot on world time
 
     /**
-     * E4 (third form): for a villager with offset 100000 in a 4x field, a Behavior's start, every canStillUse and tick,
-     * a stop through tickOrStop (time-out) and a stop from outside ({@code Brain.stopAll}) all receive own time, each
-     * converted exactly once (a double conversion would add the offset twice); a one-shot trigger on the same brain
-     * receives the world time.
+     * A villager with offset 100000 in a 4x field: start, canStillUse, tick, a time-out stop and a stop from
+     * {@code Brain.stopAll} receive own time converted exactly once (twice would add the offset twice); a one-shot
+     * trigger on the same brain receives world time.
      */
     @GameTest(template = "empty", batch = "localtime_brain_own_time_args", timeoutTicks = 400)
     public static void behaviourLivesOnOwnTime(GameTestHelper helper) {
@@ -401,10 +397,9 @@ public final class BrainTimeGameTests {
     // 7. AcquirePoi with a large offset
 
     /**
-     * E4 (revised), the AcquirePoi regression: a villager in a 4x field with offset 100000 still claims a bed (HOME) and
-     * a job site (POTENTIAL_JOB_SITE, or JOB_SITE if it got further) placed after its first searches failed, within
-     * {@value #POI_BOUND} server ticks, as the control outside does. Each villager stands on its own floating stone
-     * island, more than 3 blocks above anything else, so neither can path to the other's blocks.
+     * A villager with offset 100000 in a 4x field claims a bed and a job site placed after its first searches failed,
+     * within {@value #POI_BOUND} server ticks, as the control does. Separate floating islands keep each villager from
+     * pathing to the other's blocks.
      */
     @GameTest(template = "empty", batch = "localtime_brain_acquire_poi", timeoutTicks = 600)
     public static void villagerWithLargeOffsetStillAcquiresPoi(GameTestHelper helper) {
@@ -487,7 +482,7 @@ public final class BrainTimeGameTests {
                 .thenSucceed();
     }
 
-    /** The bound of test 7, in server ticks: AcquirePoi retries every 20 to 39 world ticks, plus one step's slack. */
+    /** The AcquirePoi bound in server ticks: it retries every 20 to 39 world ticks, plus one step's slack. */
     private static final int POI_BOUND = 45;
 
     private static long d(long t, long from) {
@@ -500,7 +495,8 @@ public final class BrainTimeGameTests {
     }
 
     /**
-     * A floor of {@code block} from {@code base + (x0, 0, z0)} to {@code base + (x1, 0, z1)} with 3 blocks of air above;
+     * A floor of {@code block} from {@code base + (x0, 0, z0)} to {@code base + (x1, 0, z1)} with 3 blocks of air
+     * above;
      * the floor and the air layers (and anything placed in them) are cleared to air on clean-up.
      */
     private static void island(TestFixture fx, BlockPos base, int x0, int x1, int z0, int z1, Block block) {
@@ -539,7 +535,7 @@ public final class BrainTimeGameTests {
     // ---------------------------------------------------------------------------------------------------------------
     // 8. Own time of a passenger
 
-    /** E2: a villager riding a minecart in a 4x field counts its own steps (+80 in 20 ticks); a run has 61 tick calls. */
+    /** A villager riding a minecart in a 4x field counts its own steps (+80 in 20 ticks); a run has 61 tick calls. */
     @GameTest(template = "empty", batch = "localtime_brain_passenger", timeoutTicks = 400)
     public static void passengerCountsOwnSteps(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
@@ -589,13 +585,13 @@ public final class BrainTimeGameTests {
     // ---------------------------------------------------------------------------------------------------------------
     // 3. The warden's sonic boom
 
-    /** E4: exactly one sonic boom per SonicBoom run at 4x, as at 1x. */
+    /** Exactly one sonic boom per SonicBoom run at 4x, as at 1x. */
     @GameTest(template = "empty", batch = "localtime_brain_warden_fast", timeoutTicks = 400)
     public static void wardenBoomsOncePerRunAtFourTimes(GameTestHelper helper) {
         wardenBooms(helper, FAST, "4x");
     }
 
-    /** E4: exactly one sonic boom per SonicBoom run at 1/4x, as at 1x. */
+    /** Exactly one sonic boom per SonicBoom run at 1/4x, as at 1x. */
     @GameTest(template = "empty", batch = "localtime_brain_warden_quarter", timeoutTicks = 600)
     public static void wardenBoomsOncePerRunAtQuarter(GameTestHelper helper) {
         wardenBooms(helper, QUARTER, "1/4x");
@@ -702,7 +698,7 @@ public final class BrainTimeGameTests {
     // ---------------------------------------------------------------------------------------------------------------
     // 4. MeleeAttackGoal's re-check gate
 
-    /** E4: at 4x the goal re-checks canUse after 20 own steps, 5 server ticks; at 1x after 20 steps, 20 ticks. */
+    /** At 4x the goal re-checks canUse after 20 own steps, 5 server ticks; at 1x after 20 steps, 20 ticks. */
     @GameTest(template = "empty", batch = "localtime_brain_melee_fast", timeoutTicks = 400)
     public static void meleeGateCountsOwnSteps(GameTestHelper helper) {
         TestFixture fx = new TestFixture(helper);
@@ -789,7 +785,7 @@ public final class BrainTimeGameTests {
     // ---------------------------------------------------------------------------------------------------------------
     // 5. Save and load
 
-    /** E3: a non-zero offset is saved under one key and read back; offset 0 writes no key. */
+    /** A non-zero offset is saved under one key and read back; offset 0 writes no key. */
     @GameTest(template = "empty", batch = "localtime_brain_save", timeoutTicks = 100)
     public static void offsetIsSavedAndLoaded(GameTestHelper helper) {
         ServerLevel level = helper.getLevel();
@@ -833,11 +829,9 @@ public final class BrainTimeGameTests {
     // 9. and 10. Breeding in a field (VillagerMakeLove, AnimalMakeLove)
 
     /**
-     * Watches the two parents of a pair. After each step of a parent it notes when the parent's running behaviour of
-     * class {@code kind} started (in the parent's steps and in server ticks), and forgets that when the run ends without
-     * a birth. The first step after which a parent's age is positive is the birth: the parent watched then is the one
-     * whose own behaviour bred (the breeding call sets both parents' ages inside the breeder's step), and the babies
-     * born in that step within 3 blocks of it (and up to 8 below) are counted at once.
+     * Watches a pair's parents: when each one's {@code kind} behaviour started, forgotten if the run ends unbred.
+     * The first step after which a parent's age is positive is the birth, in the breeder's own step (breeding sets both
+     * ages there), and babies born in that step nearby are counted at once.
      */
     static final class BirthWatch {
         final int[] start = {-1, -1};
@@ -862,7 +856,7 @@ public final class BrainTimeGameTests {
                         return true;
                     }
                     long now = fx.level().getGameTime();
-                    // a behaviour inside a running GateBehavior (the villager's IDLE VillagerMakeLove) shows in the gate's toString
+                    // a behaviour inside a running GateBehavior (IDLE VillagerMakeLove) shows in the gate's toString
                     boolean running = p.getBrain().getRunningBehaviors().stream().anyMatch(x -> kind.isInstance(x)
                             || x instanceof GateBehavior<?> && x.toString().contains(kind.getSimpleName()));
                     if (running && w.start[jj] < 0) {
@@ -916,11 +910,9 @@ public final class BrainTimeGameTests {
     }
 
     /**
-     * Two adult unemployed villagers with 3 bread each ({@code canBreed}) stand 1 block apart on a stone island with
-     * three free beds (each may claim one as its home; one stays free for the child). They find each other through
-     * their own IDLE behaviours (InteractWith sets BREED_TARGET, the IDLE gate runs VillagerMakeLove). Set by hand:
-     * the food, movement speed 0, and the schedule {@code Schedule.EMPTY} (IDLE all day) so the test does not depend
-     * on the time of day. Pair 0 is inside the field, pair 1 the control outside.
+     * Two fed unemployed villagers 1 block apart on an island with three free beds (one for the child), pair 0 in the
+     * field and pair 1 the control. They find each other through their own IDLE behaviours; {@code Schedule.EMPTY}
+     * keeps them IDLE all day, so the test does not depend on the time of day.
      */
     private static void villagersBreed(GameTestHelper helper, int rate, String name) {
         TestFixture fx = new TestFixture(helper);
@@ -1071,12 +1063,10 @@ public final class BrainTimeGameTests {
     }
 
     /**
-     * Sniffers A (to complete) and B (to interrupt) spend {@code ticks} in the field without AI, C (control) stays outside;
-     * the field is then switched off. Each stands on its own grass island. SNIFFER_DIGGING is set on all three, which
-     * makes DIG their activity: {@code Digging} (160 to 180 steps) and then {@code FinishedDigging} (40 steps). A
-     * completed dig (Digging's stop sees {@code timedOut}) sets SNIFF_COOLDOWN, and FinishedDigging's completed stop
-     * stores the explored position (SNIFFER_EXPLORED_POSITIONS). B's SNIFFER_DIGGING is erased 150 steps into Digging,
-     * before its earliest time-out: its stop must not count as timed out (no SNIFF_COOLDOWN, nothing explored).
+     * Sniffers A and B spend {@code ticks} in the field without AI, control C outside; then the field goes off and all
+     * three dig ({@code Digging}, 160 to 180 steps, then {@code FinishedDigging}, 40). A completed dig sets
+     * SNIFF_COOLDOWN and stores the explored position. B's dig is cut 150 steps in, before its earliest time-out, so
+     * its stop must not count as timed out.
      */
     private static void snifferAfterField(GameTestHelper helper, int rate, int ticks, String name) {
         TestFixture fx = new TestFixture(helper);
@@ -1188,9 +1178,8 @@ public final class BrainTimeGameTests {
     // 12. A goat's long jump at 8x (LongJumpToRandomPos)
 
     /**
-     * A goat on a stone island next to a raised platform it cannot walk onto; its long-jump cooldown is erased. From
-     * the step LongJumpToRandomPos starts (it picks the platform on that step) to the jump (LONG_JUMP_MID_JUMP) is 40 of
-     * its own steps at 8x, 5 server ticks, as for the 1x control (40 steps, 40 ticks).
+     * A goat next to a raised platform it cannot walk onto: from LongJumpToRandomPos's start to the jump is 40 own
+     * steps at 8x, 5 server ticks, as for the 1x control (40 steps, 40 ticks).
      */
     @GameTest(template = "empty", batch = "localtime_brain_goat_jump", timeoutTicks = 400)
     public static void goatLongJumpsAtEightTimes(GameTestHelper helper) {
@@ -1277,15 +1266,10 @@ public final class BrainTimeGameTests {
     // 13. The gossip time stamp stays on world time (TradeWithVillager -> Villager.gossip)
 
     /**
-     * Two pairs of villagers, no field: pair 0 with offsets +1200 (A, set directly) and 0 (B), pair 1 the control with 0
-     * and 0. Driven directly (their own AI is off): each villager has its own {@code TradeWithVillager} with
-     * INTERACTION_TARGET and NEAREST_VISIBLE_LIVING_ENTITIES set to its partner, and the test calls {@code tryStart} /
-     * {@code tickOrStop} with the world game time each tick, as the brain does (so the own-time hooks run). A gossip
-     * transfer is accepted when it writes {@code lastGossipTime}. All four stamps start at world time - 1200, so the
-     * first call is accepted whenever the test runs. Over 100 ticks each pair accepts exactly one, stamped with the
-     * world time of that tick on both villagers. Then the boundary {@code gameTime >= last + 1200}, exactly: at a tick T
-     * where both trades of a pair are running (and stay running through T + 1), both stamps of the pair are set to
-     * T - 1199 immediately before that tick's calls; no transfer is accepted at T and exactly one at T + 1.
+     * Pair 0 has offsets +1200 and 0, control pair 1 has 0 and 0; the test drives each villager's
+     * {@code TradeWithVillager} with the world time, as the brain does. Stamps start at world time - 1200, so the first
+     * transfer is accepted at once; each pair accepts one in 100 ticks, stamped with world time. Boundary: stamps set
+     * to T - 1199 just before tick T reject at T and accept exactly one at T + 1.
      */
     @GameTest(template = "empty", batch = "localtime_brain_gossip", timeoutTicks = 400)
     public static void gossipStampStaysOnWorldTime(GameTestHelper helper) {
