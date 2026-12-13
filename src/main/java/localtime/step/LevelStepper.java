@@ -149,8 +149,12 @@ public final class LevelStepper {
         livingStep = false;
     }
 
-    /** Registers the game-bus listeners. Called once from the mod constructor. */
+    /**
+     * Registers the game-bus listeners and the {@link localtime.field.TickDriver} that {@link FieldManager}'s level-tick
+     * callback calls. Called once from the mod constructor.
+     */
     public static void registerEvents() {
+        FieldManager.setTickDriver(new StepTickDriver());
         NeoForge.EVENT_BUS.addListener(EntityLeaveLevelEvent.class, LevelStepper::onLeave);
     }
 
