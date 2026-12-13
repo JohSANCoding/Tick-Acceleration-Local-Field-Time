@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * The three hooks of unit W1b in {@code ServerLevel}, plus the per-level slot for the {@link LevelStepper}. Every
+ * The four hooks of unit W1b in {@code ServerLevel}, plus the per-level slot for the {@link LevelStepper}. Every
  * injector targets a point that occurs exactly once in {@code ServerLevel} of NeoForge 21.1.250 and is declared with
  * {@code require = 1, allow = 1}, so a missing or duplicated target fails at startup instead of silently doing nothing.
  * None targets a synthetic lambda.
@@ -29,11 +29,18 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * <li>{@link #localtime$runExtraRounds}: right after the {@code tickBlockEntities()} call in
  * {@code tick(BooleanSupplier)}, which is the last vanilla phase of the level tick that steps things; rounds 2 and up
  * run there.</li>
+ * <li>{@link #localtime$guardRoot}: the head of the public {@code tickNonPassenger(Entity)}, which ticks one root and
+ * then its passengers. Its only vanilla caller is the entity loop's per-entity body, after the despawn check and the
+ * vehicle check, so this is where vanilla really dispatches a root. While the level has a stepper, the stepper decides
+ * whether this entity may step now (entitlement and round) and records the step; a refusal cancels the call, which also
+ * withholds the entity's riders. Any other caller (another mod) is subject to the same rule. Without a stepper the
+ * handler is one null check.</li>
  * <li>{@link #localtime$guardPassenger}: the head of the private {@code tickPassenger(Entity, Entity)}, which ticks one
- * passenger and then, recursively, its own passengers. While the level has a stepper, the stepper decides whether this
- * passenger may step now (entitlement and round); a refusal cancels the call, which also withholds the passenger's own
- * riders. Without a stepper the handler is one null check.</li>
+ * passenger and then, recursively, its own passengers. The same rule as for a root, after vanilla's own early exits;
+ * a refusal cancels the call, which also withholds the passenger's own riders. Without a stepper the handler is one
+ * null check.</li>
  * </ol>
+ * These two are the only places where a step of an entity is allowed, refused or recorded.
  */
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelMixin implements StepLevel {
@@ -71,6 +78,19 @@ public abstract class ServerLevelMixin implements StepLevel {
         LevelStepper stepper = this.localtime$stepper;
         if (stepper != null) {
             stepper.runExtraRounds();
+        }
+    }
+
+    @Inject(
+            method = "tickNonPassenger(Lnet/minecraft/world/entity/Entity;)V",
+            at = @At("HEAD"),
+            cancellable = true,
+            require = 1,
+            allow = 1)
+    private void localtime$guardRoot(Entity entity, CallbackInfo ci) {
+        LevelStepper stepper = this.localtime$stepper;
+        if (stepper != null && !stepper.mayTickNonPassenger(entity)) {
+            ci.cancel();
         }
     }
 

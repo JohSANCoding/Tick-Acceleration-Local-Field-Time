@@ -1109,10 +1109,10 @@ public final class EntityStepGameTests {
     /**
      * Review 0014, point 2. A passenger visited before its vehicle does not commit the vehicle's clock. 1/4x field,
      * each vehicle at phase 1 (allowance 0). Order P1, A1, V1, P2, A2, V2, each P riding its V; the A are ordinary
-     * entities outside the field. (a) A1's tick puts a player in V1's free seat: V1's plan becomes void at V1's own
-     * visit, its phase is unchanged and it takes exactly one ordinary step. (b) A2's tick moves V2 into a loaded chunk
-     * that is not entity-ticking (out of the tick list and of entity-ticking range): V2's phase is unchanged and it
-     * takes no step.
+     * entities outside the field. (a) A1's tick puts a player in V1's free seat: V1's group (V1, P1, the player) is
+     * ordinary from then on, so V1's plan is never committed, its phase is unchanged and it takes exactly one ordinary
+     * step. (b) A2's tick moves V2 into a loaded chunk that is not entity-ticking (out of the tick list and of
+     * entity-ticking range): V2's phase is unchanged and it takes no step.
      */
     @GameTest(template = "empty", batch = "localtime_step_passenger_first", timeoutTicks = 4 * TIMEOUT)
     public static void passengerVisitedFirstDoesNotCommitItsVehicle(GameTestHelper helper) {
@@ -1346,13 +1346,361 @@ public final class EntityStepGameTests {
     }
 
     /**
-     * Seeded stress test of invariant I1. Six pigs across a 4x field, a 1/4x field and the space outside both mount,
-     * dismount, pick each other up and teleport from their own {@code EntityTickEvent.Post} handlers, following one
-     * fixed-seed sequence, for 40 ticks. Before each tick the test computes each pig's allowance from what the snapshot
-     * will see (its root's field rate and stored phase); at the end of the tick no pig with a plan may have taken more
-     * steps than that, and a pig with allowance 0 none. A pig whose root no field covers has no plan and is vanilla,
-     * which can itself step an entity twice in a tick (visited as a root, then picked up by a vehicle visited later);
-     * such ticks are logged, not asserted.
+     * Review 0016, point 1. A stable 4x group V, P (P riding V, V visited first) in which P's own
+     * {@code MobDespawnEvent} handler calls {@code P.stopRiding()}: vanilla's body then dispatches P as a root right
+     * after its despawn check. (1) Group V1, P1: in round one, after V1 dispatched P1. (2) Group V2, P2: in round 2,
+     * at P2's own slot, after V2 dispatched P2 in that round. P takes one step in that round, not two, and four in
+     * the tick, one per round.
+     */
+    @GameTest(template = "empty", batch = "localtime_step_despawn_dismount", timeoutTicks = TIMEOUT)
+    public static void dismountInsideTheDespawnCheckNeverStepsTwiceInARound(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        Entity[] e = new Entity[4]; // vanilla's order: V1, P1, V2, P2
+        Vec3[] spot = new Vec3[2];
+        int[] before = {-1, -1};
+        int[] after = {-1, -1};
+        boolean[] ok = new boolean[2];
+        int[][] order = new int[1][];
+        TickProbe.DispatchLog[] log = new TickProbe.DispatchLog[1];
+        Samples[] s = new Samples[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 c = centre(fx);
+                    e[0] = pig(fx, c.add(-2, 3, 0)); // V1
+                    e[1] = pig(fx, c.add(-2, 5, 0)); // P1
+                    e[2] = pig(fx, c.add(2, 3, 0)); // V2
+                    e[3] = pig(fx, c.add(2, 5, 0)); // P2
+                    spot[0] = c.add(-2, 3, 3);
+                    spot[1] = c.add(2, 3, 3);
+                    helper.assertTrue(e[1].startRiding(e[0], true), "P1 should mount V1");
+                    helper.assertTrue(e[3].startRiding(e[2], true), "P2 should mount V2");
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(e))
+                .thenExecute(fx.step(() -> {
+                    order[0] = tickListOrder(fx, e);
+                    s[0] = Samples.startNow(fx, 1, i -> {
+                        if (i == 1) {
+                            log[0].stop();
+                            return;
+                        }
+                        log[0] = TickProbe.dispatches(e);
+                        for (int g = 0; g < 2; g++) {
+                            int k = g + 1; // the round in which P's despawn check dismounts it
+                            Entity v = e[2 * g];
+                            Entity p = e[2 * g + 1];
+                            Vec3 to = spot[g];
+                            int base = p.tickCount;
+                            int gg = g;
+                            int[] checks = {0};
+                            TickProbe.everyDespawnCheck(p, () -> {
+                                if (++checks[0] < k) {
+                                    return false;
+                                }
+                                before[gg] = p.tickCount - base;
+                                p.stopRiding();
+                                p.moveTo(to.x, to.y, to.z);
+                                ok[gg] = !p.isPassenger();
+                                return true;
+                            });
+                            int[] vTicks = {0};
+                            TickProbe.everyEntityTick(v, false, () -> {
+                                if (++vTicks[0] < k + 1) {
+                                    return false;
+                                }
+                                after[gg] = p.tickCount - base; // at V's tick of the next round
+                                return true;
+                            });
+                        }
+                    }, e);
+                }))
+                .thenWaitUntil(() -> Samples.assertDone(helper, s[0]))
+                .thenExecute(fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    int[] o = order[0];
+                    helper.assertTrue(o[0] < o[1] && o[1] < o[2] && o[2] < o[3],
+                            "tick-list order V1, P1, V2, P2: " + orderString(o));
+                    helper.assertTrue(ok[0] && ok[1], "both P were dismounted by their despawn check");
+                    helper.assertValueEqual(before[0], 1, "P1's steps at its round-one despawn check");
+                    helper.assertValueEqual(before[1], 2, "P2's steps at its round-2 despawn check");
+                    helper.assertValueEqual(after[0], 1, "P1's steps when V1 starts round 2 (one in round one)");
+                    helper.assertValueEqual(after[1], 2, "P2's steps when V2 starts round 3 (one in round 2)");
+                    for (int k = 0; k < 4; k++) {
+                        helper.assertValueEqual(s[0].delta(0, k), 4, "steps of entity " + k + " in that tick");
+                        helper.assertValueEqual(log[0].rounds(e[k]), List.of(1, 2, 3, 4),
+                                "rounds of entity " + k + " in that tick");
+                    }
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * Review 0016, point 1, the reverse case. A root whose own {@code MobDespawnEvent} handler mounts it on a vehicle
+     * visited later still takes that round's step, through the vehicle's {@code tickPassenger}. 4x, order R1, W1, R2,
+     * W2, all roots: R1 mounts W1 in round one, R2 mounts W2 in round 2. Every entity takes four steps, one per round.
+     */
+    @GameTest(template = "empty", batch = "localtime_step_despawn_mount", timeoutTicks = TIMEOUT)
+    public static void mountInsideTheDespawnCheckKeepsTheStep(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
+        Entity[] e = new Entity[4]; // vanilla's order: R1, W1, R2, W2
+        int[] before = {-1, -1};
+        boolean[] ok = new boolean[2];
+        int[][] order = new int[1][];
+        TickProbe.DispatchLog[] log = new TickProbe.DispatchLog[1];
+        Samples[] s = new Samples[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 c = centre(fx);
+                    e[0] = pig(fx, c.add(-2, 3, 3)); // R1
+                    e[1] = pig(fx, c.add(-2, 3, 0)); // W1
+                    e[2] = pig(fx, c.add(2, 3, 3)); // R2
+                    e[3] = pig(fx, c.add(2, 3, 0)); // W2
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(e))
+                .thenExecute(fx.step(() -> {
+                    order[0] = tickListOrder(fx, e);
+                    s[0] = Samples.startNow(fx, 1, i -> {
+                        if (i == 1) {
+                            log[0].stop();
+                            return;
+                        }
+                        log[0] = TickProbe.dispatches(e);
+                        for (int g = 0; g < 2; g++) {
+                            int k = g + 1; // the round in which R's despawn check mounts it
+                            Entity r = e[2 * g];
+                            Entity w = e[2 * g + 1];
+                            int base = r.tickCount;
+                            int gg = g;
+                            int[] checks = {0};
+                            TickProbe.everyDespawnCheck(r, () -> {
+                                if (++checks[0] < k) {
+                                    return false;
+                                }
+                                before[gg] = r.tickCount - base;
+                                ok[gg] = r.startRiding(w, true);
+                                return true;
+                            });
+                        }
+                    }, e);
+                }))
+                .thenWaitUntil(() -> Samples.assertDone(helper, s[0]))
+                .thenExecute(fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    int[] o = order[0];
+                    helper.assertTrue(o[0] < o[1] && o[1] < o[2] && o[2] < o[3],
+                            "tick-list order R1, W1, R2, W2: " + orderString(o));
+                    helper.assertTrue(ok[0] && e[0].getVehicle() == e[1], "R1 mounted W1 in its despawn check");
+                    helper.assertTrue(ok[1] && e[2].getVehicle() == e[3], "R2 mounted W2 in its despawn check");
+                    helper.assertValueEqual(before[0], 0, "R1's steps at its round-one despawn check");
+                    helper.assertValueEqual(before[1], 1, "R2's steps at its round-2 despawn check");
+                    for (int k = 0; k < 4; k++) {
+                        helper.assertValueEqual(s[0].delta(0, k), 4, "steps of entity " + k + " in that tick");
+                        helper.assertValueEqual(log[0].rounds(e[k]), List.of(1, 2, 3, 4),
+                                "rounds of entity " + k + " in that tick");
+                    }
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * Review 0016, point 2. A vehicle that vanilla does not dispatch does not change its ex-passenger's allowance. 1/4x
+     * field, each V at phase 1 (allowance 0), each P riding its V at the snapshot. Order A, V1, P1, P2, V2; A is an
+     * ordinary entity outside the field. A's round-one tick dismounts both P (they stay inside the field and in
+     * entity-ticking range) and moves both V into the loaded, non-entity-ticking neighbour chunk. In both orders (V1
+     * before P1, P2 before V2) P takes 0 steps, V takes none and V's phase stays 1.
+     */
+    @GameTest(template = "empty", batch = "localtime_step_parked_vehicle", timeoutTicks = 4 * TIMEOUT)
+    public static void parkedVehicleDoesNotChangeItsExPassengersAllowance(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        Entity[] e = new Entity[5]; // vanilla's order: A, V1, P1, P2, V2
+        Vec3[] c = new Vec3[1];
+        Vec3[] far = new Vec3[2];
+        int[] after = {-1, -1};
+        boolean[] done = new boolean[2];
+        int[][] order = new int[1][];
+        TickProbe.DispatchLog[] log = new TickProbe.DispatchLog[1];
+        Samples[] s = new Samples[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    c[0] = centre(fx);
+                    double r = ServerConfig.radius();
+                    e[0] = pig(fx, c[0].add(r + 4, 3, 0)); // A
+                    e[1] = pig(fx, c[0].add(2, 3, 0)); // V1
+                    e[2] = pig(fx, c[0].add(2, 5, 0)); // P1
+                    e[3] = pig(fx, c[0].add(-2, 5, 0)); // P2
+                    e[4] = pig(fx, c[0].add(-2, 3, 0)); // V2
+                    helper.assertTrue(e[2].startRiding(e[1], true), "P1 should mount V1");
+                    helper.assertTrue(e[3].startRiding(e[4], true), "P2 should mount V2");
+                    loadFarChunks(fx, c[0], far);
+                }))
+                .thenWaitUntil(() -> {
+                    fx.assertEntityTicking(e);
+                    assertFarChunksReady(fx, far);
+                })
+                .thenExecute(fx.step(() -> TickProbe.everyLevelTick(fx.level(), true, () -> {
+                    if (LevelStepper.phaseOf(fx.level(), e[1]) != 1 || LevelStepper.phaseOf(fx.level(), e[4]) != 1) {
+                        return false;
+                    }
+                    order[0] = tickListOrder(fx, e);
+                    TickProbe.everyEntityTick(e[0], true, () -> {
+                        Vec3 p1 = c[0].add(2, 3, 3);
+                        Vec3 p2 = c[0].add(-2, 3, 3);
+                        e[2].stopRiding();
+                        e[2].moveTo(p1.x, p1.y, p1.z);
+                        e[3].stopRiding();
+                        e[3].moveTo(p2.x, p2.y, p2.z);
+                        e[1].moveTo(far[1].x, far[1].y, far[1].z);
+                        e[4].moveTo(far[1].x, far[1].y, far[1].z + 3);
+                        StepLevel sl = (StepLevel) fx.level();
+                        done[0] = !e[2].isPassenger() && !e[3].isPassenger()
+                                && sl.localtime$isInTickList(e[2]) && sl.localtime$isInTickList(e[3])
+                                && fx.level().isPositionEntityTicking(e[2].blockPosition())
+                                && fx.level().isPositionEntityTicking(e[3].blockPosition())
+                                && fx.index().resolve(e[2].getX(), e[2].getY(), e[2].getZ()) != null
+                                && fx.index().resolve(e[3].getX(), e[3].getY(), e[3].getZ()) != null;
+                        done[1] = !sl.localtime$isInTickList(e[1]) && !sl.localtime$isInTickList(e[4])
+                                && !fx.level().isPositionEntityTicking(e[1].blockPosition())
+                                && !fx.level().isPositionEntityTicking(e[4].blockPosition());
+                        return true;
+                    });
+                    log[0] = TickProbe.dispatches(e);
+                    s[0] = Samples.startNow(fx, 1, i -> {
+                        if (i == 1) {
+                            // End of the tick, before the next snapshot (which drops the V's phases: they left).
+                            log[0].stop();
+                            after[0] = LevelStepper.phaseOf(fx.level(), e[1]);
+                            after[1] = LevelStepper.phaseOf(fx.level(), e[4]);
+                        }
+                    }, e);
+                    return true;
+                })))
+                .thenWaitUntil(() -> Samples.assertDone(helper, s[0]))
+                .thenExecute(fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    int[] o = order[0];
+                    helper.assertTrue(o[0] < o[1] && o[1] < o[2] && o[2] < o[3] && o[3] < o[4],
+                            "tick-list order A, V1, P1, P2, V2: " + orderString(o));
+                    helper.assertTrue(done[0], "both P were dismounted and stay in the field, ticking");
+                    helper.assertTrue(done[1], "both V were parked out of the tick list and of entity-ticking range");
+                    helper.assertValueEqual(s[0].delta(0, 0), 1, "A (ordinary) in that tick");
+                    helper.assertValueEqual(s[0].delta(0, 2), 0, "P1 (visited after V1): allowance 0");
+                    helper.assertValueEqual(s[0].delta(0, 3), 0, "P2 (visited before V2): allowance 0");
+                    helper.assertValueEqual(s[0].delta(0, 1), 0, "V1: not dispatched");
+                    helper.assertValueEqual(s[0].delta(0, 4), 0, "V2: not dispatched");
+                    helper.assertValueEqual(after[0], 1, "V1's phase after that tick");
+                    helper.assertValueEqual(after[1], 1, "V2's phase after that tick");
+                    for (int k = 1; k < 5; k++) {
+                        helper.assertValueEqual(log[0].rounds(e[k]), List.of(), "dispatches of entity " + k);
+                    }
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * The player exception applies only to the group that actually carries the player. 1/4x field, V at phase 1
+     * (allowance 0) carrying Q and P at the snapshot; order A, V, Q, P. A's round-one tick dismounts P (it stays
+     * inside the field) and seats a player on V. V and Q, still one group with the player, take one ordinary step each
+     * and V's phase is unchanged; P, which left the group before the player boarded, keeps its allowance of 0.
+     */
+    @GameTest(template = "empty", batch = "localtime_step_player_local", timeoutTicks = TIMEOUT)
+    public static void playerExceptionAppliesOnlyToTheGroupCarryingThePlayer(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerPlayer owner = fx.player(true);
+        ServerPlayer rider = fx.player(false);
+        helper.assertValueEqual(fx.manager.activate(owner, QUARTER), ActivationResult.ACTIVATED, "activation");
+        Entity[] e = new Entity[4]; // vanilla's order: A, V, Q, P
+        Vec3[] c = new Vec3[1];
+        int[] after = {-1};
+        boolean[] done = new boolean[2];
+        int[][] order = new int[1][];
+        TickProbe.DispatchLog[] log = new TickProbe.DispatchLog[1];
+        Samples[] s = new Samples[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    c[0] = centre(fx);
+                    double r = ServerConfig.radius();
+                    e[0] = pig(fx, c[0].add(r + 4, 3, 0)); // A
+                    e[1] = pig(fx, c[0].add(2, 3, 0)); // V
+                    e[2] = pig(fx, c[0].add(2, 5, 0)); // Q
+                    e[3] = pig(fx, c[0].add(2, 6, 0)); // P
+                    helper.assertTrue(e[2].startRiding(e[1], true), "Q should mount V");
+                    helper.assertTrue(e[3].startRiding(e[1], true), "P should mount V");
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(e))
+                .thenExecute(fx.step(() -> TickProbe.everyLevelTick(fx.level(), true, () -> {
+                    if (LevelStepper.phaseOf(fx.level(), e[1]) != 1) {
+                        return false;
+                    }
+                    order[0] = tickListOrder(fx, e);
+                    TickProbe.everyEntityTick(e[0], true, () -> {
+                        Vec3 to = c[0].add(-2, 3, 0);
+                        e[3].stopRiding();
+                        e[3].moveTo(to.x, to.y, to.z);
+                        done[0] = !e[3].isPassenger()
+                                && fx.index().resolve(e[3].getX(), e[3].getY(), e[3].getZ()) != null;
+                        done[1] = rider.startRiding(e[1], true) && e[2].getVehicle() == e[1];
+                        return true;
+                    });
+                    log[0] = TickProbe.dispatches(e);
+                    s[0] = Samples.startNow(fx, 1, i -> {
+                        if (i == 1) {
+                            log[0].stop();
+                            after[0] = LevelStepper.phaseOf(fx.level(), e[1]);
+                            rider.stopRiding();
+                        }
+                    }, e);
+                    return true;
+                })))
+                .thenWaitUntil(() -> Samples.assertDone(helper, s[0]))
+                .thenExecute(fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    int[] o = order[0];
+                    helper.assertTrue(o[0] < o[1] && o[1] < o[2] && o[2] < o[3],
+                            "tick-list order A, V, Q, P: " + orderString(o));
+                    helper.assertTrue(done[0], "P left V and stays inside the field");
+                    helper.assertTrue(done[1], "the player boarded V, Q still riding");
+                    helper.assertValueEqual(s[0].delta(0, 1), 1, "V: one ordinary step");
+                    helper.assertValueEqual(s[0].delta(0, 2), 1, "Q: one ordinary step as V's passenger");
+                    helper.assertValueEqual(s[0].delta(0, 3), 0, "P (left before the player boarded): allowance 0");
+                    helper.assertValueEqual(after[0], 1, "V's phase after that tick");
+                    helper.assertValueEqual(log[0].rounds(e[1]), List.of(1), "V's dispatches");
+                    helper.assertValueEqual(log[0].rounds(e[2]), List.of(1), "Q's dispatches");
+                    helper.assertValueEqual(log[0].rounds(e[3]), List.of(), "P's dispatches");
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * Seeded stress test of invariants I1 and I2. Six pigs across a 4x field, a 1/4x field and the space outside both
+     * mount, dismount, pick each other up and teleport, from their own {@code EntityTickEvent.Post} handlers and from
+     * their own {@code MobDespawnEvent} handlers (inside vanilla's per-entity body, before its vehicle check), for 40
+     * ticks.
+     *
+     * <p>Reproducibility: the pigs have no AI, no gravity and are spawned only once every spot is entity-ticking, so they
+     * join the tick list at once, in spawn order; the run starts at a fixed 1/4x phase; and every random decision of a
+     * tick is drawn at the start of that tick, for each pig in a fixed order (which occurrence of its tick event and of
+     * its despawn event acts, and how), so the random sequence never depends on how many steps anything takes. A
+     * fingerprint of the actions performed is logged so runs can be compared.
+     *
+     * <p>Before each tick the test computes each pig's allowance from what the snapshot will see (its root's field rate
+     * and stored phase). At the end of the tick, using the dispatch observer: every step of every pig went through the
+     * dispatch rule (observed steps equal the {@code tickCount} delta); a pig with a plan never stepped twice in one
+     * round, never in a round above its allowance and never more often than its allowance; a pig without a plan
+     * stepped only in round one. Vanilla itself may step a pig without a plan twice in round one (visited as a root,
+     * then picked up by a vehicle visited later); such ticks are logged, not asserted.
      */
     @GameTest(template = "empty", batch = "localtime_step_stress", timeoutTicks = TIMEOUT)
     public static void seededRegroupingNeverExceedsTheAllowance(GameTestHelper helper) {
@@ -1368,10 +1716,16 @@ public final class EntityStepGameTests {
         int[] allowance = new int[pigs];
         int[] last = new int[pigs];
         int[] tick = {0};
-        int[] actions = new int[4]; // mounts, pick-ups, dismounts, teleports
+        int[] actions = new int[5]; // mounts, pick-ups, dismounts, teleports; and how many came from despawn checks
         int[] seenAllowance = new int[5]; // ticks with allowance 0, 1, 2, 3, 4 or more
+        int[][] decision = new int[2 * pigs][]; // per pig: [tick event], [despawn event]; see draw()
+        Vec3[] target = new Vec3[2 * pigs];
+        int[] occurrences = new int[2 * pigs];
+        long[] fingerprint = {17};
         List<String> violations = new ArrayList<>();
         List<String> vanillaMultiSteps = new ArrayList<>();
+        TickProbe.DispatchLog[] log = new TickProbe.DispatchLog[1];
+        boolean[] started = new boolean[1];
         boolean[] finished = new boolean[1];
         helper.startSequence()
                 .thenIdle(2)
@@ -1379,21 +1733,22 @@ public final class EntityStepGameTests {
                     Vec3 c = centre(fx);
                     double r = ServerConfig.radius();
                     Vec3 c2 = c.add(3 * r, 0, 0);
-                    fx.forceChunksAround(c2, (int) r + 10);
-                    slow.moveTo(c2.x, c2.y, c2.z);
                     spots[0] = c;
                     spots[1] = c2;
                     spots[2] = c.add(1.5 * r, 0, -1.5 * r);
-                    for (int k = 0; k < pigs; k++) {
-                        e[k] = pig(fx, spot(spots[k < 3 ? 0 : k < 5 ? 1 : 2], rnd));
-                    }
+                    fx.forceChunksAround(c2, (int) r + 10);
+                    fx.forceChunksAround(spots[2], 10);
+                    slow.moveTo(c2.x, c2.y, c2.z);
                 }))
                 .thenIdle(1)
                 .thenExecute(fx.step(() -> helper.assertValueEqual(fx.manager.activate(slow, QUARTER),
                         ActivationResult.ACTIVATED, "activation (1/4x)")))
                 .thenWaitUntil(() -> {
-                    fx.assertEntityTicking(e);
                     helper.assertValueEqual(fx.index().size(), 2, "fields in the index");
+                    for (Vec3 sp : spots) {
+                        fx.assertPositionsTicking(sp.add(-3, 3, -3), sp.add(3, 3, -3), sp.add(-3, 3, 3),
+                                sp.add(3, 3, 3));
+                    }
                 })
                 .thenExecute(fx.step(() -> {
                     FieldIndex index = fx.index();
@@ -1401,83 +1756,169 @@ public final class EntityStepGameTests {
                     helper.assertTrue(index.resolve(spots[1].x, spots[1].y + 3, spots[1].z) != null, "1/4x field");
                     helper.assertTrue(index.resolve(spots[2].x, spots[2].y + 3, spots[2].z) == null, "outside");
                     for (int k = 0; k < pigs; k++) {
-                        Entity self = e[k];
-                        TickProbe.everyEntityTick(self, true, () -> {
+                        e[k] = pig(fx, spot(spots[k < 3 ? 0 : k < 5 ? 1 : 2], rnd));
+                    }
+                    StepLevel sl = (StepLevel) fx.level();
+                    for (int k = 0; k < pigs; k++) {
+                        helper.assertTrue(sl.localtime$isInTickList(e[k]), "pig " + k + " joined the tick list at once");
+                    }
+                    int[] o = tickListOrder(fx, e);
+                    for (int k = 1; k < pigs; k++) {
+                        helper.assertTrue(o[k - 1] < o[k], "tick-list order is spawn order: " + orderString(o));
+                    }
+                    // Start at the end of a tick that leaves the 1/4x pigs at phase 3, so every run starts alike.
+                    TickProbe.everyLevelTick(fx.level(), true, () -> {
+                        ServerLevel level = fx.level();
+                        if (LevelStepper.phaseOf(level, e[3]) != 3 || LevelStepper.phaseOf(level, e[4]) != 3) {
+                            return false;
+                        }
+                        started[0] = true;
+                        for (int k = 0; k < pigs; k++) {
+                            Entity self = e[k];
+                            int tk = 2 * k;
+                            int dk = 2 * k + 1;
+                            TickProbe.everyEntityTick(self, true, () -> {
+                                if (finished[0]) {
+                                    return true;
+                                }
+                                if (decision[tk] != null && ++occurrences[tk] == decision[tk][0]) {
+                                    int code = act(self, e, decision[tk], target[tk], actions, false);
+                                    fingerprint[0] = fingerprint[0] * 31 + code + 10_000L * tk + 1_000_000L * tick[0];
+                                }
+                                return false;
+                            });
+                            TickProbe.everyDespawnCheck(self, () -> {
+                                if (finished[0]) {
+                                    return true;
+                                }
+                                if (decision[dk] != null && ++occurrences[dk] == decision[dk][0]) {
+                                    int code = act(self, e, decision[dk], target[dk], actions, true);
+                                    fingerprint[0] = fingerprint[0] * 31 + code + 10_000L * dk + 1_000_000L * tick[0];
+                                }
+                                return false;
+                            });
+                        }
+                        // Every decision of a tick is drawn at its start, pig by pig, whatever then happens.
+                        TickProbe.everyLevelTick(level, false, () -> {
                             if (finished[0]) {
                                 return true;
                             }
-                            act(self, e, spots, rnd, actions);
+                            for (int i = 0; i < 2 * pigs; i++) {
+                                decision[i] = new int[] {1 + rnd.nextInt(4), rnd.nextInt(12), rnd.nextInt(pigs)};
+                                target[i] = spot(spots[rnd.nextInt(spots.length)], rnd);
+                                occurrences[i] = 0;
+                            }
                             return false;
                         });
-                    }
-                    predictAllowances(fx, e, allowance, last);
-                    TickProbe.everyLevelTick(fx.level(), true, () -> {
-                        tick[0]++;
-                        for (int k = 0; k < pigs; k++) {
-                            int d = e[k].tickCount - last[k];
-                            if (allowance[k] == ORDINARY) {
-                                // No plan: vanilla's own loop, which may step an entity twice in a tick (a root visited
-                                // and then picked up by a vehicle visited later). Counted, not asserted.
-                                if (d > 1) {
-                                    vanillaMultiSteps.add("tick " + tick[0] + ", pig " + k + ": " + d);
-                                }
-                                continue;
-                            }
-                            seenAllowance[Math.min(allowance[k], 4)]++;
-                            if (d > allowance[k]) {
-                                violations.add("tick " + tick[0] + ", pig " + k + ": " + d + " steps, allowance "
-                                        + allowance[k]);
-                            }
-                        }
-                        if (tick[0] >= ticks) {
-                            finished[0] = true;
-                            return true;
-                        }
+                        log[0] = TickProbe.dispatches(e);
                         predictAllowances(fx, e, allowance, last);
-                        return false;
+                        TickProbe.everyLevelTick(level, true, () -> {
+                            tick[0]++;
+                            long now = level.getGameTime();
+                            for (int k = 0; k < pigs; k++) {
+                                int d = e[k].tickCount - last[k];
+                                List<Integer> rounds = log[0].rounds(e[k], now);
+                                String at = "tick " + tick[0] + ", pig " + k + ": ";
+                                if (rounds.size() != d) {
+                                    violations.add(at + d + " steps but " + rounds + " dispatched");
+                                }
+                                if (allowance[k] == ORDINARY) {
+                                    for (int round : rounds) {
+                                        if (round != 1) {
+                                            violations.add(at + "no plan, but stepped in round " + round);
+                                        }
+                                    }
+                                    if (d > 1) {
+                                        vanillaMultiSteps.add(at + d);
+                                    }
+                                    continue;
+                                }
+                                seenAllowance[Math.min(allowance[k], 4)]++;
+                                if (d > allowance[k]) {
+                                    violations.add(at + d + " steps, allowance " + allowance[k]);
+                                }
+                                Set<Integer> distinct = new java.util.HashSet<>();
+                                for (int round : rounds) {
+                                    if (!distinct.add(round)) {
+                                        violations.add(at + "two steps in round " + round + " " + rounds);
+                                    }
+                                    if (round > allowance[k]) {
+                                        violations.add(at + "a step in round " + round + ", allowance "
+                                                + allowance[k]);
+                                    }
+                                }
+                            }
+                            log[0].dispatches.clear();
+                            if (tick[0] >= ticks) {
+                                finished[0] = true;
+                                log[0].stop();
+                                return true;
+                            }
+                            predictAllowances(fx, e, allowance, last);
+                            return false;
+                        });
+                        return true;
                     });
                 }))
                 .thenWaitUntil(() -> helper.assertTrue(finished[0], "waiting for the stress ticks"))
                 .thenExecute(fx.step(() -> {
-                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed: " + TickProbe.takeError());
-                    helper.assertTrue(violations.isEmpty(), "steps above the allowance: " + violations);
-                    helper.assertTrue(actions[0] + actions[1] >= 10 && actions[2] >= 5 && actions[3] >= 5,
+                    Throwable err = TickProbe.takeError();
+                    helper.assertTrue(err == null, "probe task failed: " + err);
+                    helper.assertTrue(started[0], "the stress run started");
+                    helper.assertTrue(violations.isEmpty(), "invariant violations: " + violations);
+                    helper.assertTrue(actions[0] + actions[1] >= 10 && actions[2] >= 5 && actions[3] >= 5
+                                    && actions[4] >= 5,
                             "too little regrouping to be meaningful: " + Arrays.toString(actions));
                     helper.assertTrue(seenAllowance[0] > 0 && seenAllowance[4] > 0,
                             "allowances 0 and 4 should both occur: " + Arrays.toString(seenAllowance));
-                    LocalTime.LOGGER.info("LocalTime stress test: actions (mount, pick-up, dismount, teleport) {}, "
-                            + "planned entity-ticks by allowance 0..4+ {}, vanilla multi-steps of unplanned entities {}",
-                            Arrays.toString(actions), Arrays.toString(seenAllowance), vanillaMultiSteps);
+                    LocalTime.LOGGER.info("LocalTime stress test: actions (mount, pick-up, dismount, teleport; from "
+                                    + "despawn checks) {}, fingerprint {}, planned entity-ticks by allowance 0..4+ {}, "
+                                    + "vanilla multi-steps of unplanned entities {}",
+                            Arrays.toString(actions), Long.toHexString(fingerprint[0]),
+                            Arrays.toString(seenAllowance), vanillaMultiSteps);
                 }))
                 .thenExecute(fx::cleanup)
                 .thenSucceed();
     }
 
-    /** One random regrouping action of {@code self} in its own tick (stress test). */
-    private static void act(Entity self, Entity[] all, Vec3[] spots, Random rnd, int[] actions) {
-        int roll = rnd.nextInt(12);
-        Entity other = all[rnd.nextInt(all.length)];
+    /**
+     * One pre-drawn regrouping action of {@code self} (stress test): {@code d} is {occurrence, roll, other}. Returns a
+     * code of what was done, for the run's fingerprint (0 if nothing).
+     */
+    private static int act(Entity self, Entity[] all, int[] d, Vec3 to, int[] actions, boolean fromDespawn) {
+        int roll = d[1];
+        int otherIndex = d[2];
+        Entity other = all[otherIndex];
+        int done = 0;
         if (roll < 2) {
             if (other != self && self.startRiding(other, true)) {
                 actions[0]++;
+                done = 1;
             }
         } else if (roll < 4) {
             if (other != self && other.startRiding(self, true)) {
                 actions[1]++;
+                done = 2;
             }
         } else if (roll < 6) {
             if (self.isPassenger()) {
                 self.stopRiding();
                 actions[2]++;
+                done = 3;
             } else if (self.isVehicle()) {
                 self.ejectPassengers();
                 actions[2]++;
+                done = 4;
             }
         } else if (roll < 8 && !self.isPassenger()) {
-            Vec3 to = spot(spots[rnd.nextInt(spots.length)], rnd);
             self.moveTo(to.x, to.y, to.z);
             actions[3]++;
+            done = 5;
         }
+        if (done != 0 && fromDespawn) {
+            actions[4]++;
+        }
+        return done == 0 ? 0 : done * 100 + otherIndex * 10 + (fromDespawn ? 1 : 2);
     }
 
     /** A random spot 3 blocks above {@code centre}, within 3 blocks horizontally. */
