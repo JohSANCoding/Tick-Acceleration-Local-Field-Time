@@ -41,6 +41,23 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * wrapper is removed (block broken or replaced, chunk unloaded) or rebound to another block entity, and dropped with
  * this object when the level's index becomes empty.
  *
+ * <p><b>Field clocks.</b> Each field (by owner) also has a phase of its own ({@link FieldClocks}), advanced by the
+ * field's rate once per level tick in {@link #begin} while the level runs normally, kept across rate changes and
+ * dropped when the owner no longer has a field in this level's index. A ticker's clock is created (its first planned
+ * tick in a field) at the governing field's phase from before this tick's advance, so at a fractional rate every
+ * ticker of one field steps on the same outer ticks however far apart they were placed; hoppers in a loop then see
+ * vanilla's cooldown order (finding F1). After that the phase is the ticker's own: a ticker whose governing field
+ * changes (another owner's field becomes nearest) keeps it, and a ticker that misses ticks its field does not (its
+ * chunk is not block-ticking, or see "Not really ticked" below) falls out of step with that field until its clock is
+ * discarded.
+ *
+ * <p><b>Not really ticked.</b> A ticker whose chunk says it would not tick now ({@code LevelChunk.isTicking(pos)}:
+ * outside the world border, or the chunk's entities are not loaded yet) gets vanilla's one call, which does nothing,
+ * with no clock advance, no extra steps and no observer call, both in round one and in the recheck before every extra
+ * step (finding F5). The other no-op inside vanilla's bound ticker, a block state that is not valid for the block
+ * entity's type (vanilla logs it and skips the ticker), is not checked: such a ticker's clock still advances and its
+ * extra steps are empty calls.
+ *
  * <p><b>New tickers wait.</b> A wrapper added to the level ({@code Level.addBlockEntityTicker}) or rebound to a
  * different block entity during this tick takes one ordinary vanilla call this tick (if vanilla visits it) and no
  * extra steps; it is planned from the next tick on.
@@ -48,15 +65,36 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * <p><b>Local time.</b> While a planned target takes a step, {@link #localGameTime} answers that step's local time
  * ({@link TickerClock}); the absolute-time adapters (beacon, conduit, daylight detector, trial spawner) read it instead
  * of {@code Level.getGameTime()}, and the hopper adapter reads the step's round ({@link #stepRound},
- * {@link #stepsEarned}). Outside a planned step every adapter sees vanilla's value. {@code Level.getGameTime} itself is
- * never changed. Modded block entities that keep a private clock (a network manager, wall-clock time) are out of scope:
+ * {@link #stepsEarned}). The step context names the block entity being stepped, and every adapter passes the block
+ * entity it is working for: only that same block entity sees the local values. Anything else ticked or touched from
+ * inside the step (for example another mod's accelerator calling a neighbour's ticker directly) sees vanilla's value
+ * (finding F2). Outside a planned step every adapter sees vanilla's value. {@code Level.getGameTime} itself is never
+ * changed. Modded block entities that keep a private clock (a network manager, wall-clock time) are out of scope:
  * they step at their local rate but read their own clocks unchanged.
+ *
+ * <p><b>Other mods: two interactions that were not checked against a real mod</b> (finding F6).
+ * <ul>
+ * <li>Another mod's condition or redirect on the same {@code ticker.tick()} call in {@code Level.tickBlockEntities}
+ * (for example a lag limiter) can skip vanilla's call after {@link #roundOne} has already advanced the ticker's clock
+ * and queued its extra steps; the extra steps then still run, so the clock advances on a tick where vanilla did not
+ * tick the block entity.</li>
+ * <li>A mod that puts tickers to sleep by rebinding the chunk's wrapper to a ticker of its own (Lithium-style sleeping
+ * block entities) makes {@link TickerViews#blockEntityOf} answer {@code null}: the clock is swept and the phase lost on
+ * every sleep, and on waking the rebind marks the wrapper as new, so it takes one ordinary step that tick.</li>
+ * </ul>
+ *
+ * <p><b>Cost.</b> With no field in the level there is no stepper and none of this runs. With a field: per level tick,
+ * one hash lookup per field for the field clocks; per ticker that a field covers, one chunk lookup
+ * ({@code getChunkNow}, which loads nothing) and vanilla's {@code isTicking} (a world-border test, the chunk's full
+ * status and one hash lookup of the chunk's entity status); per extra step, one {@code isTicking} more (the chunk is already looked up there).
+ * Tickers outside every field pay nothing new.
  *
  * <p>Server thread only.
  */
 public final class BlockEntityStepper {
-    // The step being taken right now, for the absolute-time adapters. Set only for the duration of one planned step.
-    private static Level contextLevel;
+    // The step being taken right now, for the absolute-time adapters: the block entity being stepped and its local
+    // values. Set only for the duration of one planned step.
+    private static BlockEntity contextBlockEntity;
     private static long contextTime;
     private static int contextRound = 1;
     private static int contextEarned = 1;
@@ -70,6 +108,8 @@ public final class BlockEntityStepper {
     private final Reference2ObjectOpenHashMap<TickingBlockEntity, Slot> slots = new Reference2ObjectOpenHashMap<>();
     /** Wrappers added or rebound to another block entity during this tick. Cleared every tick. */
     private final ReferenceOpenHashSet<TickingBlockEntity> joined = new ReferenceOpenHashSet<>();
+    /** The phase of each field of this level, by owner. Never saved. */
+    private final FieldClocks fieldClocks = new FieldClocks();
     private FieldIndex index = FieldIndex.EMPTY;
 
     BlockEntityStepper(ServerLevel level, RoundScheduler scheduler) {
@@ -102,6 +142,8 @@ public final class BlockEntityStepper {
         this.index = index;
         joined.clear();
         clearContext();
+        // Field clocks advance once per level tick while the level runs normally (a frozen tick advances nothing).
+        fieldClocks.tick(index.fields(), level.tickRateManager().runsNormally());
         // Release the clocks of tickers that are gone: removed, replaced, unloaded or rebound to another block entity.
         ObjectIterator<Reference2ObjectMap.Entry<TickingBlockEntity, Slot>> it = slots.reference2ObjectEntrySet()
                 .fastIterator();
@@ -140,10 +182,16 @@ public final class BlockEntityStepper {
             notifyObserver(blockEntity);
             return true;
         }
+        if (!isTickingNow(pos)) {
+            // Vanilla's bound ticker would do nothing (outside the world border, or the chunk's entities are not
+            // loaded): its one call goes ahead, with no clock advance, no extra steps and no new clock (F5).
+            return true;
+        }
         long packed = pos.asLong();
         Slot slot = slots.get(ticker);
         if (slot == null || slot.blockEntity != blockEntity || slot.pos != packed) {
-            slot = new Slot(ticker, blockEntity, packed);
+            // A new clock starts in phase with its governing field, as the field was before this tick's advance (F1).
+            slot = new Slot(ticker, blockEntity, packed, fieldClocks.phaseBefore(field.owner()));
             slots.put(ticker, slot);
         }
         int steps = slot.clock.advance(field.rateQuarters(), level.getGameTime());
@@ -152,7 +200,7 @@ public final class BlockEntityStepper {
         }
         slot.earned = steps;
         slot.taken = 1;
-        setContext(level, slot.clock.base(), 1, steps);
+        setContext(blockEntity, slot.clock.base(), 1, steps);
         notifyObserver(blockEntity);
         if (steps >= 2) {
             group.add(slot, steps);
@@ -201,27 +249,41 @@ public final class BlockEntityStepper {
                 || !level.shouldTickBlocksAt(blockEntity.getBlockPos())) {
             return false;
         }
-        // Still the live wrapper registered for this position in its chunk (getChunkNow never loads a chunk).
+        // Still the live wrapper registered for this position in its chunk (getChunkNow never loads a chunk), and the
+        // chunk would really tick it now (vanilla's LevelChunk.isTicking, the check inside the bound ticker; F5).
+        BlockPos pos = blockEntity.getBlockPos();
         LevelChunk chunk = level.getChunkSource().getChunkNow(
                 SectionPos.blockToSectionCoord(BlockPos.getX(slot.pos)),
                 SectionPos.blockToSectionCoord(BlockPos.getZ(slot.pos)));
         return chunk instanceof TickerViews.ChunkTickers tickers
-                && tickers.localtime$tickersInLevel().get(blockEntity.getBlockPos()) == ticker;
+                && tickers.localtime$tickersInLevel().get(pos) == ticker
+                && tickers.localtime$isTicking(pos);
+    }
+
+    /**
+     * Whether the chunk holding {@code pos} would really tick a block entity there now: vanilla's
+     * {@code LevelChunk.isTicking(pos)}, which the bound ticker checks before calling the block entity's ticker. Never
+     * loads a chunk; a chunk that is not loaded as a full chunk counts as not ticking.
+     */
+    private boolean isTickingNow(BlockPos pos) {
+        LevelChunk chunk = level.getChunkSource().getChunkNow(
+                SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
+        return chunk instanceof TickerViews.ChunkTickers tickers && tickers.localtime$isTicking(pos);
     }
 
     /** One extra step: the live wrapper's own {@code tick()}, exactly as vanilla's loop calls it. */
     private void extraStep(Slot slot) {
         slot.taken++;
-        Level savedLevel = contextLevel;
+        BlockEntity savedBlockEntity = contextBlockEntity;
         long savedTime = contextTime;
         int savedRound = contextRound;
         int savedEarned = contextEarned;
-        setContext(level, slot.clock.base() + slot.taken - 1, slot.taken, slot.earned);
+        setContext(slot.blockEntity, slot.clock.base() + slot.taken - 1, slot.taken, slot.earned);
         try {
             notifyObserver(slot.blockEntity);
             slot.ticker.tick();
         } finally {
-            setContext(savedLevel, savedTime, savedRound, savedEarned);
+            setContext(savedBlockEntity, savedTime, savedRound, savedEarned);
         }
     }
 
@@ -229,25 +291,33 @@ public final class BlockEntityStepper {
     // Local time for the absolute-time adapters
 
     /**
-     * The game time a block entity of {@code level} should see now: the local time of the planned step being taken,
-     * or {@code vanilla} (the level's game time) outside one.
+     * The game time {@code blockEntity} should see now: the local time of the planned step being taken if
+     * {@code blockEntity} is the block entity taking it, otherwise {@code vanilla} (the level's game time).
      */
-    public static long localGameTime(Level level, long vanilla) {
-        return level != null && level == contextLevel ? contextTime : vanilla;
+    public static long localGameTime(BlockEntity blockEntity, long vanilla) {
+        return blockEntity != null && blockEntity == contextBlockEntity ? contextTime : vanilla;
     }
 
-    /** Round (1-based) of the planned step being taken in {@code level}; 1 outside one. */
-    public static int stepRound(Level level) {
-        return level != null && level == contextLevel ? contextRound : 1;
+    /** Round (1-based) of the planned step {@code blockEntity} is taking now; 1 if it is not taking one. */
+    public static int stepRound(BlockEntity blockEntity) {
+        return blockEntity != null && blockEntity == contextBlockEntity ? contextRound : 1;
     }
 
-    /** Steps the target taking the current planned step earned in this tick; 1 outside one. */
-    public static int stepsEarned(Level level) {
-        return level != null && level == contextLevel ? contextEarned : 1;
+    /** Steps {@code blockEntity} earned in this tick, if it is taking a planned step now; 1 otherwise. */
+    public static int stepsEarned(BlockEntity blockEntity) {
+        return blockEntity != null && blockEntity == contextBlockEntity ? contextEarned : 1;
     }
 
-    private static void setContext(Level level, long time, int round, int earned) {
-        contextLevel = level;
+    /**
+     * The block entity taking a planned step right now, or {@code null}. For adapters whose code does not receive
+     * the block entity (the trial spawner's data), which must check that it is their own owner.
+     */
+    public static BlockEntity steppingBlockEntity() {
+        return contextBlockEntity;
+    }
+
+    private static void setContext(BlockEntity blockEntity, long time, int round, int earned) {
+        contextBlockEntity = blockEntity;
         contextTime = time;
         contextRound = round;
         contextEarned = earned;
@@ -262,7 +332,8 @@ public final class BlockEntityStepper {
 
     /**
      * Sets (or clears, with {@code null}) an observer called once per block-entity step in levels with a stepper,
-     * right before the step: round one of every ticker vanilla calls and every extra step. For GameTests.
+     * right before the step: round one of every ticker vanilla calls (except a ticker inside a field whose chunk would
+     * not tick it, whose vanilla call does nothing) and every extra step. For GameTests.
      */
     public static void setObserver(Consumer<BlockEntity> newObserver) {
         observer = newObserver;
@@ -311,15 +382,16 @@ public final class BlockEntityStepper {
         final TickingBlockEntity ticker;
         final BlockEntity blockEntity;
         final long pos;
-        final TickerClock clock = new TickerClock();
+        final TickerClock clock;
         /** Steps earned this tick and steps taken so far (the round of the last step). */
         int earned;
         int taken;
 
-        Slot(TickingBlockEntity ticker, BlockEntity blockEntity, long pos) {
+        Slot(TickingBlockEntity ticker, BlockEntity blockEntity, long pos, int startPhase) {
             this.ticker = ticker;
             this.blockEntity = blockEntity;
             this.pos = pos;
+            this.clock = new TickerClock(startPhase);
         }
 
         @Override

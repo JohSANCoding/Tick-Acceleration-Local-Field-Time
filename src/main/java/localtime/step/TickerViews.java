@@ -33,6 +33,13 @@ public final class TickerViews {
     /** Implemented by {@code LevelChunk}: its live wrapper per block position ({@code tickersInLevel}). */
     public interface ChunkTickers {
         Map<BlockPos, ?> localtime$tickersInLevel();
+
+        /**
+         * Vanilla's {@code LevelChunk.isTicking(pos)}: the check {@code BoundTickingBlockEntity.tick} makes before it
+         * calls the block entity's ticker (inside the world border and, on a server, the chunk is block-ticking and
+         * its entities are loaded). Loads nothing.
+         */
+        boolean localtime$isTicking(BlockPos pos);
     }
 
     /** Implemented by {@code HopperBlockEntity}: the round of its last step and the steps it earned in that tick. */

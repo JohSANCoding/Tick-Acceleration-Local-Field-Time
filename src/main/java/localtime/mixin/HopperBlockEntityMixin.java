@@ -22,7 +22,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  *
  * <ul>
  * <li>{@link #localtime$recordStep}, head of {@code pushItemsTick} (the hopper's ticker): records the round of the
- * step being taken and the steps the hopper earned this tick (1 and 1 outside a planned step).</li>
+ * step being taken and the steps the hopper earned this tick (1 and 1 outside a planned step of this same hopper, for
+ * example when another block entity's step calls this hopper's ticker directly).</li>
  * <li>{@link #localtime$destinationKey} and {@link #localtime$sourceKey}: the two {@code GETFIELD tickedGameTime} in
  * {@code tryMoveInItem}, the destination's first and the source's second (javap: offsets 163 and 168, exactly two
  * reads in that method). Each is selected by ordinal with {@code require = 1, allow = 1}.</li>
@@ -45,7 +46,7 @@ public abstract class HopperBlockEntityMixin implements TickerViews.HopperStep {
     private static void localtime$recordStep(Level level, BlockPos pos, BlockState state, HopperBlockEntity hopper,
             CallbackInfo ci) {
         ((TickerViews.HopperStep) (Object) hopper).localtime$setStep(
-                BlockEntityStepper.stepRound(level), BlockEntityStepper.stepsEarned(level));
+                BlockEntityStepper.stepRound(hopper), BlockEntityStepper.stepsEarned(hopper));
     }
 
     @WrapOperation(

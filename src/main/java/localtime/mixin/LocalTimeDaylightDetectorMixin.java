@@ -3,16 +3,16 @@ package localtime.mixin;
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
 import localtime.step.BlockEntityStepper;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.DaylightDetectorBlock;
+import net.minecraft.world.level.block.entity.DaylightDetectorBlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
  * Unit W4a, absolute-time audit: the daylight detector's ticker ({@code DaylightDetectorBlock.tickEntity}) refreshes
  * its signal when {@code getGameTime() % 20 == 0}. That read becomes the stepped block entity's local time, so the
- * detector refreshes every 20 local steps; otherwise one at 1/4x could stop refreshing for good. Outside a planned step
- * the value is vanilla's. The call occurs once in {@code tickEntity} (javap: offset 1); {@code require = 1, allow = 1}.
+ * detector refreshes every 20 local steps; otherwise one at 1/4x could stop refreshing for good. Only the detector
+ * taking the planned step sees local time; outside its own planned step the value is vanilla's. The call occurs once in {@code tickEntity} (javap: offset 1); {@code require = 1, allow = 1}.
  */
 @Mixin(DaylightDetectorBlock.class)
 public abstract class LocalTimeDaylightDetectorMixin {
@@ -23,7 +23,8 @@ public abstract class LocalTimeDaylightDetectorMixin {
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;getGameTime()J"),
             require = 1,
             allow = 1)
-    private static long localtime$localTime(long gameTime, @Local(argsOnly = true) Level level) {
-        return BlockEntityStepper.localGameTime(level, gameTime);
+    private static long localtime$localTime(long gameTime,
+            @Local(argsOnly = true) DaylightDetectorBlockEntity detector) {
+        return BlockEntityStepper.localGameTime(detector, gameTime);
     }
 }

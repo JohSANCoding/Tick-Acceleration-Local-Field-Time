@@ -12,6 +12,10 @@ import localtime.clock.StepClock;
  * steps in one outer tick see four consecutive local ticks. While the ticker is outside every field it has no clock
  * and reads the game time unchanged, so outside a field local time and game time are the same value.
  *
+ * <p><b>Starting phase.</b> {@link BlockEntityStepper} creates a ticker's clock at the phase its governing field had
+ * before the current tick's advance ({@link FieldClocks#phaseBefore}), so tickers in one field share a phase however
+ * far apart they entered it (W4a, finding F1). From then on the phase is the ticker's own.
+ *
  * <p>No Minecraft or NeoForge types, so this is testable on a plain JVM. Not thread-safe.
  */
 public final class TickerClock {
@@ -19,6 +23,22 @@ public final class TickerClock {
     private long base;
     private long next;
     private boolean started;
+
+    /** A clock at phase 0. */
+    public TickerClock() {
+    }
+
+    /**
+     * A clock starting at {@code phase}.
+     *
+     * @throws IllegalArgumentException if {@code phase} is not 0 to 3
+     */
+    public TickerClock(int phase) {
+        if (phase < 0 || phase >= StepClock.QUARTERS_PER_STEP) {
+            throw new IllegalArgumentException("phase must be 0 to 3: " + phase);
+        }
+        this.phase = phase;
+    }
 
     /**
      * Advances the clock by one outer tick at {@code rateQuarters} and returns the steps earned in that tick.

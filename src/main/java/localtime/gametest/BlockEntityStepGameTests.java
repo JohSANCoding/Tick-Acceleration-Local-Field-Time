@@ -12,6 +12,7 @@ import localtime.field.Field;
 import localtime.field.FieldIndex;
 import localtime.step.BlockEntityStepper;
 import localtime.step.LevelStepper;
+import localtime.step.TickerViews;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;
@@ -36,9 +37,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ConduitBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.border.WorldBorder;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
@@ -795,7 +799,7 @@ public final class BlockEntityStepGameTests {
                         if (stepped == be[0] || stepped == be[1]) {
                             long game = level.getGameTime();
                             seen.computeIfAbsent(stepped, k -> new ArrayList<>())
-                                    .add(new long[] {game, BlockEntityStepper.localGameTime(level, game)});
+                                    .add(new long[] {game, BlockEntityStepper.localGameTime(stepped, game)});
                         }
                     };
                     w[0] = Window.start(s, 10, be);
@@ -819,11 +823,541 @@ public final class BlockEntityStepGameTests {
                     for (long[] step : outside) {
                         helper.assertValueEqual(step[1], step[0], "outside local time equals game time");
                     }
-                    helper.assertValueEqual(BlockEntityStepper.localGameTime(s.level(), 123L), 123L,
+                    helper.assertValueEqual(BlockEntityStepper.localGameTime(be[0], 123L), 123L,
                             "no local time outside a step");
                 }))
                 .thenExecute(s::cleanup)
                 .thenSucceed();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Field clocks (finding F1)
+
+    /**
+     * Two-hopper loops (A pushes into B, B back into A, one item) in a 1/4x field, the two hoppers of each loop placed
+     * one tick apart, in both ticker orders (A first, B first). In each loop both hoppers step on the same outer ticks
+     * (they share the field's phase), A pushes every 14 of its local steps, and after every number K of local steps
+     * the loop equals an identical control loop outside the field after K ticks (items and both cooldowns).
+     */
+    @GameTest(template = "empty", batch = "localtime_be_loop_quarter", timeoutTicks = TIMEOUT)
+    public static void hopperLoopAtQuarterSpeedKeepsTheVanillaPeriod(GameTestHelper helper) {
+        hopperLoop(helper, QUARTER);
+    }
+
+    /** The same at 1/2x. */
+    @GameTest(template = "empty", batch = "localtime_be_loop_half", timeoutTicks = TIMEOUT)
+    public static void hopperLoopAtHalfSpeedKeepsTheVanillaPeriod(GameTestHelper helper) {
+        hopperLoop(helper, 2);
+    }
+
+    private static void hopperLoop(GameTestHelper helper, int rate) {
+        Setup s = new Setup(helper, rate);
+        int steps = 44; // A pushes at local steps 1, 15, 29 and 43
+        // Loops: 0 = inside A first, 1 = inside B first, 2 = control A first, 3 = control B first; each is A, B.
+        BlockPos[][] p = new BlockPos[4][2];
+        Container[][] box = new Container[4][2];
+        LoopState[][] state = new LoopState[4][steps + 1];
+        List<String> outOfStep = new ArrayList<>();
+        boolean[] done = new boolean[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(s.fx.step(() -> {
+                    Vec3 c = s.centre();
+                    int out = ServerConfig.radius() + 6;
+                    for (int loop = 0; loop < 4; loop++) {
+                        int x = loop < 2 ? 1 : out;
+                        int z = (loop % 2) * 2;
+                        p[loop][0] = at(c, x, z);
+                        p[loop][1] = at(c, x + 1, z);
+                    }
+                }))
+                .thenWaitUntil(() -> {
+                    for (BlockPos[] loop : p) {
+                        s.assertTicking(loop);
+                    }
+                })
+                .thenExecute(s.fx.step(() -> {
+                    int[] k = {0};
+                    // Tick end 0: the first hopper of every loop; tick end 1: the second (one tick apart).
+                    TickProbe.everyLevelTick(s.level(), true, () -> {
+                        for (int loop = 0; loop < 4; loop++) {
+                            boolean aFirst = loop % 2 == 0;
+                            int which = (k[0] == 0) == aFirst ? 0 : 1;
+                            Direction facing = which == 0 ? Direction.EAST : Direction.WEST;
+                            box[loop][which] = (Container) s.blocks.place(p[loop][which], hopper(facing));
+                        }
+                        k[0]++;
+                        return k[0] == 2;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(box[3][0] != null && box[3][1] != null, "waiting for hoppers"))
+                .thenIdle(12)
+                .thenExecute(s.fx.step(() -> {
+                    int[][] start = new int[4][2];
+                    boolean[] first = {true};
+                    TickProbe.everyLevelTick(s.level(), true, () -> {
+                        if (first[0]) {
+                            first[0] = false;
+                            for (int loop = 0; loop < 4; loop++) {
+                                box[loop][0].setItem(0, new ItemStack(Items.COBBLESTONE, 1));
+                                for (int h = 0; h < 2; h++) {
+                                    start[loop][h] = s.counter.count((BlockEntity) box[loop][h]);
+                                }
+                                state[loop][0] = LoopState.of(box[loop]);
+                            }
+                            return false;
+                        }
+                        boolean all = true;
+                        for (int loop = 0; loop < 4; loop++) {
+                            int a = s.counter.count((BlockEntity) box[loop][0]) - start[loop][0];
+                            int b = s.counter.count((BlockEntity) box[loop][1]) - start[loop][1];
+                            if (a != b && outOfStep.size() < 10) {
+                                outOfStep.add("loop " + loop + " at game time " + s.level().getGameTime() + ": A "
+                                        + a + " steps, B " + b);
+                            }
+                            if (a <= steps && state[loop][a] == null) {
+                                state[loop][a] = LoopState.of(box[loop]);
+                            }
+                            all &= a >= steps;
+                        }
+                        if (all) {
+                            done[0] = true;
+                        }
+                        return all;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(done[0], "waiting for the hopper loops"))
+                .thenExecute(s.fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    helper.assertTrue(outOfStep.isEmpty(), "hoppers of one loop out of step: " + outOfStep);
+                    for (int loop = 0; loop < 2; loop++) {
+                        String name = loop == 0 ? "A-first loop" : "B-first loop";
+                        for (int k = 0; k <= steps; k++) {
+                            helper.assertTrue(state[loop][k] != null, name + ": no sample after " + k + " steps");
+                            helper.assertValueEqual(state[loop][k], state[loop + 2][k],
+                                    name + " inside vs control after " + k + " local steps");
+                            helper.assertValueEqual(state[loop][k].a() + state[loop][k].b(), 1, name + " items");
+                        }
+                        List<Integer> pushes = pushesOfA(state[loop]);
+                        List<Integer> controlPushes = pushesOfA(state[loop + 2]);
+                        helper.assertTrue(pushes.size() >= 3, name + ": A's pushes " + pushes);
+                        for (int i = 1; i < pushes.size(); i++) {
+                            helper.assertValueEqual(pushes.get(i) - pushes.get(i - 1), 14,
+                                    name + ": local steps between A's pushes " + pushes);
+                        }
+                        for (int i = 1; i < controlPushes.size(); i++) {
+                            helper.assertValueEqual(controlPushes.get(i) - controlPushes.get(i - 1), 14,
+                                    name + ": ticks between the control's pushes " + controlPushes);
+                        }
+                    }
+                }))
+                .thenExecute(s::cleanup)
+                .thenSucceed();
+    }
+
+    /** The local steps K at which hopper A pushed its item (A held it after K - 1 steps and not after K). */
+    private static List<Integer> pushesOfA(LoopState[] states) {
+        List<Integer> pushes = new ArrayList<>();
+        for (int k = 1; k < states.length; k++) {
+            if (states[k - 1] != null && states[k] != null && states[k - 1].a() == 1 && states[k].a() == 0) {
+                pushes.add(k);
+            }
+        }
+        return pushes;
+    }
+
+    /**
+     * Fractional progress is kept across a rate change, and a ticker placed after the change starts in phase with one
+     * placed before it: a furnace placed in a 1/4x field, the field changed to 1/2x while the furnace's phase is odd,
+     * and a second furnace placed after the change step on the same ticks with the same phase.
+     */
+    @GameTest(template = "empty", batch = "localtime_be_rate_change", timeoutTicks = TIMEOUT)
+    public static void tickerPlacedAfterARateChangeStaysInStep(GameTestHelper helper) {
+        Setup s = new Setup(helper, QUARTER);
+        BlockPos[] p = new BlockPos[2];
+        BlockEntity[] be = new BlockEntity[2];
+        int window = 16;
+        int[][] steps = new int[window][2];
+        int[][] phases = new int[window][2];
+        boolean[] done = new boolean[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(s.fx.step(() -> {
+                    Vec3 c = s.centre();
+                    p[0] = at(c, 2, 0);
+                    p[1] = at(c, -2, 0);
+                }))
+                .thenWaitUntil(() -> s.assertTicking(p))
+                .thenExecute(s.fx.step(() -> be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState())))
+                .thenIdle(2)
+                .thenExecute(s.fx.step(() -> {
+                    ServerLevel level = s.level();
+                    int[] after = {-1};
+                    int[] start = new int[2];
+                    int[] sample = {0};
+                    TickProbe.everyLevelTick(level, true, () -> {
+                        if (after[0] < 0) {
+                            if (BlockEntityStepper.phaseAt(level, p[0]) != 1) {
+                                return false;
+                            }
+                            helper.assertValueEqual(s.fx.manager.activate(s.owner, 2), ActivationResult.RATE_CHANGED,
+                                    "rate change to 1/2x");
+                            after[0] = 0;
+                            return false;
+                        }
+                        after[0]++;
+                        if (after[0] == 3) {
+                            be[1] = s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
+                            start[0] = s.counter.count(be[0]);
+                            start[1] = s.counter.count(be[1]);
+                            return false;
+                        }
+                        if (after[0] > 3) {
+                            int i = sample[0]++;
+                            for (int k = 0; k < 2; k++) {
+                                int n = s.counter.count(be[k]);
+                                steps[i][k] = n - start[k];
+                                start[k] = n;
+                                phases[i][k] = BlockEntityStepper.phaseAt(level, p[k]);
+                            }
+                            if (sample[0] == window) {
+                                done[0] = true;
+                                return true;
+                            }
+                        }
+                        return false;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(done[0], "waiting for the rate change and the samples"))
+                .thenExecute(s.fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    int total = 0;
+                    for (int i = 0; i < window; i++) {
+                        helper.assertValueEqual(steps[i][1], steps[i][0], "steps of the new furnace in tick " + i);
+                        helper.assertValueEqual(phases[i][1], phases[i][0], "phase of the new furnace in tick " + i);
+                        helper.assertTrue(phases[i][0] % 2 == 1, "the first furnace's phase stays odd: " + phases[i][0]);
+                        total += steps[i][0];
+                    }
+                    helper.assertValueEqual(total, window / 2, "steps at 1/2x over " + window + " ticks");
+                }))
+                .thenExecute(s::cleanup)
+                .thenSucceed();
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // The step context names the block entity (finding F2)
+
+    /**
+     * Inside a 4x furnace's step, the local-time reads answer vanilla's values for every other block entity, and a
+     * hopper ticker called directly from that step (as a tick-accelerator mod would) records round 1 of 1, not the
+     * furnace's round.
+     */
+    @GameTest(template = "empty", batch = "localtime_be_context", timeoutTicks = TIMEOUT)
+    public static void stepContextAppliesOnlyToTheSteppedBlockEntity(GameTestHelper helper) {
+        Setup s = new Setup(helper, FAST);
+        BlockPos[] p = new BlockPos[3];
+        BlockEntity[] be = new BlockEntity[3];
+        List<String> wrong = new ArrayList<>();
+        int[] directCalls = {0};
+        int[] maxRound = {0};
+        Window[] w = new Window[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(s.fx.step(() -> {
+                    Vec3 c = s.centre();
+                    p[0] = at(c, 2, 0); // furnace, stepped
+                    p[1] = at(c, -2, 0); // furnace in the same field
+                    p[2] = at(c, ServerConfig.radius() + 6, 0); // hopper outside the field
+                }))
+                .thenWaitUntil(() -> s.assertTicking(p))
+                .thenExecute(s.fx.step(() -> {
+                    be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState());
+                    be[1] = s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
+                    be[2] = s.blocks.place(p[2], hopper(Direction.EAST));
+                }))
+                .thenIdle(3)
+                .thenExecute(s.fx.step(() -> {
+                    ServerLevel level = s.level();
+                    HopperBlockEntity hopper = (HopperBlockEntity) be[2];
+                    s.counter.after = stepped -> {
+                        if (stepped != be[0]) {
+                            return;
+                        }
+                        long game = level.getGameTime();
+                        int round = BlockEntityStepper.stepRound(stepped);
+                        maxRound[0] = Math.max(maxRound[0], round);
+                        check(wrong, BlockEntityStepper.stepsEarned(stepped) == 4, "furnace earned 4");
+                        check(wrong, BlockEntityStepper.steppingBlockEntity() == stepped, "context is the furnace");
+                        for (int k = 1; k < 3; k++) {
+                            check(wrong, BlockEntityStepper.localGameTime(be[k], game) == game,
+                                    "block entity " + k + " sees game time");
+                            check(wrong, BlockEntityStepper.stepRound(be[k]) == 1, "block entity " + k + " round 1");
+                            check(wrong, BlockEntityStepper.stepsEarned(be[k]) == 1, "block entity " + k + " earned 1");
+                        }
+                        if (round >= 2) {
+                            HopperBlockEntity.pushItemsTick(level, p[2], level.getBlockState(p[2]), hopper);
+                            directCalls[0]++;
+                            TickerViews.HopperStep step = (TickerViews.HopperStep) hopper;
+                            check(wrong, step.localtime$round() == 1 && step.localtime$earnedSteps() == 1,
+                                    "hopper ticked from round " + round + " recorded " + step.localtime$round() + "/"
+                                            + step.localtime$earnedSteps());
+                        }
+                    };
+                    w[0] = Window.start(s, 5, be[0]);
+                }))
+                .thenWaitUntil(() -> Window.assertDone(helper, w[0]))
+                .thenExecute(s.fx.step(() -> {
+                    s.counter.after = null;
+                    helper.assertValueEqual(w[0].total(0), 20, "furnace steps at 4x over 5 ticks");
+                    helper.assertValueEqual(maxRound[0], 4, "highest round seen");
+                    helper.assertTrue(directCalls[0] >= 15, "direct hopper calls from rounds 2 to 4: " + directCalls[0]);
+                    helper.assertTrue(wrong.isEmpty(), "context leaked: " + wrong);
+                }))
+                .thenExecute(s::cleanup)
+                .thenSucceed();
+    }
+
+    private static void check(List<String> failures, boolean ok, String what) {
+        if (!ok && failures.size() < 10) {
+            failures.add(what);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Conduit deadline (finding F3)
+
+    /**
+     * An active conduit in a 4x field keeps its short ambient-sound deadline in game time (never more than 100 ticks
+     * ahead of it, while its local time runs ahead), and after the field is switched off the deadline is still near
+     * game time and is renewed within 100 ticks (the sound is not silenced).
+     */
+    @GameTest(template = "empty", batch = "localtime_be_conduit", timeoutTicks = TIMEOUT)
+    public static void conduitShortSoundDeadlineStaysOnGameTime(GameTestHelper helper) {
+        Setup s = new Setup(helper, FAST);
+        BlockPos[] centre = new BlockPos[1];
+        ConduitBlockEntity[] conduit = new ConduitBlockEntity[1];
+        List<String> wrong = new ArrayList<>();
+        int[] renewedOn = {0};
+        int[] renewedOff = {0};
+        boolean[] done = new boolean[1];
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(s.fx.step(() -> centre[0] = at(s.centre(), 4, 0)))
+                .thenWaitUntil(() -> s.assertTicking(centre[0].offset(-2, 0, -2), centre[0].offset(2, 0, 2)))
+                .thenExecute(s.fx.step(() -> conduit[0] = buildConduit(s, centre[0])))
+                .thenWaitUntil(() -> helper.assertTrue(conduit[0].isActive(), "waiting for the conduit to activate"))
+                .thenExecute(s.fx.step(() -> {
+                    ServerLevel level = s.level();
+                    long[] last = {deadline(conduit[0])};
+                    int[] k = {0};
+                    TickProbe.everyLevelTick(level, true, () -> {
+                        k[0]++;
+                        long game = level.getGameTime();
+                        long d = deadline(conduit[0]);
+                        if (d > game + 100 && wrong.size() < 10) {
+                            wrong.add("tick " + k[0] + ": deadline " + d + " at game time " + game);
+                        }
+                        if (d != last[0]) {
+                            if (k[0] <= 120) {
+                                renewedOn[0]++;
+                            } else {
+                                renewedOff[0]++;
+                            }
+                            last[0] = d;
+                        }
+                        if (k[0] == 120) {
+                            s.fx.manager.deactivate(s.owner);
+                        }
+                        if (k[0] == 240) {
+                            done[0] = true;
+                            return true;
+                        }
+                        return false;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(done[0], "waiting for the conduit"))
+                .thenExecute(s.fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    helper.assertTrue(wrong.isEmpty(), "deadline ran ahead of game time: " + wrong);
+                    helper.assertTrue(renewedOn[0] >= 1, "deadline renewed in the field: " + renewedOn[0]);
+                    helper.assertTrue(renewedOff[0] >= 1, "deadline renewed after the field: " + renewedOff[0]);
+                    helper.assertTrue(conduit[0].isActive(), "conduit still active");
+                }))
+                .thenExecute(s::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * A waterlogged conduit at {@code c} in a closed 5x5x5 shell: all 42 frame positions prismarine, the rest of the
+     * shell glass, the 3x3x3 around the conduit water sources.
+     */
+    private static ConduitBlockEntity buildConduit(Setup s, BlockPos c) {
+        for (int x = -2; x <= 2; x++) {
+            for (int y = -2; y <= 2; y++) {
+                for (int z = -2; z <= 2; z++) {
+                    int ax = Math.abs(x);
+                    int ay = Math.abs(y);
+                    int az = Math.abs(z);
+                    if (ax < 2 && ay < 2 && az < 2) {
+                        continue;
+                    }
+                    boolean frame = x == 0 && (ay == 2 || az == 2) || y == 0 && (ax == 2 || az == 2)
+                            || z == 0 && (ax == 2 || ay == 2);
+                    s.blocks.place(c.offset(x, y, z), frame ? Blocks.PRISMARINE.defaultBlockState()
+                            : Blocks.GLASS.defaultBlockState());
+                }
+            }
+        }
+        for (int x = -1; x <= 1; x++) {
+            for (int y = -1; y <= 1; y++) {
+                for (int z = -1; z <= 1; z++) {
+                    if (x != 0 || y != 0 || z != 0) {
+                        s.blocks.place(c.offset(x, y, z), Blocks.WATER.defaultBlockState());
+                    }
+                }
+            }
+        }
+        return (ConduitBlockEntity) s.blocks.place(c,
+                Blocks.CONDUIT.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true));
+    }
+
+    private static long deadline(ConduitBlockEntity conduit) {
+        try {
+            java.lang.reflect.Field f = ConduitBlockEntity.class.getDeclaredField("nextAmbientSoundActivation");
+            f.setAccessible(true);
+            return f.getLong(conduit);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("cannot read the conduit's deadline", e);
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------
+    // Tickers whose chunk would not tick them (finding F5)
+
+    /**
+     * A furnace inside a 1/4x field but outside the world border gets no clock, no phase and no step; a furnace inside
+     * both steps at 1/4x.
+     */
+    @GameTest(template = "empty", batch = "localtime_be_border_quarter", timeoutTicks = TIMEOUT)
+    public static void tickerOutsideTheWorldBorderGetsNoPhase(GameTestHelper helper) {
+        outsideTheBorder(helper, QUARTER);
+    }
+
+    /**
+     * The same at 4x (no extra steps for the furnace outside the border). Then the border is moved, during the inside
+     * furnace's second step of a tick, so that it is outside too: the recheck before each extra step drops its rounds
+     * 3 and 4, and the next tick it takes no step.
+     */
+    @GameTest(template = "empty", batch = "localtime_be_border_fast", timeoutTicks = TIMEOUT)
+    public static void tickerOutsideTheWorldBorderGetsNoExtraSteps(GameTestHelper helper) {
+        outsideTheBorder(helper, FAST);
+    }
+
+    private static void outsideTheBorder(GameTestHelper helper, int rate) {
+        Setup s = new Setup(helper, rate);
+        WorldBorder border = helper.getLevel().getWorldBorder();
+        double[] saved = {border.getCenterX(), border.getCenterZ(), border.getSize()};
+        Runnable restore = () -> {
+            border.setCenter(saved[0], saved[1]);
+            border.setSize(saved[2]);
+        };
+        helper.testInfo.addListener(new GameTestListener() {
+            @Override
+            public void testStructureLoaded(GameTestInfo testInfo) {
+            }
+
+            @Override
+            public void testPassed(GameTestInfo test, GameTestRunner runner) {
+                restore.run();
+            }
+
+            @Override
+            public void testFailed(GameTestInfo test, GameTestRunner runner) {
+                restore.run();
+            }
+
+            @Override
+            public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {
+            }
+        });
+        BlockPos[] p = new BlockPos[2];
+        BlockEntity[] be = new BlockEntity[2];
+        Window[] w = new Window[1];
+        int[] moved = {-1, -1};
+        boolean[] movedDone = {rate != FAST};
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(s.fx.step(() -> {
+                    Vec3 c = s.centre();
+                    p[0] = at(c, 1, 0); // inside the border
+                    p[1] = at(c, 6, 0); // outside the border, inside the field
+                    helper.assertTrue(s.fx.index().resolveBlock(p[1].getX(), p[1].getY(), p[1].getZ()) != null,
+                            "outside furnace is in the field");
+                    setBorderEdge(border, p[0].getX() + 3, c.z);
+                    helper.assertTrue(border.isWithinBounds(p[0]), "inside furnace within the border");
+                    helper.assertFalse(border.isWithinBounds(p[1]), "outside furnace beyond the border");
+                    helper.assertTrue(border.isWithinBounds(s.owner.blockPosition()), "owner within the border");
+                }))
+                .thenWaitUntil(() -> s.assertTicking(p))
+                .thenExecute(s.fx.step(() -> {
+                    be[0] = s.blocks.place(p[0], Blocks.FURNACE.defaultBlockState());
+                    be[1] = s.blocks.place(p[1], Blocks.FURNACE.defaultBlockState());
+                }))
+                .thenIdle(4)
+                .thenExecute(s.fx.step(() -> w[0] = Window.start(s, 16, be)))
+                .thenWaitUntil(() -> Window.assertDone(helper, w[0]))
+                .thenExecute(s.fx.step(() -> {
+                    helper.assertValueEqual(w[0].total(0), rate * 4, "inside furnace's steps over 16 ticks");
+                    helper.assertValueEqual(w[0].total(1), 0, "outside furnace's steps over 16 ticks");
+                    helper.assertTrue(BlockEntityStepper.hasClockAt(s.level(), p[0]), "inside furnace has a clock");
+                    helper.assertFalse(BlockEntityStepper.hasClockAt(s.level(), p[1]), "outside furnace has no clock");
+                    helper.assertValueEqual(BlockEntityStepper.phaseAt(s.level(), p[1]), 0, "outside furnace's phase");
+                    if (rate != FAST) {
+                        return;
+                    }
+                    // Move the border during the inside furnace's second step of the next tick.
+                    ServerLevel level = s.level();
+                    int[] start = {-1};
+                    int[] ticks = {0};
+                    TickProbe.everyLevelTick(level, false, () -> {
+                        start[0] = s.counter.count(be[0]);
+                        s.counter.after = stepped -> {
+                            if (stepped == be[0] && s.counter.count(be[0]) - start[0] == 2) {
+                                s.counter.after = null;
+                                setBorderEdge(border, p[0].getX() - 3, s.centre.z);
+                            }
+                        };
+                        return true;
+                    });
+                    TickProbe.everyLevelTick(level, true, () -> {
+                        ticks[0]++;
+                        int n = s.counter.count(be[0]);
+                        if (ticks[0] == 1) {
+                            moved[0] = n - start[0];
+                            start[0] = n;
+                            return false;
+                        }
+                        moved[1] = n - start[0];
+                        movedDone[0] = true;
+                        return true;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(movedDone[0], "waiting for the border move"))
+                .thenExecute(s.fx.step(() -> {
+                    helper.assertTrue(TickProbe.takeError() == null, "probe task failed");
+                    if (rate == FAST) {
+                        helper.assertValueEqual(moved[0], 2, "steps in the tick the border moved mid-tick");
+                        helper.assertValueEqual(moved[1], 0, "steps in the next tick");                    }
+                    restore.run();
+                }))
+                .thenExecute(s::cleanup)
+                .thenSucceed();
+    }
+
+    /** A static world border whose east edge is at block x {@code edgeX}, reaching 1000 blocks west and north-south. */
+    private static void setBorderEdge(WorldBorder border, int edgeX, double centreZ) {
+        border.setCenter(edgeX - 1000.0, centreZ);
+        border.setSize(2000.0);
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -1140,6 +1674,14 @@ public final class BlockEntityStepGameTests {
         int burnSteps() {
             int lit = 4 - fuel;
             return lit == 0 ? 0 : (lit - 1) * COAL_BURN + (COAL_BURN - burnTime) + 1;
+        }
+    }
+
+    /** Items in the two hoppers A and B of a loop, and their transfer cooldowns. */
+    private record LoopState(int a, int b, int coolA, int coolB) {
+        static LoopState of(Container[] loop) {
+            return new LoopState(count(loop[0], Items.COBBLESTONE), count(loop[1], Items.COBBLESTONE),
+                    ChainState.cooldown(loop[0]), ChainState.cooldown(loop[1]));
         }
     }
 

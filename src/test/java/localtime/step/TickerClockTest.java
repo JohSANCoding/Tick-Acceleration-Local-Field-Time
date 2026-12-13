@@ -89,6 +89,20 @@ class TickerClockTest {
     }
 
     @Test
+    void clockCanStartAtAGivenPhase() {
+        TickerClock c = new TickerClock(3);
+        assertEquals(3, c.phase());
+        assertEquals(1, c.advance(1, 50)); // 3 + 1 = 4: one step at once, phase 0
+        assertEquals(0, c.phase());
+        assertEquals(50, c.base());
+        TickerClock half = new TickerClock(2);
+        assertEquals(1, half.advance(2, 7));
+        assertEquals(0, half.advance(2, 8));
+        assertThrows(IllegalArgumentException.class, () -> new TickerClock(4));
+        assertThrows(IllegalArgumentException.class, () -> new TickerClock(-1));
+    }
+
+    @Test
     void invalidRateLeavesTheClockUnchanged() {
         TickerClock c = new TickerClock();
         c.advance(3, 10);
