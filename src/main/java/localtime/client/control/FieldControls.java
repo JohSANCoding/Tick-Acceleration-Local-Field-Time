@@ -154,6 +154,7 @@ public final class FieldControls {
             case RATE_NOT_USABLE -> "localtime.rejected.rate_not_usable";
             case DIMENSION_FULL -> "localtime.rejected.dimension_full";
             case STALE -> "localtime.rejected.stale";
+            case NOT_ALIVE -> "localtime.rejected.not_alive";
             case NONE -> throw new IllegalArgumentException("not a rejection");
         });
     }

@@ -21,7 +21,8 @@ class LangFileTest {
                 "localtime.message.selected.fast", "localtime.message.selected.slow",
                 "localtime.message.no_rates", "localtime.message.not_usable", "localtime.message.unavailable",
                 "localtime.rejected.not_authorised", "localtime.rejected.rate_not_usable",
-                "localtime.rejected.dimension_full", "localtime.rejected.stale"));
+                "localtime.rejected.dimension_full", "localtime.rejected.stale",
+                "localtime.rejected.not_alive"));
         assertEquals(expected, new TreeSet<>(EnUs.entries().keySet()));
         assertEquals("Local Time", EnUs.entries().get("key.categories.localtime"));
     }

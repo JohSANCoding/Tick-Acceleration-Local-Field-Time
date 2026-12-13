@@ -34,21 +34,22 @@ class FieldOverlapTest {
         return scanned;
     }
 
-    /** For each field: points exactly on its radius, one ulp inside and one ulp outside, along every axis. */
+    /**
+     * For each field and each of its six axis faces: the point exactly on the radius and its two neighbours in world
+     * coordinates along that same axis. The world edge is computed first and then stepped by one ulp, because stepping
+     * the offset before adding the centre can round straight back onto the boundary (64 + nextUp(8.0) is 72).
+     */
     private static void assertParityOnBoundaries(List<Field> fields) {
         FieldIndex index = FieldIndex.of(fields);
         for (Field f : fields) {
-            double r = f.radius();
+            double[] centre = {f.x(), f.y(), f.z()};
             for (int axis = 0; axis < 3; axis++) {
                 for (double sign : new double[] {-1.0, 1.0}) {
-                    double edge = sign * r;
-                    for (double offset : new double[] {edge, Math.nextDown(edge), Math.nextUp(edge)}) {
-                        double x = f.x() + (axis == 0 ? offset : 0.0);
-                        double y = f.y() + (axis == 1 ? offset : 0.0);
-                        double z = f.z() + (axis == 2 ? offset : 0.0);
-                        assertParity(index, fields, x, y, z);
-                        assertParity(index, fields, Math.nextUp(x), y, z);
-                        assertParity(index, fields, Math.nextDown(x), y, z);
+                    double edge = centre[axis] + sign * f.radius();
+                    for (double world : new double[] {edge, Math.nextDown(edge), Math.nextUp(edge)}) {
+                        double[] p = centre.clone();
+                        p[axis] = world;
+                        assertParity(index, fields, p[0], p[1], p[2]);
                     }
                 }
             }
