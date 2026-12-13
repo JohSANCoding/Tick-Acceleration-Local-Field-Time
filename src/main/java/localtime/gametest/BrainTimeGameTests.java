@@ -28,10 +28,12 @@ import net.minecraft.world.entity.ai.behavior.Behavior;
 import net.minecraft.world.entity.ai.behavior.GateBehavior;
 import net.minecraft.world.entity.ai.behavior.LongJumpToRandomPos;
 import net.minecraft.world.entity.ai.behavior.OneShot;
+import net.minecraft.world.entity.ai.behavior.TradeWithVillager;
 import net.minecraft.world.entity.ai.behavior.VillagerMakeLove;
 import net.minecraft.world.entity.ai.behavior.warden.SonicBoom;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities;
 import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.schedule.Schedule;
@@ -820,7 +822,7 @@ public final class BrainTimeGameTests {
      * class {@code kind} started (in the parent's steps and in server ticks), and forgets that when the run ends without
      * a birth. The first step after which a parent's age is positive is the birth: the parent watched then is the one
      * whose own behaviour bred (the breeding call sets both parents' ages inside the breeder's step), and the babies
-     * within 3 blocks of it (and up to 8 below) are counted at once.
+     * born in that step within 3 blocks of it (and up to 8 below) are counted at once.
      */
     static final class BirthWatch {
         final int[] start = {-1, -1};
@@ -831,6 +833,8 @@ public final class BrainTimeGameTests {
         long ticks = -1L;
         long birthTick = -1L;
         int babies = -1;
+        /** Entity id, age and tick count of each baby counted, for the log. */
+        String kidInfo = "";
         boolean done;
 
         static BirthWatch on(TestFixture fx, AgeableMob[] parents, Class<?> kind) {
@@ -860,8 +864,11 @@ public final class BrainTimeGameTests {
                         }
                         AABB box = new AABB(p.blockPosition()).inflate(3).expandTowards(0.0, -8.0, 0.0);
                         List<AgeableMob> kids = fx.level().getEntitiesOfClass(AgeableMob.class, box,
-                                m -> m.isBaby() && m.getType() == p.getType());
+                                // born in this step (not yet ticked): a stray older baby nearby is not counted
+                                m -> m.isBaby() && m.getType() == p.getType() && m.tickCount == 0);
                         w.babies = kids.size();
+                        w.kidInfo = kids.stream().map(m -> m.getId() + "@age " + m.getAge() + "/tick " + m.tickCount)
+                                .toList().toString();
                         kids.forEach(fx::track);
                         return true;
                     }
@@ -877,7 +884,7 @@ public final class BrainTimeGameTests {
         @Override
         public String toString() {
             return "breeder " + breeder + ", " + steps + " own steps / " + ticks + " ticks from start to birth, babies "
-                    + babies;
+                    + babies + " " + kidInfo;
         }
     }
 
@@ -1243,6 +1250,146 @@ public final class BrainTimeGameTests {
                 .thenSucceed();
     }
 
+    // ---------------------------------------------------------------------------------------------------------------
+    // 13. The gossip time stamp stays on world time (TradeWithVillager -> Villager.gossip)
+
+    /**
+     * Two pairs of villagers, no field: pair 0 with offsets +1200 (A, set directly) and 0 (B), pair 1 the control with 0
+     * and 0. Driven directly (their own AI is off): each villager has its own {@code TradeWithVillager} with
+     * INTERACTION_TARGET and NEAREST_VISIBLE_LIVING_ENTITIES set to its partner, and the test calls {@code tryStart} /
+     * {@code tickOrStop} with the world game time each tick, as the brain does (so the own-time hooks run). A gossip
+     * transfer is accepted when it writes {@code lastGossipTime}. Over 100 ticks each pair accepts exactly one, stamped
+     * with the world time of that tick on both villagers. Then both stamps are moved back by 1200 and the next call is
+     * accepted again (the boundary {@code gameTime >= last + 1200}).
+     */
+    @GameTest(template = "empty", batch = "localtime_brain_gossip", timeoutTicks = 400)
+    public static void gossipStampStaysOnWorldTime(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        fx.player(true); // no field is activated
+        Villager[][] v = new Villager[2][2];
+        TradeWithVillager[][] t = new TradeWithVillager[2][2];
+        int[] accepted = new int[2];
+        int[] window = new int[2];
+        long[][] stamp = {{-1L, -1L, -1L}, {-1L, -1L, -1L}}; // [pair] A's stamp, B's stamp, world time then
+        boolean[] stampsOk = {true, true};
+        boolean[] rewound = new boolean[1];
+        int[] ticks = new int[1];
+        int[] afterRewind = new int[2];
+        int[] starts = new int[2]; // runs started by A and B of pair 0
+        java.lang.reflect.Field last = lastGossipTimeField();
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 c = helper.absoluteVec(new Vec3(1.5, 2.0, 1.5)); // no field, so no field centre
+                    fx.forceChunksAround(c, 16);
+                    for (int k = 0; k < 2; k++) {
+                        for (int j = 0; j < 2; j++) {
+                            v[k][j] = villager(fx, c.add(4 * k, 0, j));
+                            v[k][j].setNoAi(true);
+                        }
+                    }
+                    ((OwnTime) v[0][0]).localtime$setTimeOffset(1200L);
+                    for (int k = 0; k < 2; k++) {
+                        for (int j = 0; j < 2; j++) {
+                            Villager self = v[k][j];
+                            Villager other = v[k][1 - j];
+                            self.getBrain().setMemory(MemoryModuleType.INTERACTION_TARGET, other);
+                            self.getBrain().setMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES,
+                                    new NearestVisibleLivingEntities(self, List.of(other)));
+                            t[k][j] = new TradeWithVillager();
+                        }
+                    }
+                }))
+                .thenWaitUntil(() -> fx.assertEntityTicking(v[0][0], v[0][1], v[1][0], v[1][1]))
+                .thenExecute(fx.step(() -> TickProbe.everyLevelTick(fx.level(), true, () -> {
+                    ServerLevel level = fx.level();
+                    long now = level.getGameTime();
+                    try {
+                        for (int k = 0; k < 2; k++) {
+                            for (int j = 0; j < 2; j++) {
+                                Villager self = v[k][j];
+                                if (self.isRemoved()) {
+                                    return true;
+                                }
+                                // stop erases INTERACTION_TARGET after the 60-step run; the brain's InteractWith would
+                                // set it again, so the test does that here
+                                if (!self.getBrain().hasMemoryValue(MemoryModuleType.INTERACTION_TARGET)) {
+                                    self.getBrain().setMemory(MemoryModuleType.INTERACTION_TARGET, v[k][1 - j]);
+                                }
+                                long a0 = last.getLong(v[k][0]);
+                                long b0 = last.getLong(v[k][1]);
+                                if (t[k][j].getStatus() == Behavior.Status.STOPPED) {
+                                    if (t[k][j].tryStart(level, self, now) && k == 0) {
+                                        starts[j]++;
+                                    }
+                                } else {
+                                    t[k][j].tickOrStop(level, self, now);
+                                }
+                                long a1 = last.getLong(v[k][0]);
+                                long b1 = last.getLong(v[k][1]);
+                                if (a1 != a0 || b1 != b0) {
+                                    accepted[k]++;
+                                    if (rewound[0]) {
+                                        afterRewind[k]++;
+                                    }
+                                    stamp[k][0] = a1;
+                                    stamp[k][1] = b1;
+                                    stamp[k][2] = now;
+                                    stampsOk[k] &= a1 == now && b1 == now;
+                                }
+                            }
+                        }
+                    } catch (IllegalAccessException e) {
+                        throw new IllegalStateException(e);
+                    }
+                    ticks[0]++;
+                    return ticks[0] >= 130;
+                })))
+                .thenWaitUntil(() -> helper.assertTrue(ticks[0] >= 100, "waiting for 100 ticks of trading"))
+                .thenExecute(fx.step(() -> {
+                    window[0] = accepted[0];
+                    window[1] = accepted[1];
+                    LocalTime.LOGGER.info("W4d gossip over {} ticks: accepted {} (runs started A {} B {}; offsets {} and {}; stamps A {} B {} at "
+                            + "world {}), control accepted {} (stamps {} {} at world {})", ticks[0], accepted[0], starts[0], starts[1],
+                            OwnTime.offsetOf(v[0][0]), OwnTime.offsetOf(v[0][1]), stamp[0][0], stamp[0][1], stamp[0][2],
+                            accepted[1], stamp[1][0], stamp[1][1], stamp[1][2]);
+                    helper.assertValueEqual(OwnTime.offsetOf(v[0][0]), 1200L, "A's offset");
+                    helper.assertValueEqual(accepted[0], 1, "accepted gossip transfers, offsets 1200 and 0");
+                    helper.assertValueEqual(accepted[1], 1, "accepted gossip transfers, control 0 and 0");
+                    helper.assertTrue(stampsOk[0] && stampsOk[1], "both stamps equal the world time of the transfer");
+                    try {
+                        for (int k = 0; k < 2; k++) {
+                            for (int j = 0; j < 2; j++) {
+                                last.setLong(v[k][j], last.getLong(v[k][j]) - 1200L);
+                            }
+                        }
+                    } catch (IllegalAccessException e) {
+                        throw new IllegalStateException(e);
+                    }
+                    rewound[0] = true;
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(ticks[0] >= 130, "waiting after moving the stamps back"))
+                .thenExecute(fx.step(() -> {
+                    LocalTime.LOGGER.info("W4d gossip after moving both stamps back by 1200: accepted {} (stamps {} {} "
+                            + "at world {}), control {}", afterRewind[0], stamp[0][0], stamp[0][1], stamp[0][2],
+                            afterRewind[1]);
+                    helper.assertValueEqual(afterRewind[0], 1, "accepted after the rewind, offsets 1200 and 0");
+                    helper.assertValueEqual(afterRewind[1], 1, "accepted after the rewind, control");
+                    helper.assertTrue(stampsOk[0] && stampsOk[1], "stamps equal the world time after the rewind");
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    private static java.lang.reflect.Field lastGossipTimeField() {
+        try {
+            java.lang.reflect.Field f = Villager.class.getDeclaredField("lastGossipTime");
+            f.setAccessible(true);
+            return f;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
     // ---------------------------------------------------------------------------------------------------------------
     // Helpers
 

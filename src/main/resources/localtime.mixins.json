@@ -34,7 +34,8 @@
     "LivingEntityOwnTimeMixin",
     "BehaviorOwnTimeMixin",
     "DoNothingOwnTimeMixin",
-    "MeleeAttackGoalOwnTimeMixin"
+    "MeleeAttackGoalOwnTimeMixin",
+    "TradeWithVillagerGossipMixin"
   ],
   "client": [
     "client.ClientLevelMixin",
