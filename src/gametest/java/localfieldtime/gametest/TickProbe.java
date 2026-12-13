@@ -13,7 +13,7 @@ import localfieldtime.LocalFieldTime;
 import localfieldtime.gametest.support.Cancellations;
 import localfieldtime.gametest.support.FirstError;
 import localfieldtime.step.LevelStepper;
-import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -178,11 +178,11 @@ final class TickProbe {
         return ERROR.peek();
     }
 
-    /** Fails with the first error a task threw since the last call, if there was one. */
-    static void assertNoError() {
+    /** Fails {@code helper}'s test with the first error a task threw since the last call, if there was one. */
+    static void assertNoError(GameTestHelper helper) {
         Throwable e = takeError();
         if (e != null) {
-            throw new GameTestAssertException(Component.literal("probe failed: " + e), 0);
+            throw helper.assertionException(Component.literal("probe failed: " + e));
         }
     }
 

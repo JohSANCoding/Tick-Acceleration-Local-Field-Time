@@ -490,7 +490,7 @@ public final class PistonPushGameTests {
         }
 
         void assertDone() {
-            TickProbe.assertNoError();
+            TickProbe.assertNoError(helper);
             if (!ended) {
                 throw helper.assertionException(Component.literal(name + ": machines not finished"));
             }

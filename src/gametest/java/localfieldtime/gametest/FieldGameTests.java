@@ -241,7 +241,7 @@ public final class FieldGameTests {
                 .thenExecute(fx.step(() -> {
                     where[0] = owner.position();
                     helper.assertValueEqual(fx.index().rateAt(where[0].x, where[0].y, where[0].z), FAST, "rate before");
-                    TestFixture.kill(owner);
+                    owner.kill(owner.level());
                     helper.assertFalse(owner.isAlive(), "owner should be dead");
                     helper.assertTrue(fx.manager.activeField(owner.getUUID()) == null,
                             "field should be cleared on death");
