@@ -142,6 +142,15 @@ final class TestFixture {
         return adopt(player, operator);
     }
 
+    /**
+     * Kills a mock player whose client never reports it has loaded: marks it loaded, as a real client does after
+     * joining, since a player still loading takes no damage at all, not even a kill.
+     */
+    static void kill(ServerPlayer player) {
+        player.connection.markClientLoaded();
+        player.kill(player.level());
+    }
+
     /** The login cookie of a new mock player called {@code name} with a random UUID. */
     static CommonListenerCookie cookie(String name) {
         return CommonListenerCookie.createInitial(new GameProfile(UUID.randomUUID(), name), false);

@@ -219,7 +219,7 @@ public final class SyncGameTests {
                 helper.assertValueEqual(FieldRequests.handle(p, FieldRequest.on(FAST, 1)).reason(), RejectionReason.NONE,
                         "filler activation");
             }
-            dead.kill(dead.level());
+            TestFixture.kill(dead);
             helper.assertFalse(dead.isAlive(), "the owner should be dead");
             helper.assertTrue(dead.isDeadOrDying(), "and dying");
             helper.assertTrue(FieldRequests.isLiveSession(dead), "a dead player is still connected");
@@ -386,7 +386,7 @@ public final class SyncGameTests {
             FieldRequests.handle(owner, FieldRequest.on(FAST, 1));
             FieldRequests.handle(bystander, FieldRequest.on(FASTER, 1));
             helper.assertValueEqual(FieldSync.stateOf(helper.getLevel()).fields().size(), 2, "two fields");
-            owner.kill(owner.level());
+            TestFixture.kill(owner);
             helper.assertFalse(owner.isAlive(), "owner should be dead");
             helper.assertValueEqual(fx.changes, List.of(dim, dim, dim), "two activations and the death notify");
             FieldStates state = FieldSync.stateOf(helper.getLevel());

@@ -1047,7 +1047,7 @@ public final class PlayerStepGameTests {
                     PlayerProbe.trace(owner, 1, p -> "", (p, step) -> {
                         rec[0] = PlayerStepper.stepsThisTick(p);
                         rec[1] = PlayerProbe.steps(p) - start[0];
-                        p.kill(p.level());
+                        TestFixture.kill(p);
                     });
                     ConnectionDriver.afterEachServerTick(() -> {
                         rec[2] = PlayerProbe.steps(owner) - start[0];
@@ -1091,7 +1091,7 @@ public final class PlayerStepGameTests {
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
                     helper.assertValueEqual(PlayerStepper.stepsThisTick(victim), 4, "the victim's steps before death");
-                    victim.kill(victim.level());
+                    TestFixture.kill(victim);
                     helper.assertTrue(victim.isDeadOrDying(), "the victim should be dead");
                     rec[0] = PerTick.start(rig, ticks, victim, living);
                 }))

@@ -742,6 +742,9 @@ public final class BrainTimeGameTests {
                     p[0] = pig(fx, c.add(3, 3, 0));
                     z[1] = zombie(fx, c.add(out, 3, 0));
                     p[1] = pig(fx, c.add(out + 1, 3, 0));
+                    for (Pig victim : p) {
+                        victim.setInvulnerable(false); // Mob.setTarget refuses an invulnerable target
+                    }
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(z[0], z[1], p[0], p[1]))
                 // Mob.serverAiStep runs the full goal tick (canUse) on every other step, except while tickCount <= 1,
@@ -902,9 +905,9 @@ public final class BrainTimeGameTests {
                         return true;
                     }
                     long now = fx.level().getGameTime();
-                    // a behaviour inside a running GateBehavior (IDLE VillagerMakeLove) shows in the gate's toString
+                    // a behaviour inside a running GateBehavior (IDLE VillagerMakeLove) shows in its debugString
                     boolean running = p.getBrain().getRunningBehaviors().stream().anyMatch(x -> kind.isInstance(x)
-                            || x instanceof GateBehavior<?> && x.toString().contains(kind.getSimpleName()));
+                            || x instanceof GateBehavior<?> && x.debugString().contains(kind.getSimpleName()));
                     if (running && w.start[jj] < 0) {
                         w.start[jj] = p.tickCount;
                         w.startTick[jj] = now;
