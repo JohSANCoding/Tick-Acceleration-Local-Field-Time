@@ -24,5 +24,6 @@ public final class LocalTime {
         modBus.addListener(ModConfigEvent.Reloading.class, ServerConfig::onConfigEvent);
         modBus.addListener(ModConfigEvent.Unloading.class, ServerConfig::onConfigEvent);
         FieldManager.registerEvents();
+        localtime.net.Network.register(modBus);
     }
 }
