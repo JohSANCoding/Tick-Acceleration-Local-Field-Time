@@ -430,7 +430,8 @@ public final class EntityStepper {
 
     /**
      * Whether {@code plan}'s player group is still as committed, for a step in rounds 2 and up. The first failure is
-     * final for the tick and also stops the player's remaining level-path work.
+     * final for the tick and stops all the player's remaining items of the tick, living steps and level-path work
+     * alike; vanilla's own {@code Player.tick()} call still runs if no living step has run yet.
      */
     private boolean groupIntact(Plan plan) {
         if (plan.broken || plan.state == UNRESOLVED) {

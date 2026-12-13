@@ -396,13 +396,17 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
     // ---------------------------------------------------------------------------------------------------------------
     // Scheduling shift
 
-    /** A tick scheduled in round r at a position earning N steps gets {@code min(r, N) - 1} added to its trigger. */
+    /**
+     * A tick scheduled during the extra rounds at a position earning N steps gets {@code max(0, min(s, N) - 1)} added
+     * to its trigger, s being the scheduling round; nothing is added outside the extra rounds or for N of 0 or 1.
+     */
     @Override
     public <T> ScheduledTick<T> onSchedule(ScheduledTick<T> tick) {
         if (!driverAdded) {
             return tick;
         }
-        int round = LevelStepper.schedulingRound(level); // r - 1 during a player's living step of round r - 1
+        // r, or r - 1 while a player's living step runs: that step belongs to the previous round, run at the start of r
+        int round = LevelStepper.schedulingRound(level);
         if (round < 2) {
             return tick;
         }

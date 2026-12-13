@@ -195,6 +195,8 @@ public final class PlayerItems {
             p.xo = p.getX();
             p.yo = p.getY();
             p.zo = p.getZ();
+            // Unconditional, unlike the connection path: round items run only when the level path ran this tick
+            // (PlayerStepState.roundOpen), which is what makes the counter the mod's to set.
             p.tickCount = base + k;
             ((StepPlayer) p).localtime$livingStep();
             if (connection != null) {

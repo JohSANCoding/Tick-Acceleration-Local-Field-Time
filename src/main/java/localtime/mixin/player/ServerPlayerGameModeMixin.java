@@ -122,7 +122,8 @@ public abstract class ServerPlayerGameModeMixin {
 
     /**
      * STOP's progress, the only float {@code STORE} between the second {@code getDestroyProgress} call and the
-     * {@code 0.7F} constant (so no local slot is named): replaced by the accumulator before vanilla's test.
+     * {@code 0.7F} constant (so no local slot is named): replaced, for a tracked break, by the accumulator plus the
+     * mining slack before vanilla's test.
      */
     @ModifyVariable(method = HANDLE,
             at = @At("STORE"),
