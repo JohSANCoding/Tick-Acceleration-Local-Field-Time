@@ -22,9 +22,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.gametest.framework.GameTestInfo;
-import net.minecraft.gametest.framework.GameTestListener;
-import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
 import net.minecraft.nbt.ListTag;
@@ -824,26 +821,8 @@ public final class TrialVaultGameTests {
 
         Setup(GameTestHelper helper, int rate) {
             this.helper = helper;
-            helper.testInfo.addListener(new GameTestListener() {
-                @Override
-                public void testStructureLoaded(GameTestInfo testInfo) {
-                }
-
-                @Override
-                public void testPassed(GameTestInfo test, GameTestRunner runner) {
-                    cleanupOwn();
-                }
-
-                @Override
-                public void testFailed(GameTestInfo test, GameTestRunner runner) {
-                    cleanupOwn();
-                }
-
-                @Override
-                public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {
-                }
-            });
             this.fx = new TestFixture(helper);
+            fx.onCleanup(this::cleanupOwn);
             this.owner = fx.player(true);
             helper.assertValueEqual(fx.manager.activate(owner, rate), ActivationResult.ACTIVATED, "activation");
             BlockEntityStepper.setObserver(be -> {
@@ -936,7 +915,6 @@ public final class TrialVaultGameTests {
         }
 
         void cleanup() {
-            cleanupOwn();
             fx.cleanup();
         }
 

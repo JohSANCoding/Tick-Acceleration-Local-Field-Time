@@ -24,9 +24,6 @@ import localtime.net.RejectionReason;
 import localtime.net.ServerSettings;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.gametest.framework.GameTestInfo;
-import net.minecraft.gametest.framework.GameTestListener;
-import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
@@ -470,7 +467,7 @@ public final class SyncGameTests {
         helper.fail("expected a DecoderException: " + what);
     }
 
-    /** Creates mock players and guarantees cleanup on pass, failure and timeout. */
+    /** The shared {@link TestFixture} plus a recorder of the manager's change notifications. */
     private static final class Fixture {
         final GameTestHelper helper;
         final MinecraftServer server;
@@ -478,47 +475,21 @@ public final class SyncGameTests {
         /** Dimensions reported by the manager's change notification during this test. */
         final List<ResourceKey<Level>> changes = new ArrayList<>();
         private final FieldManager.ChangeListener recorder = changes::add;
-        private final List<ServerPlayer> players = new ArrayList<>();
+        private final TestFixture fx;
         private int sequence;
 
         Fixture(GameTestHelper helper) {
             this.helper = helper;
-            this.server = helper.getLevel().getServer();
-            this.manager = FieldManager.get(server);
-            if (manager == null) {
-                helper.fail("no FieldManager for the running server");
-            }
-            // Registered before any player exists, so a failed or timed-out test cannot leave a mock player opped.
-            helper.testInfo.addListener(new GameTestListener() {
-                @Override
-                public void testStructureLoaded(GameTestInfo testInfo) {
-                }
-
-                @Override
-                public void testPassed(GameTestInfo test, GameTestRunner runner) {
-                    cleanup();
-                }
-
-                @Override
-                public void testFailed(GameTestInfo test, GameTestRunner runner) {
-                    cleanup();
-                }
-
-                @Override
-                public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {
-                }
-            });
+            this.fx = new TestFixture(helper);
+            this.server = fx.server;
+            this.manager = fx.manager;
+            // Removes the listener first so that cleanup's own deactivations are not recorded.
+            fx.onCleanup(() -> manager.removeChangeListener(recorder));
             manager.addChangeListener(recorder);
         }
 
-        @SuppressWarnings("removal") // the only mock ServerPlayer factory in 1.21.1's GameTestHelper
         ServerPlayer player(boolean operator) {
-            ServerPlayer player = helper.makeMockServerPlayerInLevel();
-            players.add(player);
-            if (operator) {
-                server.getPlayerList().op(player.getGameProfile());
-            }
-            return player;
+            return fx.player(operator);
         }
 
         /**
@@ -531,11 +502,7 @@ public final class SyncGameTests {
             Connection connection = new Connection(PacketFlow.SERVERBOUND);
             new EmbeddedChannel(connection);
             server.getPlayerList().placeNewPlayer(connection, player, cookie);
-            players.add(player);
-            if (operator) {
-                server.getPlayerList().op(profile);
-            }
-            return player;
+            return fx.adopt(player, operator);
         }
 
         int nextSequence() {
@@ -574,28 +541,12 @@ public final class SyncGameTests {
         }
 
         Runnable step(Runnable body) {
-            return () -> {
-                try {
-                    body.run();
-                } catch (RuntimeException | Error e) {
-                    cleanup();
-                    throw e;
-                }
-            };
+            return fx.step(body);
         }
 
-        /** Idempotent. Removes the listener first so that cleanup's own deactivations are not recorded. */
+        /** Idempotent. */
         void cleanup() {
-            manager.removeChangeListener(recorder);
-            PlayerList list = server.getPlayerList();
-            for (ServerPlayer p : players) {
-                manager.deactivate(p);
-                list.deop(p.getGameProfile());
-                if (list.getPlayer(p.getUUID()) == p) {
-                    list.remove(p);
-                }
-            }
-            players.clear();
+            fx.cleanup();
         }
     }
 }
