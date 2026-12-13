@@ -10,7 +10,7 @@ import net.minecraft.world.ticks.LevelChunkTicks;
 import net.minecraft.world.ticks.ScheduledTick;
 
 /**
- * Implemented by every {@code LevelTicks} through {@code localtime.mixin.LevelTicksMixin} (unit W4c). Views of vanilla's
+ * Implemented by every {@code LevelTicks} through {@code localtime.mixin.level.LevelTicksMixin} (unit W4c). Views of vanilla's
  * private queue state, the two private steps of its own tick that W4c reuses for extra rounds, and the per-queue slot
  * for the schedule hook (rule S4). No chunk is ever loaded through any of these.
  *

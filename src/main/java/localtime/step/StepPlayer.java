@@ -1,7 +1,7 @@
 package localtime.step;
 
 /**
- * Implemented by every {@code ServerPlayer} through {@code localtime.mixin.ServerPlayerMixin}: the player's slot for
+ * Implemented by every {@code ServerPlayer} through {@code localtime.mixin.player.ServerPlayerMixin}: the player's slot for
  * its {@link PlayerStepState}, and the one private timer {@link PlayerStepper} must advance between steps.
  *
  * <p>Method names carry the {@code localtime$} prefix so they cannot collide with vanilla or other mods.

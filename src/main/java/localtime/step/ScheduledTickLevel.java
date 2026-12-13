@@ -7,7 +7,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.material.Fluid;
 
 /**
- * Implemented by every {@code ServerLevel} through {@code localtime.mixin.ServerLevelScheduledTickMixin} (unit W4c):
+ * Implemented by every {@code ServerLevel} through {@code localtime.mixin.level.ServerLevelScheduledTickMixin} (unit W4c):
  * vanilla's private {@code handlingTick} flag, block-event set and the three private per-entry runners that vanilla's
  * own scheduled-tick and block-event phases use.
  */

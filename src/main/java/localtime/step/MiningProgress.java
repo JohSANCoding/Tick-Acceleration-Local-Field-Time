@@ -3,7 +3,7 @@ package localtime.step;
 /**
  * The server-side progress of one block break, accumulated one sample per mining-clock step (unit W3d, rules M1 to
  * M5). {@code ServerPlayerGameMode} keeps one for its active break and one for its delayed break, through
- * {@code localtime.mixin.ServerPlayerGameModeMixin}.
+ * {@code localtime.mixin.player.ServerPlayerGameModeMixin}.
  *
  * <p><b>Vanilla.</b> START records {@code destroyProgressStart = gameTicks}; each {@code tick()} increments
  * {@code gameTicks}; progress is {@code sample * (float) (gameTicks - start + 1)}, where {@code sample} is

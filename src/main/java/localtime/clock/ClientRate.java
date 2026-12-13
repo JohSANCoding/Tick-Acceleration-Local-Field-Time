@@ -10,7 +10,7 @@ import java.util.function.ToIntFunction;
  *
  * <p>The value is written once at the start of every client tick (by {@code localtime.client.LocalPlayerClock}) and
  * read by everything in that tick and by the frame timer. It lives here, in a plain class with no Minecraft types and
- * outside the {@code localtime.client} package, because a common mixin ({@code localtime.mixin.LivingEntityLerpMixin},
+ * outside the {@code localtime.client} package, because a common mixin ({@code localtime.mixin.entity.LivingEntityLerpMixin},
  * applied on a dedicated server too) reads it: on a server it simply stays 4 and is never read on a server-side
  * entity.
  *

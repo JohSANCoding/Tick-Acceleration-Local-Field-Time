@@ -4,7 +4,7 @@ import java.util.function.Consumer;
 import net.minecraft.world.entity.Entity;
 
 /**
- * Implemented by every {@code ServerLevel} through {@code localtime.mixin.ServerLevelMixin}. Gives the bridge
+ * Implemented by every {@code ServerLevel} through {@code localtime.mixin.level.ServerLevelMixin}. Gives the bridge
  * ({@link LevelStepper}) its per-level slot and read-only views of vanilla state that are not public.
  *
  * <p>Method names carry the {@code localtime$} prefix so they cannot collide with vanilla or other mods.

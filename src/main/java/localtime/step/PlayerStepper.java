@@ -7,7 +7,7 @@ import net.minecraft.server.level.ServerPlayer;
 
 /**
  * Runs a player's server-side simulation on the player's local clock (unit W3a; Local-Time.md, page 5, "Split
- * simulation from connection work"). The hooks are in {@code localtime.mixin.ServerPlayerMixin}; the per-player state
+ * simulation from connection work"). The hooks are in {@code localtime.mixin.player.ServerPlayerMixin}; the per-player state
  * is a {@link PlayerStepState} on the player itself.
  *
  * <p><b>1. One decision per player per server tick: previewed at the snapshot, committed at first use.</b>
