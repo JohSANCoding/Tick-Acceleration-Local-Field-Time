@@ -35,9 +35,9 @@ Last updated: 2026-12-13, at the close of W0 (messages 0001 to 0004 archived).
 | D14 | The build pins NeoForge 21.1.250 exactly. The runtime range in `neoforge.mods.toml` stays open (`[21.1.250,)`) so the mod is not refused on later 21.1 builds. To be revisited with real testing before any release. | Claude, after GPT raised it |
 | D15 | **Tickrate API is dropped for every target.** LocalTime uses its own narrowly scoped mixins (the fallback on `Local-Time.md` page 5) and must not be installed alongside Tickrate API. Decided from the actual jar, `tickrateapi-2.0.0.jar`, CurseForge file 6156267, SHA-256 `7A09AA74C46698DFD5D3B918690207CFB9BEC7809087197CF47DD33A0844694E`: it runs an entity's extra ticks consecutively instead of in interleaved rounds; its accumulator is driven by wall-clock milliseconds, not server ticks; a rate change resets the accumulator and broadcasts a packet to all players; it covers only non-player entities; it caps at 10 steps per tick by default and 500 at most; its hooks on `tickNonPassenger` and `ServerLevel.tick` would be a second tick engine; and its metadata declares Minecraft `[1.21,1.21.1)`, which excludes 1.21.1. | Claude, from a subagent's inspection of the jar |
 
-## Accepted follow-ups not yet implemented
+## Accepted follow-ups from W0
 
-These go into the next unit's implementation (W1a) and are reviewed in its round.
+Implemented in W1a (commit `585b8c0`) and under review in its round.
 
 1. `ServerConfig`: implement D9, D10 and D11. Include GPT's test: presets `[2, 2.0, 4.0]` with `maxRate` 2, then reload with `maxRate` 0.5 and confirm the old selection cannot activate.
 2. `ServerConfig`: `radius` and `maxFieldsPerDimension` must reject fractional TOML values such as 8.9 instead of silently truncating them. Test fractional input and both endpoints.

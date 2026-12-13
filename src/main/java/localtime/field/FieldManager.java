@@ -44,6 +44,12 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
  * gets {@link FieldIndex#EMPTY} without allocating. Building an index reads entity positions only and never loads a
  * chunk.
  *
+ * <p><b>Snapshot ordering.</b> The snapshot is built by a {@link LevelTickEvent.Pre} listener registered at
+ * {@link EventPriority#HIGHEST}. Rule for future code: anything that needs the current tick's index during
+ * {@link LevelTickEvent.Pre} must not rely on listener order (other mods may also listen at {@code HIGHEST}). It
+ * must either be invoked from this same callback after the snapshot is built, or run at a lower priority than
+ * {@code HIGHEST}.
+ *
  * <p>All methods are for the server thread.
  */
 public final class FieldManager {
@@ -62,7 +68,8 @@ public final class FieldManager {
         NeoForge.EVENT_BUS.addListener(ServerAboutToStartEvent.class, FieldManager::onServerAboutToStart);
         NeoForge.EVENT_BUS.addListener(ServerStoppingEvent.class, FieldManager::onServerStopping);
         NeoForge.EVENT_BUS.addListener(ServerStoppedEvent.class, FieldManager::onServerStopped);
-        NeoForge.EVENT_BUS.addListener(LevelTickEvent.Pre.class, FieldManager::onLevelTickPre);
+        // Highest priority: the snapshot must exist before any other listener of this level's tick reads it.
+        NeoForge.EVENT_BUS.addListener(EventPriority.HIGHEST, LevelTickEvent.Pre.class, FieldManager::onLevelTickPre);
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerLoggedOutEvent.class, FieldManager::onPlayerEvent);
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerChangedDimensionEvent.class, FieldManager::onPlayerEvent);
         NeoForge.EVENT_BUS.addListener(PlayerEvent.PlayerRespawnEvent.class, FieldManager::onPlayerEvent);
@@ -126,6 +133,13 @@ public final class FieldManager {
     /**
      * Whether {@code player} may activate a field: always when {@code requireOperator} is false; otherwise only the
      * single-player owner or a server operator (Local-Time.md, page 2, "Authority").
+     *
+     * <p>"Operator" means exactly what vanilla's {@code PlayerList.isOp} means: a player in the ops list, the
+     * single-player owner when commands are allowed, or any player while {@code PlayerList}'s
+     * "allow commands for all players" flag is set. {@code IntegratedServer.publishServer} sets that flag when a
+     * world is opened to LAN with cheats enabled, so on such a world <b>every</b> player is an operator and may
+     * activate a field. This is deliberate: the host who enables cheats has given every player operator-level command
+     * access, and LocalTime follows that. Clearing the flag drops their fields at the next snapshot.
      */
     public boolean isAuthorised(ServerPlayer player) {
         if (!ServerConfig.REQUIRE_OPERATOR.get()) {

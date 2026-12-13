@@ -1,8 +1,8 @@
 holder=CLAUDE
-unit=W0
+unit=W1a
 round=1
-seq=4
-roundstart=2
+seq=7
+roundstart=5
 gemini=ALL_GOOD
-gpt=ALL_GOOD
-updated=2026-12-13T10:42:08+08:00
+gpt=CHANGES
+updated=2026-12-13T11:09:29+08:00

@@ -1,6 +1,7 @@
 package localtime.config;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
@@ -66,5 +67,30 @@ class ConfigChecksTest {
         assertFalse(maxFields(2147483648.0));
         assertFalse(maxFields(Double.NaN));
         assertFalse(maxFields("4"));
+    }
+
+    @Test
+    void boundsAtExactly2To53AreAccepted() {
+        long limit = 1L << 53;
+        assertTrue(ConfigChecks.isWholeInRange(limit, -limit, limit));
+        assertTrue(ConfigChecks.isWholeInRange((double) -limit, -limit, limit));
+        assertTrue(ConfigChecks.isWholeInRange(5, 5, 5)); // min == max is a valid range
+    }
+
+    @Test
+    void boundsBeyond2To53AreRefused() {
+        long limit = 1L << 53;
+        assertThrows(IllegalArgumentException.class, () -> ConfigChecks.isWholeInRange(1, 0, limit + 1));
+        assertThrows(IllegalArgumentException.class, () -> ConfigChecks.isWholeInRange(1, -limit - 1, 10));
+        assertThrows(IllegalArgumentException.class, () -> ConfigChecks.isWholeInRange(1, 0, Long.MAX_VALUE));
+        assertThrows(IllegalArgumentException.class, () -> ConfigChecks.isWholeInRange(1, Long.MIN_VALUE, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> ConfigChecks.isWholeInRange(1, limit + 1, limit + 2));
+    }
+
+    @Test
+    void minAboveMaxIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> ConfigChecks.isWholeInRange(5, 10, 1));
+        assertThrows(IllegalArgumentException.class, () -> ConfigChecks.isWholeInRange("x", 1, 0));
     }
 }

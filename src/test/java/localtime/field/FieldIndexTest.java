@@ -8,8 +8,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 import localtime.AllocationProbe;
 import org.junit.jupiter.api.Test;
@@ -215,6 +218,39 @@ class FieldIndexTest {
         assertThrows(IllegalArgumentException.class,
                 () -> FieldIndex.of(List.of(field(LOW, 0, 0, 0, 8, 16), field(LOW, 50, 0, 0, 8, 2))));
         assertThrows(IllegalArgumentException.class, () -> FieldIndex.of(List.of(field(LOW, 0, 0, 0, 2000, 16))));
+    }
+
+    @Test
+    void manyFieldsWithTheSameCentreAreBucketedOnceEach() {
+        Random random = new Random(64);
+        List<Field> fields = new ArrayList<>();
+        Set<UUID> owners = new HashSet<>();
+        while (fields.size() < 64) {
+            UUID owner = new UUID(random.nextLong(), random.nextLong());
+            if (owners.add(owner)) {
+                fields.add(field(owner, 100.5, 64.0, -200.5, 8, 1 + random.nextInt(64)));
+            }
+        }
+        Field lowest = fields.get(0);
+        for (Field f : fields) {
+            if (f.owner().compareTo(lowest.owner()) < 0) {
+                lowest = f;
+            }
+        }
+        FieldIndex index = FieldIndex.of(fields);
+        assertEquals(64, index.size());
+        List<List<Field>> buckets = index.bucketContents();
+        assertTrue(!buckets.isEmpty());
+        for (List<Field> bucket : buckets) {
+            Set<Field> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+            for (Field f : bucket) {
+                assertTrue(seen.add(f), "field " + f.owner() + " appears twice in one bucket");
+            }
+            assertEquals(64, bucket.size(), "every field reaches every section of the shared sphere");
+        }
+        assertSame(lowest, index.resolve(100.5, 64.0, -200.5));
+        assertNull(index.resolve(100.5 + 8.5, 64.0, -200.5));
+        assertNull(index.resolve(1000, 64, 1000));
     }
 
     @Test

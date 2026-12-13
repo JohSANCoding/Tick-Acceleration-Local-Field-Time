@@ -9,6 +9,9 @@ import localtime.field.FieldIndex;
 import localtime.field.FieldManager;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestInfo;
+import net.minecraft.gametest.framework.GameTestListener;
+import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
@@ -96,7 +99,7 @@ public final class FieldGameTests {
     public static void perDimensionLimitRejectsTheExcessActivation(GameTestHelper helper) {
         Fixture fx = new Fixture(helper);
         int limit = ServerConfig.maxFieldsPerDimension();
-        helper.assertTrue(limit <= 16, "test expects a small maxFieldsPerDimension, got " + limit);
+        helper.assertTrue(limit >= 1 && limit <= 16, "test expects a small maxFieldsPerDimension, got " + limit);
         List<ServerPlayer> owners = new ArrayList<>();
         for (int i = 0; i < limit + 1; i++) {
             owners.add(fx.player(true));
@@ -118,7 +121,9 @@ public final class FieldGameTests {
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
                     helper.assertValueEqual(fx.index().size(), limit, "fields in index");
-                    fx.manager.deactivate(owners.get(1));
+                    // owners.get(0) holds a field for every limit >= 1; the excess player holds none.
+                    helper.assertTrue(fx.manager.deactivate(owners.get(0)),
+                            "deactivating a player who holds a field should report it was on");
                     helper.assertValueEqual(fx.manager.activate(owners.get(limit), FAST), ActivationResult.ACTIVATED,
                             "activation after a slot was freed");
                 }))
@@ -168,6 +173,47 @@ public final class FieldGameTests {
                     helper.assertValueEqual(fx.index().rateAt(c.x, c.y, c.z), NORMAL, "rate after revocation");
                 }))
                 .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * "Operator" is vanilla's {@link PlayerList#isOp}: on a world opened to LAN with cheats enabled,
+     * {@code IntegratedServer.publishServer} calls {@link PlayerList#setAllowCommandsForAllPlayers}, and every player
+     * then counts. This pins that LocalTime follows it, in both directions.
+     */
+    @GameTest(template = "empty", batch = "localtime_field_lan_cheats")
+    public static void allowCommandsForAllPlayersMakesEveryPlayerAnOperator(GameTestHelper helper) {
+        Fixture fx = new Fixture(helper);
+        PlayerList list = fx.server.getPlayerList();
+        fx.restoreAllowCommandsForAllPlayersWhenDone(); // runs on pass, failure and timeout
+        ServerPlayer player = fx.player(false);
+        fx.step(() -> {
+            helper.assertTrue(ServerConfig.REQUIRE_OPERATOR.get(), "test expects requireOperator = true");
+            helper.assertFalse(list.isAllowCommandsForAllPlayers(), "test expects the flag to start false");
+            helper.assertTrue(list.getOps().get(player.getGameProfile()) == null, "mock player is not in the ops list");
+            helper.assertValueEqual(fx.manager.activate(player, FAST), ActivationResult.REJECTED_NOT_AUTHORISED,
+                    "activation without operator rights");
+            list.setAllowCommandsForAllPlayers(true);
+            helper.assertTrue(list.getOps().get(player.getGameProfile()) == null, "still not in the ops list");
+            helper.assertValueEqual(fx.manager.activate(player, FAST), ActivationResult.ACTIVATED,
+                    "activation with commands allowed for all players");
+        }).run();
+        helper.startSequence()
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 c = player.position();
+                    helper.assertValueEqual(fx.index().rateAt(c.x, c.y, c.z), FAST, "rate while allowed");
+                    list.setAllowCommandsForAllPlayers(false);
+                }))
+                .thenIdle(2)
+                .thenExecute(fx.step(() -> {
+                    Vec3 c = player.position();
+                    helper.assertTrue(fx.manager.activeField(player.getUUID()) == null, "field should be dropped");
+                    helper.assertValueEqual(fx.index().rateAt(c.x, c.y, c.z), NORMAL, "rate after the flag is cleared");
+                }))
+                .thenExecute(fx::cleanup)
+                .thenExecute(() -> helper.assertTrue(list.getOps().get(player.getGameProfile()) == null,
+                        "no mock player is left in the ops list"))
                 .thenSucceed();
     }
 
@@ -247,6 +293,8 @@ public final class FieldGameTests {
         final MinecraftServer server;
         final FieldManager manager;
         private final List<ServerPlayer> players = new ArrayList<>();
+        private boolean restoreAllowAll;
+        private boolean originalAllowAll;
 
         Fixture(GameTestHelper helper) {
             this.helper = helper;
@@ -267,6 +315,35 @@ public final class FieldGameTests {
             return player;
         }
 
+        /**
+         * Records {@link PlayerList#isAllowCommandsForAllPlayers()} now and restores it in {@link #cleanup()}. Also
+         * registers a {@link GameTestListener} on the test so that {@link #cleanup()} runs when the test finishes in
+         * any way, including an assertion failure outside {@link #step} and a timeout.
+         */
+        void restoreAllowCommandsForAllPlayersWhenDone() {
+            originalAllowAll = server.getPlayerList().isAllowCommandsForAllPlayers();
+            restoreAllowAll = true;
+            helper.testInfo.addListener(new GameTestListener() {
+                @Override
+                public void testStructureLoaded(GameTestInfo testInfo) {
+                }
+
+                @Override
+                public void testPassed(GameTestInfo test, GameTestRunner runner) {
+                    cleanup();
+                }
+
+                @Override
+                public void testFailed(GameTestInfo test, GameTestRunner runner) {
+                    cleanup();
+                }
+
+                @Override
+                public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {
+                }
+            });
+        }
+
         FieldIndex index() {
             return FieldManager.indexFor(helper.getLevel());
         }
@@ -284,6 +361,9 @@ public final class FieldGameTests {
 
         void cleanup() {
             PlayerList list = server.getPlayerList();
+            if (restoreAllowAll) {
+                list.setAllowCommandsForAllPlayers(originalAllowAll);
+            }
             for (ServerPlayer p : players) {
                 manager.deactivate(p);
                 list.deop(p.getGameProfile());

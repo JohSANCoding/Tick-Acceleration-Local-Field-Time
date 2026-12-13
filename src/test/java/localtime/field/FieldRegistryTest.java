@@ -5,10 +5,13 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.IntPredicate;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class FieldRegistryTest {
     private static final String OVERWORLD = "overworld";
@@ -49,6 +52,29 @@ class FieldRegistryTest {
         assertEquals(ActivationResult.ACTIVATED, registry.activate(B, NETHER, 16, 2, DEFAULT_PRESETS));
         assertEquals(1, registry.countIn(OVERWORLD));
         assertEquals(2, registry.countIn(NETHER));
+    }
+
+    /** The GameTest's sequence: fill to the limit, reject the excess, free a held slot, then admit the excess. */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 4})
+    void freeingAHeldSlotAdmitsTheRejectedOwner(int limit) {
+        List<UUID> owners = new ArrayList<>();
+        for (int i = 0; i <= limit; i++) {
+            owners.add(new UUID(1, i));
+        }
+        for (int i = 0; i < limit; i++) {
+            assertEquals(ActivationResult.ACTIVATED,
+                    registry.activate(owners.get(i), OVERWORLD, 16, limit, DEFAULT_PRESETS), "activation " + i);
+        }
+        UUID excess = owners.get(limit);
+        assertEquals(ActivationResult.REJECTED_DIMENSION_FULL,
+                registry.activate(excess, OVERWORLD, 16, limit, DEFAULT_PRESETS));
+        assertFalse(registry.deactivate(excess), "the rejected owner holds no field, so this frees nothing");
+        assertEquals(ActivationResult.REJECTED_DIMENSION_FULL,
+                registry.activate(excess, OVERWORLD, 16, limit, DEFAULT_PRESETS));
+        assertTrue(registry.deactivate(owners.get(0)), "an owner who holds a field frees a slot");
+        assertEquals(ActivationResult.ACTIVATED, registry.activate(excess, OVERWORLD, 16, limit, DEFAULT_PRESETS));
+        assertEquals(limit, registry.countIn(OVERWORLD));
     }
 
     @Test

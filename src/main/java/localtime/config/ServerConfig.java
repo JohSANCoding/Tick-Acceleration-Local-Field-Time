@@ -64,6 +64,9 @@ public final class ServerConfig {
 
     public static final ModConfigSpec.BooleanValue REQUIRE_OPERATOR = BUILDER
             .comment("If true, only the single-player world owner or a server operator may activate a field.",
+                    "\"Operator\" means what vanilla Minecraft means by it (PlayerList.isOp): a player in the ops",
+                    "list, the single-player owner when cheats are on, and EVERY player on a world opened to LAN",
+                    "with cheats (\"Allow Commands\") enabled, because vanilla gives them all operator rights.",
                     "Everyone inside an active field is affected, including other players. Default: true.")
             .define("requireOperator", true);
 

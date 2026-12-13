@@ -102,7 +102,10 @@ public final class FieldIndex {
                     for (int sz = minZ; sz <= maxZ; sz++) {
                         if (sphereTouchesSection(f, sx, sy, sz)) {
                             List<Field> bucket = sections.computeIfAbsent(pack(sx, sy, sz), k -> new ArrayList<>(2));
-                            if (!bucket.contains(f)) { // two sections may alias to one key far outside the world
+                            // Two sections may alias to one key far outside the world, so the same field can reach
+                            // one bucket twice. Each field is bucketed in one contiguous pass and owners are unique,
+                            // so such a repeat can only be the bucket's last element: a constant-time check suffices.
+                            if (bucket.isEmpty() || bucket.get(bucket.size() - 1) != f) {
                                 bucket.add(f);
                             }
                         }
@@ -155,9 +158,26 @@ public final class FieldIndex {
         return n;
     }
 
+    /** Copies of the non-empty section buckets, in table order. For tests only. */
+    List<List<Field>> bucketContents() {
+        List<List<Field>> out = new ArrayList<>();
+        for (Field[] b : buckets) {
+            if (b != null) {
+                out.add(List.of(b));
+            }
+        }
+        return out;
+    }
+
     /**
      * The field that governs the point, or {@code null} if no field covers it. Use entity feet positions.
-     * Does not allocate.
+     *
+     * <p>For a mounted group (a vehicle and its passengers), use the feet position of the root vehicle
+     * ({@code Entity.getRootVehicle()}) for every member of the group, so the whole group shares one rate and a
+     * mounted owner, whose field is centred on that same root vehicle, is always inside their own field
+     * (Local-Time.md, page 2).
+     *
+     * <p>Does not allocate.
      */
     public Field resolve(double x, double y, double z) {
         if (buckets.length == 0) {
