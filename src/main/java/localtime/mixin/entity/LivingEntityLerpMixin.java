@@ -1,6 +1,6 @@
 package localtime.mixin.entity;
 
-import localtime.clock.ClientRate;
+import localtime.time.ClientRate;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;

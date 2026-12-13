@@ -1,4 +1,4 @@
-package localtime.step;
+package localtime.time;
 
 import localtime.step.entity.EntityStepper;
 import net.minecraft.world.entity.LivingEntity;

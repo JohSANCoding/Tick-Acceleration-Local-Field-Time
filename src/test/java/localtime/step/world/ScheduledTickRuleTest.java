@@ -9,7 +9,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import localtime.clock.StepClock;
+import localtime.rate.StepClock;
 import org.junit.jupiter.api.Test;
 
 class ScheduledTickRuleTest {

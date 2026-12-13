@@ -1,11 +1,11 @@
 package localtime.client;
 
 import java.util.List;
-import localtime.clock.ClientRate;
-import localtime.clock.RelativeClock;
 import localtime.field.Field;
 import localtime.field.FieldOverlap;
 import localtime.step.entity.EntityRideGroups;
+import localtime.time.ClientRate;
+import localtime.time.RelativeClock;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;

@@ -1,4 +1,4 @@
-package localtime.clock;
+package localtime.rate;
 
 /**
  * The integer quarter-step accumulator from Local-Time.md, page 3, "Use one clock per target":

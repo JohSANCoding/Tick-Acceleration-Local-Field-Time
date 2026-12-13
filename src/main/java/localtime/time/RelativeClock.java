@@ -1,4 +1,6 @@
-package localtime.clock;
+package localtime.time;
+
+import localtime.rate.StepClock;
 
 /**
  * The quarter-step accumulator of {@link StepClock} measured against another clock instead of the normal one (unit

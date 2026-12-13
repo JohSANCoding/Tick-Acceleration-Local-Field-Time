@@ -1,6 +1,6 @@
 package localtime.client.entity;
 
-import localtime.clock.StepClock;
+import localtime.rate.StepClock;
 
 /**
  * How a governed entity is drawn in one frame (unit W6a, rule C4, made relative to the client's clock by unit W3b,

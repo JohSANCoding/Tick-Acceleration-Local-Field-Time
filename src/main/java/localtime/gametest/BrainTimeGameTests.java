@@ -8,7 +8,7 @@ import localtime.LocalTime;
 import localtime.config.ServerConfig;
 import localtime.field.Field;
 import localtime.gametest.support.Reflect;
-import localtime.step.OwnTime;
+import localtime.time.OwnTime;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.gametest.framework.GameTest;

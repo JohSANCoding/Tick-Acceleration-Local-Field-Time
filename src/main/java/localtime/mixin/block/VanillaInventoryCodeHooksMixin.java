@@ -2,8 +2,8 @@ package localtime.mixin.block;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import localtime.step.HopperClock;
-import localtime.step.HopperKeys;
+import localtime.time.HopperClock;
+import localtime.time.HopperKeys;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.neoforged.neoforge.items.VanillaInventoryCodeHooks;
 import org.spongepowered.asm.mixin.Mixin;

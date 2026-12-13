@@ -1,7 +1,7 @@
 package localtime.mixin.entity;
 
 import com.llamalad7.mixinextras.sugar.Local;
-import localtime.step.OwnTime;
+import localtime.time.OwnTime;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.behavior.Behavior;
 import org.spongepowered.asm.mixin.Mixin;

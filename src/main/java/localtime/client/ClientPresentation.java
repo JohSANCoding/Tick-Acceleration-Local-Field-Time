@@ -7,7 +7,7 @@ import localtime.client.control.MovementTaps;
 import localtime.client.entity.EntityPresentation;
 import localtime.client.hud.FieldHudLayer;
 import localtime.client.ring.FieldRing;
-import localtime.clock.ClientRate;
+import localtime.time.ClientRate;
 import net.minecraft.client.Minecraft;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.neoforge.client.event.ClientPlayerNetworkEvent;

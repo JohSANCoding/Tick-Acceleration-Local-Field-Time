@@ -2,7 +2,7 @@ package localtime.mixin.block;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.sugar.Local;
-import localtime.step.BlockOwnTime;
+import localtime.time.BlockOwnTime;
 import net.minecraft.world.level.block.entity.trialspawner.TrialSpawner;
 import net.minecraft.world.level.block.entity.trialspawner.TrialSpawnerData;
 import org.spongepowered.asm.mixin.Mixin;

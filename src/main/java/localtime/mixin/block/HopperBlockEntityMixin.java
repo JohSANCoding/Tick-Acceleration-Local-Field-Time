@@ -2,10 +2,10 @@ package localtime.mixin.block;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import localtime.step.HopperClock;
-import localtime.step.HopperKeys;
 import localtime.step.block.BlockStepContext;
 import localtime.step.block.TickerViews;
+import localtime.time.HopperClock;
+import localtime.time.HopperKeys;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;

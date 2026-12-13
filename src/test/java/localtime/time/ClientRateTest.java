@@ -1,4 +1,4 @@
-package localtime.clock;
+package localtime.time;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;

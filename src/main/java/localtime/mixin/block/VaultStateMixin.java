@@ -1,7 +1,7 @@
 package localtime.mixin.block;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import localtime.step.BlockOwnTime;
+import localtime.time.BlockOwnTime;
 import net.minecraft.world.level.block.entity.vault.VaultState;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;

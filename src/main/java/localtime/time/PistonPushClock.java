@@ -1,4 +1,6 @@
-package localtime.step;
+package localtime.time;
+
+import localtime.step.RoundScheduler;
 
 /**
  * The per-tick piston push cap of {@code Entity.limitPistonMovement} on local clocks.

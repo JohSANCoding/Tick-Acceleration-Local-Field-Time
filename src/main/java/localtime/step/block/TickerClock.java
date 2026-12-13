@@ -1,6 +1,6 @@
 package localtime.step.block;
 
-import localtime.clock.StepClock;
+import localtime.rate.StepClock;
 import localtime.step.FieldClocks;
 
 /**

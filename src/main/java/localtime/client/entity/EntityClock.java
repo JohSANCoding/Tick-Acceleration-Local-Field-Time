@@ -1,7 +1,7 @@
 package localtime.client.entity;
 
-import localtime.clock.RelativeClock;
-import localtime.clock.StepClock;
+import localtime.rate.StepClock;
+import localtime.time.RelativeClock;
 
 /**
  * The client's clock for one governed root entity (unit W6a, rules C2 to C4): its phase on the quarter-step clock, what

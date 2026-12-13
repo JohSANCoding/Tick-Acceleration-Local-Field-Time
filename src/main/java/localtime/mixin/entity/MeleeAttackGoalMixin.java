@@ -1,7 +1,7 @@
 package localtime.mixin.entity;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import localtime.step.OwnTime;
+import localtime.time.OwnTime;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import org.spongepowered.asm.mixin.Final;

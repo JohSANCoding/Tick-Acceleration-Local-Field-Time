@@ -17,7 +17,7 @@ import net.minecraft.server.level.ServerPlayer;
  * {@link #beginTick} is called from {@link FieldManager}'s {@code LevelTickEvent.Pre} callback right after the level's
  * index is built (DECISIONS.md, D19). For every player in the level it resolves the index at the player's feet. For a
  * covered, eligible player it records a <em>preview</em> for this server tick: the earned step count (0 or more) and
- * the phase that would follow, from the stored phase and the field's rate ({@link localtime.clock.StepClock}), without
+ * the phase that would follow, from the stored phase and the field's rate ({@link localtime.rate.StepClock}), without
  * changing the stored phase. Every other player gets an ordinary decision (one step, phase dropped). The first
  * consumer of the decision in the tick ({@link PlayerDecisions#useDecision}: the level path, the head of {@code ServerPlayer.tick},
  * if it runs, otherwise the connection path; for a riding player its group's plan, see Scope) rechecks that the player

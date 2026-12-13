@@ -1,6 +1,7 @@
-package localtime.clock;
+package localtime.time;
 
 import java.util.function.ToIntFunction;
+import localtime.rate.StepClock;
 
 /**
  * The rate of the local player's clock on the game client, {@code clientRate} (unit W3b): the rate in quarters of the

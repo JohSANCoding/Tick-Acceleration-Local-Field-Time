@@ -1,6 +1,6 @@
 package localtime.mixin.entity;
 
-import localtime.step.OwnTime;
+import localtime.time.OwnTime;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
 import net.minecraft.world.entity.LivingEntity;

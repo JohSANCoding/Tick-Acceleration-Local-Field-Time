@@ -1,7 +1,7 @@
 package localtime.mixin.block;
 
-import localtime.step.BlockOwnTime;
-import localtime.step.OwnClock;
+import localtime.time.BlockOwnTime;
+import localtime.time.OwnClock;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.entity.vault.VaultBlockEntity;

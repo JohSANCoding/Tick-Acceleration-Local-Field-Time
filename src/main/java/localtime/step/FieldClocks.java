@@ -3,8 +3,8 @@ package localtime.step;
 import java.util.HashMap;
 import java.util.List;
 import java.util.UUID;
-import localtime.clock.StepClock;
 import localtime.field.Field;
+import localtime.rate.StepClock;
 
 /**
  * The clock of each field of one level: a quarter-step phase per field owner (Local-Time.md, page 3), so that every

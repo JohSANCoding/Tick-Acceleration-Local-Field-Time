@@ -1,4 +1,4 @@
-package localtime.step;
+package localtime.time;
 
 /**
  * The hopper transfer-cooldown synchronisation of {@code HopperBlockEntity} on local clocks (Local-Time.md, page 4,

@@ -1,4 +1,4 @@
-package localtime.step;
+package localtime.time;
 
 import localtime.step.block.BlockEntityStepper;
 import net.minecraft.nbt.CompoundTag;

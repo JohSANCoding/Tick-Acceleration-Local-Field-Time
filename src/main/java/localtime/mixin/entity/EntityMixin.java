@@ -2,7 +2,7 @@ package localtime.mixin.entity;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import localtime.step.LevelStepper;
-import localtime.step.PistonPushClock;
+import localtime.time.PistonPushClock;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import org.spongepowered.asm.mixin.Mixin;

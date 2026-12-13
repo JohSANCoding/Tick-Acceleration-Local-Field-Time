@@ -1,6 +1,6 @@
 package localtime.step.player;
 
-import localtime.clock.StepClock;
+import localtime.rate.StepClock;
 
 /**
  * The step bookkeeping of one player (unit W3a): the player's stored quarter-step phase, the decision for the current
