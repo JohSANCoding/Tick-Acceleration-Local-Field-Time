@@ -222,6 +222,25 @@ public final class PlayerStepper {
     }
 
     /**
+     * Records {@code steps}, the final allowance of the current server tick, in {@code player}'s allowance window
+     * (unit W3b, rule V1). Called from the connection path once the decision is final.
+     */
+    public static void recordAllowance(ServerPlayer player, int steps) {
+        ((StepPlayer) player).localtime$allowancesOrCreate().record(player.server.getTickCount(), steps);
+    }
+
+    /**
+     * The largest step allowance {@code player} had in the current server tick and the two before it, at least 1
+     * (unit W3b, rule V1): {@link #stepsThisTick} now, and what {@link #recordAllowance} kept for the two ticks before.
+     */
+    public static int recentAllowance(ServerPlayer player) {
+        int now = stepsThisTick(player);
+        AllowanceWindow window = ((StepPlayer) player).localtime$allowances();
+        int recent = window == null ? 1 : window.max(player.server.getTickCount());
+        return Math.max(now, recent);
+    }
+
+    /**
      * The first consumer's view of this tick's decision (the level path if it runs, otherwise the connection path):
      * resolves a pending preview (commits it if the player is still eligible, otherwise makes the tick ordinary and
      * leaves the stored phase) and returns the final number of steps.

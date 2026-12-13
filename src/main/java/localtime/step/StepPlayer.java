@@ -21,4 +21,14 @@ public interface StepPlayer {
 
     /** Vanilla's {@code spawnInvulnerableTime--} from {@code ServerPlayer.tick}, for one extra local step. */
     void localtime$advanceSpawnInvulnerability();
+
+    /**
+     * This player's recent step allowances (unit W3b, rule V1), or {@code null} if none has been recorded yet. Kept
+     * beside the step state but not dropped with it, so the window still covers the ticks just after the player left
+     * every field.
+     */
+    AllowanceWindow localtime$allowances();
+
+    /** This player's recent step allowances, created on first use. */
+    AllowanceWindow localtime$allowancesOrCreate();
 }

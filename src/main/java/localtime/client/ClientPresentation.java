@@ -26,6 +26,8 @@ import net.neoforged.neoforge.common.NeoForge;
  *       {@link ClientTickEvent.Post} (queued presses, reply messages, HUD line, ring timer; once per ordinary client
  *       tick on the client main thread), {@link RenderLevelStageEvent} (the ring), {@link ClientPlayerNetworkEvent}
  *       login/logout (forgets per-session state) and clone (forgets the HUD line, ring and entity clocks).</li>
+ *   <li>{@link ClientTickEvent.Pre}: the local player's clock rate for the tick ({@link LocalPlayerClock}, unit W3b);
+ *       login, logout and clone also reset it.</li>
  *   <li>The entity clocks of unit W6a ({@link EntityPresentation}) are driven by the client mixins in
  *       {@code localtime.mixin.client}; this class only clears them.</li>
  * </ul>
@@ -47,6 +49,7 @@ public final class ClientPresentation {
         modBus.addListener(RegisterGuiLayersEvent.class, FieldHudLayer::onRegisterGuiLayers);
         NeoForge.EVENT_BUS.addListener(InputEvent.Key.class, ControlKeys::onKeyInput);
         NeoForge.EVENT_BUS.addListener(InputEvent.MouseButton.Post.class, ControlKeys::onMouseButton);
+        NeoForge.EVENT_BUS.addListener(ClientTickEvent.Pre.class, LocalPlayerClock::onClientTickPre);
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, ClientPresentation::onClientTick);
         NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, FieldRing::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, event -> reset());
@@ -68,6 +71,7 @@ public final class ClientPresentation {
         FieldHudLayer.reset();
         FieldRing.reset();
         EntityPresentation.reset();
+        LocalPlayerClock.reset();
     }
 
     /**
@@ -78,5 +82,6 @@ public final class ClientPresentation {
         FieldHudLayer.reset();
         FieldRing.onClone();
         EntityPresentation.reset();
+        LocalPlayerClock.reset();
     }
 }

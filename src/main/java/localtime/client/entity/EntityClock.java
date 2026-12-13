@@ -1,12 +1,15 @@
 package localtime.client.entity;
 
+import localtime.clock.RelativeClock;
 import localtime.clock.StepClock;
 
 /**
  * The client's clock for one governed root entity (unit W6a, rules C2 to C4): its phase on the quarter-step clock, what
  * the last client tick earned, and what the renderer needs to draw it this tick. Created at phase 0 on the first client
  * tick the entity is governed; kept, phase included, while it stays governed, also across a change of field or rate;
- * dropped by {@link EntityClockTable} when it is not governed.
+ * dropped by {@link EntityClockTable} when it is not governed. Since unit W3b the clock runs relative to the client's
+ * own rate ({@code clientRate}, one client tick per local step of the local player): an entity at rate {@code r} takes
+ * {@code r / clientRate} steps per client tick on average, and a change of the client's rate restarts the phase.
  *
  * <p>Per client tick: {@link #advance} once, then the entity is ticked {@link #calls} times, then {@link #classify}
  * with its state after the tick, then, if {@link #needsClip}, {@link #limitLead} with the first block hit along its
@@ -53,14 +56,19 @@ public final class EntityClock {
         }
     }
 
+    /** Vanilla calls of one root in one client tick, at most (unit W3b, rule C2). */
+    public static final int MAX_CALLS = 32;
+
     private int phase;
     private int phaseBefore;
     private int steps;
     private int rate = StepClock.QUARTERS_PER_STEP;
+    /** The client's rate the phase is measured against (unit W3b): one client tick is {@code base} quarters. */
+    private int base = StepClock.QUARTERS_PER_STEP;
     /**
-     * Whether a step has been taken at a slow rate since the clock was created or last advanced at a normal or fast
-     * rate. Only such a step may be spread by lag drawing: after a normal or fast tick the old-position fields hold the
-     * start of that tick's whole movement (rule C3), which must not be drawn again.
+     * Whether a step has been taken at a slow rate since the clock was created or last advanced at a rate that is not
+     * slow. Only such a step may be spread by lag drawing: after a tick that is not slow the old-position fields hold
+     * the start of that tick's whole movement (rule C3), which must not be drawn again.
      */
     private boolean slowStepTaken;
 
@@ -73,16 +81,28 @@ public final class EntityClock {
     /** The table's tick in which this clock was last governed. */
     long lastTick;
 
-    /**
-     * Advances the clock by one client tick at {@code rateQuarters} (the server's rule, {@link StepClock}) and returns
-     * the steps earned.
-     */
+    /** {@link #advance(int, int)} with the client at normal speed (4 quarters): the server's rule, {@link StepClock}. */
     public int advance(int rateQuarters) {
+        return advance(rateQuarters, StepClock.QUARTERS_PER_STEP);
+    }
+
+    /**
+     * Advances the clock by one client tick of a client at {@code clientRate} quarters, for an entity at
+     * {@code rateQuarters}, and returns the steps earned ({@link RelativeClock}: {@code units = phase + rate},
+     * {@code steps = units div clientRate}, {@code phase = units mod clientRate}). A change of {@code clientRate}
+     * restarts the clock at phase 0, as if newly governed.
+     */
+    public int advance(int rateQuarters, int clientRate) {
+        if (clientRate != base) {
+            base = clientRate;
+            phase = 0;
+            slowStepTaken = false;
+        }
         phaseBefore = phase;
-        steps = StepClock.steps(phase, rateQuarters);
-        phase = StepClock.nextPhase(phase, rateQuarters);
+        steps = RelativeClock.steps(phase, rateQuarters, clientRate);
+        phase = RelativeClock.nextPhase(phase, rateQuarters, clientRate);
         rate = rateQuarters;
-        if (!DrawRule.slow(rateQuarters)) {
+        if (!DrawRule.slow(rateQuarters, clientRate)) {
             slowStepTaken = false;
         } else if (steps > 0) {
             slowStepTaken = true;
@@ -95,9 +115,10 @@ public final class EntityClock {
      * the client moves by itself and that carries no passenger; at most 1 for every other root (a living entity, whose
      * combined movement the server already sends; a boat or minecart, whose packet interpolation and passengers a
      * repeated tick would run ahead; anything carrying a passenger, whose passengers vanilla ticks on every call).
+     * Never more than {@link #MAX_CALLS}.
      */
     public static int calls(int steps, Mover mover, boolean hasPassengers) {
-        return mover.selfMoving() && !hasPassengers ? steps : Math.min(steps, 1);
+        return Math.min(MAX_CALLS, mover.selfMoving() && !hasPassengers ? steps : Math.min(steps, 1));
     }
 
     /**
@@ -120,7 +141,7 @@ public final class EntityClock {
 
     /** Whether this tick's drawing leads along the velocity, so the next step must be checked for blocks. */
     public boolean needsClip() {
-        return kind == Kind.LEAD && steps == 0 && DrawRule.slow(rate);
+        return kind == Kind.LEAD && steps == 0 && DrawRule.slow(rate, base);
     }
 
     /**
@@ -131,21 +152,21 @@ public final class EntityClock {
         leadLimit = DrawRule.fractionAlong(fx, fy, fz, vx, vy, vz, hx, hy, hz);
     }
 
-    /** Whether drawing differs from vanilla this tick: only at a slow rate. */
+    /** Whether drawing differs from vanilla this tick: only at a rate below the client's. */
     public boolean altersDrawing() {
-        return DrawRule.slow(rate);
+        return DrawRule.slow(rate, base);
     }
 
     /** The partial tick to draw the entity (and, for a root, its passengers) with, given the frame's {@code pt}. */
     public float partialTick(float pt) {
         return kind == Kind.LAG
-                ? DrawRule.lagPartial(phase, rate, slowStepTaken, pt)
-                : DrawRule.leadPartial(phaseBefore, rate, steps, pt);
+                ? DrawRule.lagPartial(phase, rate, base, slowStepTaken, pt)
+                : DrawRule.leadPartial(phaseBefore, rate, base, steps, pt);
     }
 
     /** The shift of the drawn position along the velocity, as a fraction of one step. */
     public double shiftFraction(float pt) {
-        return kind == Kind.LEAD ? DrawRule.leadShift(phaseBefore, rate, steps, leadLimit, pt) : 0.0;
+        return kind == Kind.LEAD ? DrawRule.leadShift(phaseBefore, rate, base, steps, leadLimit, pt) : 0.0;
     }
 
     /**
@@ -178,6 +199,11 @@ public final class EntityClock {
 
     public int rate() {
         return rate;
+    }
+
+    /** The client's rate the phase is measured against. */
+    public int base() {
+        return base;
     }
 
     public boolean slowStepTaken() {

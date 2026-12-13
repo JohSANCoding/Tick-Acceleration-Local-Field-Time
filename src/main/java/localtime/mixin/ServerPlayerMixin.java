@@ -2,6 +2,7 @@ package localtime.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import localtime.step.AllowanceWindow;
 import localtime.step.PlayerStepState;
 import localtime.step.PlayerStepper;
 import localtime.step.StepPlayer;
@@ -54,6 +55,10 @@ public abstract class ServerPlayerMixin implements StepPlayer {
     @Unique
     private PlayerStepState localtime$state;
 
+    /** Recent step allowances (unit W3b, rule V1); null until the player's first covered tick. */
+    @Unique
+    private AllowanceWindow localtime$allowances;
+
     @Override
     public PlayerStepState localtime$stepState() {
         return this.localtime$state;
@@ -77,6 +82,21 @@ public abstract class ServerPlayerMixin implements StepPlayer {
     @Override
     public void localtime$advanceSpawnInvulnerability() {
         this.spawnInvulnerableTime--;
+    }
+
+    @Override
+    public AllowanceWindow localtime$allowances() {
+        return this.localtime$allowances;
+    }
+
+    @Override
+    public AllowanceWindow localtime$allowancesOrCreate() {
+        AllowanceWindow w = this.localtime$allowances;
+        if (w == null) {
+            w = new AllowanceWindow();
+            this.localtime$allowances = w;
+        }
+        return w;
     }
 
     @Unique
@@ -154,6 +174,7 @@ public abstract class ServerPlayerMixin implements StepPlayer {
             return;
         }
         int steps = PlayerStepper.useDecision(self, s);
+        PlayerStepper.recordAllowance(self, steps);
         if (steps == 1) {
             original.call(self);
             return;

@@ -3,6 +3,7 @@ package localtime.client.entity;
 import java.util.List;
 import java.util.function.Consumer;
 import localtime.client.ClientFields;
+import localtime.clock.ClientRate;
 import localtime.field.Field;
 import localtime.field.FieldOverlap;
 import localtime.mixin.client.AbstractArrowAccessor;
@@ -37,14 +38,21 @@ import net.minecraft.world.phys.Vec3;
  *   <li>{@link #reset}: logout and respawn or dimension change (rule C5).</li>
  * </ul>
  *
- * <p>An elytra boost inside a field is not adapted: a firework rocket attached to an entity is not governed (it is
- * ticked and drawn as vanilla, and writes the flying player's velocity on every client tick), and adapting it belongs
- * to the player-movement unit.
+ * <p><b>Relative to the client's clock (unit W3b, rule C2).</b> The client ticks once per local step of the local
+ * player ({@link ClientRate}). A root is governed when its rate (the covering field's, 4 outside every field) differs
+ * from the client's rate, and its clock runs relative to the client's rate; a root at the client's rate takes one step
+ * per client tick and is left to vanilla. With the client at 4 this is exactly W6a. A change of the client's rate
+ * restarts every clock.
+ *
+ * <p>A firework rocket attached to an entity (an elytra boost) is not governed: it is ticked and drawn as vanilla, so
+ * it runs on the local player's clock together with the player it boosts.
  */
 public final class EntityPresentation {
     private static final EntityClockTable<Entity> CLOCKS = new EntityClockTable<>();
     /** The level whose entities the clocks belong to; a different level clears them. */
     private static ClientLevel clockLevel;
+    /** The client's rate the clocks were made against (unit W3b); a different rate clears them. */
+    private static int clockClientRate = ClientRate.NORMAL;
 
     private EntityPresentation() {
     }
@@ -53,6 +61,7 @@ public final class EntityPresentation {
     public static void reset() {
         CLOCKS.clear();
         clockLevel = null;
+        clockClientRate = ClientRate.NORMAL;
     }
 
     /** The consumer to pass to the level's entity loop this client tick, wrapping {@code vanilla} when needed. */
@@ -66,8 +75,13 @@ public final class EntityPresentation {
             CLOCKS.clear();
             clockLevel = level;
         }
+        int clientRate = ClientRate.quarters();
+        if (clientRate != clockClientRate) {
+            CLOCKS.clear(); // every clock restarts at phase 0, as if newly governed
+            clockClientRate = clientRate;
+        }
         CLOCKS.beginTick();
-        return entity -> tickEntity(level, fields, vanilla, entity);
+        return entity -> tickEntity(level, fields, clientRate, vanilla, entity);
     }
 
     /**
@@ -82,20 +96,30 @@ public final class EntityPresentation {
         return clock != null && clock.altersDrawing() ? clock : null;
     }
 
-    private static void tickEntity(ClientLevel level, List<Field> fields, Consumer<Entity> vanilla, Entity entity) {
+    private static void tickEntity(ClientLevel level, List<Field> fields, int clientRate, Consumer<Entity> vanilla,
+            Entity entity) {
         if (entity.isRemoved() || entity.isPassenger()) {
             vanilla.accept(entity);
             return;
         }
-        Field field = carriesPlayer(entity) || attachedRocket(entity) ? null
-                : FieldOverlap.nearestCovering(fields, entity.getX(), entity.getY(), entity.getZ());
-        if (field == null) {
+        int entityRate = ClientRate.NORMAL;
+        if (carriesPlayer(entity) || attachedRocket(entity)) {
+            entityRate = clientRate; // never governed
+        } else {
+            Field field = FieldOverlap.nearestCovering(fields, entity.getX(), entity.getY(), entity.getZ());
+            if (field != null) {
+                entityRate = field.rateQuarters();
+            }
+        }
+        if (entityRate == clientRate) {
+            // One step per client tick: pure vanilla. Inside the local player's own field, or outside every field
+            // while the local player is outside too.
             CLOCKS.release(entity);
             vanilla.accept(entity);
             return;
         }
         EntityClock clock = CLOCKS.govern(entity);
-        int calls = EntityClock.calls(clock.advance(field.rateQuarters()), mover(entity), entity.isVehicle());
+        int calls = EntityClock.calls(clock.advance(entityRate, clientRate), mover(entity), entity.isVehicle());
         if (calls == 1) {
             vanilla.accept(entity);
         } else if (calls > 1) {
