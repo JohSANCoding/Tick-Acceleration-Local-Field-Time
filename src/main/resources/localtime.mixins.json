@@ -22,7 +22,15 @@
     "LivingEntityLerpMixin",
     "LevelTicksMixin",
     "ServerLevelScheduledTickMixin",
-    "RedstoneTorchBlockMixin"
+    "RedstoneTorchBlockMixin",
+    "TrialSpawnerBlockEntityMixin",
+    "VaultBlockEntityMixin",
+    "TrialSpawnerMixin",
+    "TrialSpawnerDataMixin",
+    "TrialSpawnerStateMixin",
+    "VaultBlockMixin",
+    "VaultServerMixin",
+    "VaultStateMixin"
   ],
   "client": [
     "client.ClientLevelMixin",
