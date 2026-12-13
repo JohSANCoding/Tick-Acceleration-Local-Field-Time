@@ -45,9 +45,9 @@ public final class IronsCompatGameTests {
         int pulseClock = IronsBridge.pulseClockCallsForTests();
         ((MagicTicker) manager).localtime$tick(helper.getLevel());
         helper.assertValueEqual(IronsBridge.playersPassCallsForTests() - playersPass, 1,
-                            "the Level.players() hook runs once in one tick(level)");
+                "the Level.players() hook runs once in one tick(level)");
         helper.assertValueEqual(IronsBridge.pulseClockCallsForTests() - pulseClock, 1,
-                            "the getTickCount() hook runs once in one tick(level)");
+                "the getTickCount() hook runs once in one tick(level)");
         helper.succeed();
     }
 }
