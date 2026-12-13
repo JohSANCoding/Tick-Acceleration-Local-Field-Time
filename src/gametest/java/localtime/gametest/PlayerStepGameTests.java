@@ -31,7 +31,6 @@ import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.level.ServerPlayerGameMode;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -62,23 +61,10 @@ import net.neoforged.neoforge.gametest.GameTestHolder;
 import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
- * GameTests for unit W3a: a player's server-side simulation on the local clock.
- *
- * <p><b>How the mock players are ticked.</b> A GameTest mock player's connection is not in the server's connection
- * list, so the server never runs its connection path ({@code ServerGamePacketListenerImpl.tick} → {@code doTick} →
- * {@code Player.tick}). These tests therefore drive it by hand with {@link ConnectionDriver}: once per server tick,
- * after every level has ticked, {@code Connection.tick()} is called on each test player's connection, which is what
- * {@code ServerConnectionListener.tick} does for a real connection. The level path ({@code ServerPlayer.tick} from the
- * entity loop) is the server's own. The real connection path with a real client is not exercised here.
- *
- * <p><b>Layout.</b> Each test builds its scene in the air above its structure and restores every block it changed on
- * every outcome. The subject stands inside a field, the control 48 blocks away, outside it; when the field owner is a
- * third player it stands 4 blocks from the subject and is not driven. Players are survival players created like
- * {@code GameTestHelper.makeMockServerPlayerInLevel} does, but without its creative override. Every comparison is made
- * after equal local steps: a {@link PlayerProbe.Trace} samples each player after each of its own
- * {@code Player.tick} runs, and the two sample lists must be identical.
- *
- * <p>Each test has its own batch: fields are per dimension.
+ * Covers a player's server-side simulation on the local clock. Rig: a survival subject in a field and a control 48
+ * blocks away, compared after equal local steps through {@link PlayerProbe.Trace}; a third-player owner stands 4 blocks
+ * from the subject, undriven. The server never ticks a mock player's connection, so {@link ConnectionDriver} runs it
+ * once per server tick, as for a real connection; the level path is the server's own. Each test has its own batch.
  */
 @GameTestHolder(LocalTime.MODID)
 @PrefixGameTestTemplate(false)
@@ -183,10 +169,9 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * Page 6, "Survival": submerged players compared after equal local steps: air, first drowning damage, health and
-     * death. Without Respiration: air 10, health 5, no regeneration (food 17); drowning at air -20 every 20 steps
-     * kills on the third hit within 90 steps. With Respiration III (air is lost with probability 1/4 per step, drawn
-     * from the player's own random, which both players reseed identically at the start): air -10, health 20, 100 steps.
+     * Submerged players: air, drowning damage, health and death. Without Respiration (air 10, health 5, food 17):
+     * drowning every 20 steps kills on the third hit within 90 steps. With Respiration III air is lost with probability
+     * 1/4 per step from the player's own random, reseeded identically for both: air -10, health 20, 100 steps.
      */
     private static void drowning(GameTestHelper helper, int rate, boolean respiration) {
         int steps = respiration ? 100 : 90;
@@ -276,7 +261,7 @@ public final class PlayerStepGameTests {
                     }
                     helper.assertValueEqual(hitsSubject, hits, "local steps at which a hit landed (subject vs control)");
                     helper.assertTrue(hits.size() >= 3, "control: expected at least 3 hits, got " + hits);
-                    // Vanilla: 60 steps of spawn protection, then a hit every 10 steps (immunity 20, refused while > 10).
+                    // Vanilla: 60 steps of spawn protection, then a hit every 10 (immunity 20, refused while > 10).
                     helper.assertValueEqual(hits.get(0), 59, "control: first step a hit lands (0-based)");
                     for (int i = 1; i < hits.size(); i++) {
                         helper.assertValueEqual(hits.get(i) - hits.get(i - 1), 10, "control: steps between hits");
@@ -361,10 +346,9 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * {@code LivingEntity.aiStep}: a fully frozen player takes freeze damage when {@code tickCount % 40 == 0}. Both
-     * players start with {@code tickCount = 0} and a large frozen counter; over 85 equal local steps both must be hit
-     * at exactly the same steps, and for the control those are steps 40 and 80. Without a per-step counter, at 1/4x the
-     * 0, 0, 0, 1 pattern would hit at every 10th step or never; at 4x four steps would share one counter value.
+     * A fully frozen player takes freeze damage when {@code tickCount % 40 == 0}: over 85 local steps from 0 both are
+     * hit at steps 40 and 80. Without a per-step counter, 1/4x would hit every 10th step or never, and 4x would share
+     * one counter value across four steps.
      */
     private static void freezeCadence(GameTestHelper helper, int rate) {
         Consumer<ServerPlayer> setup = p -> {
@@ -479,12 +463,9 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * A survival player starts breaking a pumpkin by hand and the client reports the end at once (START then STOP, as
-     * a client that finished early would): the server defers the destroy until
-     * {@code ServerPlayerGameMode.tick()} has counted enough of its own ticks. The block must go after the same number
-     * of local steps as for the control, in the server tick in which the subject's cumulative steps reach that number,
-     * with exactly one pumpkin dropped. Then a second break is started and aborted after 10 local steps; 40 local steps
-     * later the block is still there and nothing more has dropped.
+     * START then STOP at once on a pumpkin: the server defers the destroy until its mining clock has counted enough
+     * ticks, so the block goes after the control's number of local steps, with one drop. A second break aborted after
+     * 10 steps leaves the block standing 40 steps later.
      */
     private static void mining(GameTestHelper helper, int rate) {
         Rig rig = new Rig(helper);
@@ -614,11 +595,9 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * The code after the {@code Player.tick()} call in {@code doTick} runs exactly once per server tick at every rate,
-     * including 0-step ticks: each server tick, before the connection tick, the last sent health is reset
-     * ({@code resetSentInfo}), and each local step changes the health. {@code doTick} sends a health packet whenever
-     * the health differs from the last one sent, so each run of its tail sends exactly one: one per server tick if it
-     * runs once, N per tick if it were replayed per step, none on a 0-step tick if it were skipped.
+     * The tail of {@code doTick} runs once per server tick at every rate, 0-step ticks included: with the last sent
+     * health reset each tick and changed each step, every run of the tail sends one health packet, so N per tick would
+     * mean it is replayed per step and none would mean it is skipped.
      */
     private static void outerWorkOncePerTick(GameTestHelper helper, int rate) {
         Rig rig = new Rig(helper);
@@ -748,9 +727,7 @@ public final class PlayerStepGameTests {
     // 10. Mounted players and spectators stay ordinary; 11. another player's field
 
     /**
-     * Inside a 4x field a spectator takes 1 step per tick and the owner is stepped. Unit W3c changed the rule for the
-     * player riding a pig (this test asserted 1 step per tick for it until then): the pig and its only player are a
-     * player group, so the rider takes 4 steps per tick and so does the pig.
+     * In a 4x field a spectator takes 1 step per tick; a pig and its only rider form a player group, so both take 4.
      */
     @GameTest(template = "empty", batch = "localtime_player_mounted", timeoutTicks = 400)
     public static void mountedPlayerAndSpectatorStayOrdinary(GameTestHelper helper) {
@@ -792,10 +769,8 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * {@code /tick freeze}: vanilla still ticks players ({@code TickRateManager.isEntityFrozen} is false for players and
-     * the connection tick does not look at the tick-rate manager). Inside a 1/4x field a frozen player takes exactly 1
-     * step per tick and keeps its phase; after unfreezing it continues from that phase. The frozen ticks are run by
-     * the connection driver's after-tick task (the GameTest ticker does not run while frozen), which then unfreezes.
+     * Vanilla still ticks players under {@code /tick freeze}, so in a 1/4x field a frozen player takes 1 step per tick
+     * and keeps its phase. The driver's after-tick task runs the frozen ticks, since the GameTest ticker stops.
      */
     @GameTest(template = "empty", batch = "localtime_player_freeze_rate_manager", timeoutTicks = 400)
     public static void frozenServerTicksPlayersOrdinarilyAndKeepsTheirPhase(GameTestHelper helper) {
@@ -836,7 +811,7 @@ public final class PlayerStepGameTests {
                 .thenSucceed();
     }
 
-    /** "Everyone inside is affected, including other players": a non-owner in a 2x field takes 2 steps per tick. */
+    /** A non-owner in a 2x field takes 2 steps per tick. */
     @GameTest(template = "empty", batch = "localtime_player_other_field", timeoutTicks = 400)
     public static void secondPlayerIsSteppedAtTheFieldRate(GameTestHelper helper) {
         Rig rig = new Rig(helper);
@@ -861,7 +836,7 @@ public final class PlayerStepGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // The periodic LOCATION trigger stays on the server's clock (finding F1)
+    // The periodic LOCATION trigger stays on the server's clock
 
     @GameTest(template = "empty", batch = "localtime_player_location_fast", timeoutTicks = 400)
     public static void locationTriggerFiresEveryTwentyServerTicksAtFourTimes(GameTestHelper helper) {
@@ -874,12 +849,8 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * {@code ServerPlayer.doTick} fires {@code CriteriaTriggers.LOCATION} when its {@code tickCount % 20 == 0} test
-     * holds, once per server tick. Observed through the trigger itself: a listener on the subject's advancements whose
-     * player condition records the server tick each time the trigger evaluates it (and returns false, so the listener
-     * is never awarded or removed). The subject's counter is set to 4001 (not a multiple of 4) at the end of a server
-     * tick; over the next 100 server ticks the trigger must fire exactly 5 times, 20 server ticks apart. With the local
-     * counter it would never fire at 4x (the counter stays odd) and fire on 4 consecutive ticks at 1/4x.
+     * With the counter set to 4001, the LOCATION trigger fires exactly 5 times in 100 server ticks, 20 apart. On the
+     * local counter it would never fire at 4x (the counter stays odd) and fire on 4 consecutive ticks at 1/4x.
      */
     private static void locationTrigger(GameTestHelper helper, int rate) {
         Rig rig = new Rig(helper);
@@ -957,7 +928,7 @@ public final class PlayerStepGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // No leftovers once a player is out of every field (W3a review, point 4)
+    // No leftovers once a player is out of every field
 
     @GameTest(template = "empty", batch = "localtime_player_location_off", timeoutTicks = 400)
     public static void locationPollFollowsTheOwnCounterAfterTheFieldIsSwitchedOff(GameTestHelper helper) {
@@ -970,11 +941,9 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * A player stepped in a 4x field (the owner, whose field is then switched off, or a non-owner who is then moved out
-     * of every field) gets a counter 7 ahead of the server's tick count at the end of the next server tick. Over the
-     * following 60 server ticks the LOCATION trigger must fire on vanilla's schedule, the player's own
-     * {@code tickCount % 20 == 0}: exactly 3 times, 20 server ticks apart, never on a server tick that is a multiple of
-     * 20 (where the server-clock override would fire). By then the player has no step state left.
+     * A player out of a 4x field (switched off, or moved out) with its counter set 7 ahead of the server's: LOCATION
+     * fires on vanilla's {@code tickCount % 20 == 0}, 3 times in 60 ticks and never on a multiple of 20 (where the
+     * server-clock override would fire), and no step state is left.
      */
     private static void locationAfterExit(GameTestHelper helper, boolean switchOff) {
         Rig rig = new Rig(helper);
@@ -1045,12 +1014,11 @@ public final class PlayerStepGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // A dead or dying player takes no accelerated steps (W3a review, point 2)
+    // A dead or dying player takes no accelerated steps
 
     /**
-     * The owner of a 4x field is killed (by {@code kill()}, generic-kill damage) at the start of step one of a 4-step
-     * server tick, from the {@code PlayerTickEvent.Pre} of that step. That tick {@code Player.tick} must run exactly
-     * once and the counter advance by exactly one from the snapshot, with exactly one {@code LivingDeathEvent}.
+     * A 4x owner killed at the start of step one: {@code Player.tick} runs once that tick, the counter advances by one,
+     * and one {@code LivingDeathEvent} fires.
      */
     @GameTest(template = "empty", batch = "localtime_player_death_owner", timeoutTicks = 400)
     public static void ownerKilledOnStepOneTakesNoFurtherStep(GameTestHelper helper) {
@@ -1098,9 +1066,8 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * A non-owner killed between two server ticks while inside another player's 4x field, and left lying there, takes
-     * exactly one {@code Player.tick} per server tick for the next 8 ticks ({@link PlayerStepper#stepsThisTick} 1, phase
-     * 0); a living player beside it takes 4 per tick; one {@code LivingDeathEvent}.
+     * A dead non-owner lying in a 4x field takes one {@code Player.tick} per server tick for 8 ticks (phase 0); a
+     * living player beside it takes 4; one {@code LivingDeathEvent}.
      */
     @GameTest(template = "empty", batch = "localtime_player_death_other", timeoutTicks = 400)
     public static void deadPlayerInAnotherPlayersFieldTakesOneStepPerTick(GameTestHelper helper) {
@@ -1160,13 +1127,11 @@ public final class PlayerStepGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // One decision per tick in any level (finding F2)
+    // One decision per tick in any level
 
     /**
-     * At 1/4x, in a tick whose decision is 0 steps, the subject is moved to the nether after its level path (from the
-     * nether's {@code LevelTickEvent.Post}, after the test level's entity loop) and before its connection path. That
-     * tick it must take exactly the decided 0 steps ({@code Player.tick} runs) and its counter must change by 0 from
-     * the snapshot.
+     * At 1/4x on a 0-step tick, the subject moved to the nether between its level and connection paths still takes the
+     * decided 0 steps, and its counter does not change.
      */
     @GameTest(template = "empty", batch = "localtime_player_level_change", timeoutTicks = 400)
     public static void levelChangeBetweenThePathsKeepsTheTicksDecision(GameTestHelper helper) {
@@ -1218,7 +1183,7 @@ public final class PlayerStepGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // The tick counter when another mod cancels the level path (finding F3)
+    // The tick counter when another mod cancels the level path
 
     @GameTest(template = "empty", batch = "localtime_player_cancelled_fast", timeoutTicks = 400)
     public static void counterFollowsStepsWhenTheLevelPathIsCancelledAtFourTimes(GameTestHelper helper) {
@@ -1231,10 +1196,8 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * An {@code EntityTickEvent.Pre} listener cancels the subject's level-path tick for 20 server ticks (vanilla has
-     * already incremented the counter by then; {@code ServerPlayer.tick} does not run, so the mining clock does not
-     * move). Over that window the counter must change by exactly the number of {@code Player.tick} runs, which is the
-     * field's 20 * rate / 4.
+     * With the level-path tick cancelled for 20 ticks (after vanilla incremented the counter), the counter changes by
+     * exactly the {@code Player.tick} runs, 20 * rate / 4, and the mining clock does not move.
      */
     private static void cancelledLevelPath(GameTestHelper helper, int rate) {
         Rig rig = new Rig(helper);
@@ -1293,7 +1256,7 @@ public final class PlayerStepGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // Eligibility rechecked at the first use of the decision (finding F4)
+    // Eligibility rechecked at the first use of the decision
 
     @GameTest(template = "empty", batch = "localtime_player_recheck_fast", timeoutTicks = 400)
     public static void mountOrSpectatorAfterTheSnapshotIsOrdinaryAtFourTimes(GameTestHelper helper) {
@@ -1306,10 +1269,8 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * After the snapshot of a tick whose decision is not one step (4 at 4x; a 0-step tick at 1/4x, where the phase
-     * would also advance) and before the entity loop, the subject is made a passenger of a pig, and in a later such
-     * tick a spectator. In that tick it must take exactly one step on each path (one mining clock tick on the level
-     * path, one {@code Player.tick} on the connection path, counter +1) and its stored phase must be unchanged.
+     * Made a pig's passenger, or later a spectator, after the snapshot of a tick not deciding one step: that tick it
+     * takes exactly one step on each path (counter +1) and its stored phase is unchanged.
      */
     private static void eligibilityRecheck(GameTestHelper helper, int rate) {
         Rig rig = new Rig(helper);
@@ -1376,7 +1337,7 @@ public final class PlayerStepGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // Leaving every field while frozen drops the phase (finding F5)
+    // Leaving every field while frozen drops the phase
 
     /**
      * At 1/4x, with a non-zero phase, the server is frozen; the subject is moved out of every field for 3 frozen ticks
@@ -1470,17 +1431,12 @@ public final class PlayerStepGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // Unit W3d: living steps interleaved with the level's rounds
+    // Living steps interleaved with the level's rounds
 
     /**
-     * Rule P1 and review fix A: at 4x, one server tick's sequence of the subject's living steps ({@code P}, from
-     * {@code PlayerTickEvent.Pre}), its level-path items ({@code L}: vanilla's entity tick of the player for
-     * {@code L_1}, the test observer for the rounds' {@code L_k}) and the steps of two pigs in the same field, pig A
-     * joined before the player and pig B after it ({@code A<round>}, {@code B<round>}, from the dispatch rule), is
-     * {@code A1 L B1 P A2 L B2 P A3 L B3 P A4 L B4 P}: living step k before everything of round k + 1, and the level-path
-     * item of each round at the player's own place among the entities. The control outside every field, with its own two
-     * pigs, gives {@code A1 L B1 P}, vanilla's order of one tick; its first three entries also show that round one keeps
-     * the player's place.
+     * At 4x the order of living steps P, level-path items L and pigs A (joined before the player) and B (after) is
+     * {@code A1 L B1 P A2 L B2 P A3 L B3 P A4 L B4 P}: living step k before round k + 1, each L at the player's own
+     * place. The control gives vanilla's {@code A1 L B1 P}.
      */
     @GameTest(template = "empty", batch = "localtime_player_living_order", timeoutTicks = 400)
     public static void livingStepsInterleaveWithEntityRounds(GameTestHelper helper) {
@@ -1567,11 +1523,9 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * Shield at 8x (the reviewer's sequence): the subject raises a shield between two server ticks; in the next 8-step
-     * tick a pig in front of it, in the same field, checks in each of its 8 rounds whether a hit from it would be
-     * blocked ({@code isDamageSourceBlocked}, the observable that decides a non-piercing hit; vanilla blocks after 5
-     * use ticks). Round 4 must not be blocked, round 6 must; the control outside every field, doing the same check in
-     * each of the next 8 server ticks, must give the same 8 answers and use-tick counts.
+     * A shield raised between ticks at 8x: a pig in the field checks {@code isDamageSourceBlocked} in each of the next
+     * tick's 8 rounds (vanilla blocks after 5 use ticks). Round 4 is not blocked, round 6 is, matching the control's
+     * answers over 8 server ticks.
      */
     @GameTest(template = "empty", batch = "localtime_player_shield_eight", timeoutTicks = 400)
     public static void shieldBlocksFromTheSixthStepAtEightTimes(GameTestHelper helper) {
@@ -1623,10 +1577,8 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * Hurt immunity seen from a later round of the same tick (the reviewer's sequence), attacker after the player in
-     * the entity order: between two ticks both players' immunity timer is set to 13. In the next 4x tick the pig in the
-     * subject's field sees 12, 11, 10 in rounds 1 to 3 (each round's level-path item has already run) and hits the
-     * subject in round 3: a full hit (timer back to 20), as the control's pig's hit in the control's third tick.
+     * Immunity timer set to 13, attacker pig after the player in entity order: in rounds 1 to 3 of a 4x tick it sees
+     * 12, 11, 10 (the player's item already ran), and its round-3 hit is full (timer 20), as the control's.
      */
     @GameTest(template = "empty", batch = "localtime_player_immunity_within_tick", timeoutTicks = 600)
     public static void hurtImmunityRunsOutWithinTheTickAtFourTimes(GameTestHelper helper) {
@@ -1634,11 +1586,8 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * Review fix A: the same with the attacker before the player in the entity order (the pig joins the level first).
-     * Its rounds 1 to 3 come before the player's level-path item of the round, so it sees 13, 12, 11, and its hit in
-     * round 3 is a partial one (timer above 10: only the damage above the last hurt, 1, is taken; timer unchanged), as
-     * the control's pig in the control's ticks 1 to 3. The old order (every level-path item before the entities) gave
-     * 13, 11, 10 and a full hit one step early.
+     * The same with the attacker first in entity order: it sees 13, 12, 11, and its round-3 hit is partial (timer above
+     * 10: only the damage above the last hurt is taken, timer unchanged), as the control's in its ticks 1 to 3.
      */
     @GameTest(template = "empty", batch = "localtime_player_immunity_attacker_first", timeoutTicks = 600)
     public static void hurtImmunityFromAnAttackerBeforeThePlayer(GameTestHelper helper) {
@@ -1709,11 +1658,8 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * Review fix C: a tick scheduled from inside the subject's first living step of a 4x tick ({@code P_1}, run at the
-     * start of round 2) belongs to local step 1. Both players schedule a tick 10 steps ahead, two blocks above their
-     * feet, at the start of their first traced living step. At the end of that server tick (after the rebase) the
-     * subject's entry must be 7 steps away, as the control's is after its steps 2 to 4 (10 - 3); shifted as round 2 it
-     * would be 8.
+     * A tick scheduled 10 ahead in the first living step of a 4x tick (run at the start of round 2) belongs to local
+     * step 1: after the rebase it is 7 away, as the control's after its steps 2 to 4; shifted as round 2 it would be 8.
      */
     @GameTest(template = "empty", batch = "localtime_player_living_schedule", timeoutTicks = 400)
     public static void tickScheduledInALivingStepBelongsToItsStep(GameTestHelper helper) {
@@ -1935,9 +1881,8 @@ public final class PlayerStepGameTests {
         }
 
         /**
-         * A survival mock player placed through the real {@link net.minecraft.server.players.PlayerList} (like
-         * {@code GameTestHelper.makeMockServerPlayerInLevel}, without its creative override), standing at the centre
-         * of {@code feet} on the given layout, watched by {@link PlayerProbe} and driven by {@link ConnectionDriver}.
+         * A survival mock player placed through the real player list at the centre of {@code feet} on the given
+         * layout, watched by {@link PlayerProbe} and driven by {@link ConnectionDriver}.
          */
         ServerPlayer player(String name, boolean operator, BlockPos feet, Layout layout) {
             build(feet, layout);

@@ -551,8 +551,8 @@ public final class IronsBridgeGameTests {
 
     /**
      * The field is in the index for ticks A to A + 4 with A % 10 == 8 (the window holds a multiple of 10) and B to
-     * B + 4 with B % 10 == 1 (none). In every tick the 1x control gets one call, a pulse exactly when the tick count Iron's
-     * pass reads is a multiple of 10, and a recast advance exactly when the game time it reads is even.
+     * B + 4 with B % 10 == 1 (none). In every tick the 1x control gets one call, a pulse exactly when the tick count
+     * Iron's pass reads is a multiple of 10, and a recast advance exactly when the game time it reads is even.
      */
     @GameTest(template = "empty", batch = "localtime_irons_bridge_phase", timeoutTicks = 400)
     public static void oneTimesPlayerKeepsPulseAndRecastPhase(GameTestHelper helper) {
