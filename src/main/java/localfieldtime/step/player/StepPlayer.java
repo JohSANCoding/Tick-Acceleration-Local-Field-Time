@@ -2,7 +2,8 @@ package localfieldtime.step.player;
 
 /**
  * Implemented by every {@code ServerPlayer} through {@code ServerPlayerMixin}: the player's {@link PlayerStepState} and
- * allowance window, its living step, and the one private timer {@link PlayerStepper} must advance between steps.
+ * allowance window, its living step, and the private remainder of its time-since-rest statistic, which the per-step
+ * work after each living step advances ({@link PlayerItems}).
  */
 public interface StepPlayer {
     /**
@@ -18,10 +19,16 @@ public interface StepPlayer {
     void localfieldtime$clearStepState();
 
     /**
-     * Runs one living step: the body of {@code Player.tick()} that {@code doTick} calls through {@code super.tick()},
-     * never {@code ServerPlayer.tick} or {@code doTick}.
+     * Runs the body of {@code Player.tick()} that {@code doTick} calls through {@code super.tick()}, never
+     * {@code ServerPlayer.tick} or {@code doTick}. A living step is this and then {@link PlayerItems}' per-step work.
      */
     void localfieldtime$livingStep();
+
+    /** The fraction of a time-since-rest award carried between {@code doTick} calls (NeoForge's day-clock rate). */
+    float localfieldtime$restRemainder();
+
+    /** Sets the fraction returned by {@link #localfieldtime$restRemainder()}. */
+    void localfieldtime$setRestRemainder(float remainder);
 
     /**
      * This player's recent step allowances, or {@code null} if none has been recorded yet. Not dropped with the step

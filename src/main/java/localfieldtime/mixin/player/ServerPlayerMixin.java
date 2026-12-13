@@ -1,5 +1,6 @@
 package localfieldtime.mixin.player;
 
+import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.authlib.GameProfile;
@@ -7,12 +8,15 @@ import localfieldtime.step.player.AllowanceWindow;
 import localfieldtime.step.player.PlayerStepState;
 import localfieldtime.step.player.PlayerStepper;
 import localfieldtime.step.player.StepPlayer;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerPlayerGameMode;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.food.FoodData;
 import net.minecraft.world.level.Level;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -37,6 +41,19 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
     @Override
     public void localfieldtime$livingStep() {
         super.tick();
+    }
+
+    @Shadow
+    private float partialTimeSinceRestTick;
+
+    @Override
+    public float localfieldtime$restRemainder() {
+        return this.partialTimeSinceRestTick;
+    }
+
+    @Override
+    public void localfieldtime$setRestRemainder(float remainder) {
+        this.partialTimeSinceRestTick = remainder;
     }
 
     @Unique
@@ -126,7 +143,8 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
 
     /**
      * The {@code super.tick()} call ({@code INVOKESPECIAL Player.tick()}) in {@code doTick()}: runs what the rounds
-     * left of this tick's steps, normally only the last one, which is vanilla's own call.
+     * left of this tick's steps, normally only the last one, which is vanilla's own call. The per-step work vanilla
+     * runs after it (food, play statistics) is the last such step's; the earlier steps get theirs from the mod.
      */
     @WrapOperation(
             method = "doTick()V",
@@ -140,6 +158,45 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
             return;
         }
         PlayerStepper.onLivingCall(self, s, () -> original.call(self));
+    }
+
+    /**
+     * The only {@code FoodData.tick} call in {@code doTick()}, part of the per-step work right after
+     * {@code Player.tick()}: skipped when this call ran no living step (the steps' own work ran with them).
+     */
+    @WrapWithCondition(
+            method = "doTick()V",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/world/food/FoodData;tick(Lnet/minecraft/server/level/ServerPlayer;)V"),
+            require = 1,
+            allow = 1)
+    private boolean localfieldtime$foodAfterStep(FoodData food, ServerPlayer self) {
+        PlayerStepState s = this.localfieldtime$state;
+        return s == null || s.vanillaTail();
+    }
+
+    /** The six {@code awardStat(Identifier)} calls in {@code doTick()}: the per-step statistics, as the food tick. */
+    @WrapWithCondition(
+            method = "doTick()V",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/server/level/ServerPlayer;awardStat(Lnet/minecraft/resources/Identifier;)V"),
+            require = 6,
+            allow = 6)
+    private boolean localfieldtime$statsAfterStep(ServerPlayer self, Identifier stat) {
+        PlayerStepState s = this.localfieldtime$state;
+        return s == null || s.vanillaTail();
+    }
+
+    /** The three writes of NeoForge's time-since-rest remainder in {@code doTick()}, as the food tick. */
+    @WrapWithCondition(
+            method = "doTick()V",
+            at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD,
+                    target = "Lnet/minecraft/server/level/ServerPlayer;partialTimeSinceRestTick:F"),
+            require = 3,
+            allow = 3)
+    private boolean localfieldtime$restRemainderAfterStep(ServerPlayer self, float value) {
+        PlayerStepState s = this.localfieldtime$state;
+        return s == null || s.vanillaTail();
     }
 
     /**

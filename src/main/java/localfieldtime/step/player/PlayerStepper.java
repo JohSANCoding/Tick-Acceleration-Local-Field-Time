@@ -9,9 +9,10 @@ import net.minecraft.server.level.ServerPlayer;
 /**
  * The entry points of player stepping, called by {@code ServerPlayerMixin}. A player alone in its ride group and
  * covered by a field gets one decision per server tick (previewed at the snapshot, committed at first use); its tick is
- * split into level-path work (tick counter, mining clock, immunity timers) and the living step, each run once per
- * earned step, interleaved with the level's rounds. Per-player state is a {@link PlayerStepState} on the player.
- * Server thread only. See ARCHITECTURE.md, sections 2 and 3.
+ * split into level-path work (tick counter, mining clock, hurt-immunity timer) and the living step
+ * ({@code Player.tick()} and the food and statistics work after it), each run once per earned step, interleaved with
+ * the level's rounds. Per-player state is a {@link PlayerStepState} on the player. Server thread only. See
+ * ARCHITECTURE.md, sections 2 and 3.
  */
 public final class PlayerStepper {
     /** Test hook: told of every level-path step k (k >= 2) run outside vanilla's level path. */

@@ -26,6 +26,8 @@ public final class PlayerStepState {
     private Object decidedIn;
     private int snapshotTickCount;
     private int levelPathTick = NEVER;
+    /** Set by the connection path just before vanilla's per-step work in {@code doTick}; see {@link #vanillaTail}. */
+    private boolean vanillaTail = true;
     /** The tick of {@link #livingDone}, {@link #levelDone} and {@link #stopped}. */
     private int progressTick = NEVER;
     /** Living steps run so far in {@link #progressTick}. */
@@ -204,7 +206,7 @@ public final class PlayerStepState {
 
     /**
      * The work of one local step, supplied by the Minecraft side: {@code L_k} is the tick counter, the mining clock and
-     * the two immunity timers; {@code P_k} is {@code Player.tick()}.
+     * the hurt-immunity timer; {@code P_k} is {@code Player.tick()} and the per-step work {@code doTick} runs after it.
      */
     public interface Items {
         /** Whether a further item may run now (the player is alive, not dying, not removed, in the right level). */
@@ -366,6 +368,19 @@ public final class PlayerStepState {
      */
     public boolean levelPathRepeats(int tick) {
         return levelPathTick == tick && livingStepsDone(tick) > 0;
+    }
+
+    /**
+     * Records whether the per-step work {@code doTick} runs right after its {@code Player.tick()} call (food, play
+     * statistics) belongs to a living step of this call: false when the call ran no living step.
+     */
+    public void setVanillaTail(boolean runs) {
+        vanillaTail = runs;
+    }
+
+    /** Whether vanilla's per-step work after the current {@code doTick}'s {@code Player.tick()} call runs. */
+    public boolean vanillaTail() {
+        return vanillaTail;
     }
 
     @Override

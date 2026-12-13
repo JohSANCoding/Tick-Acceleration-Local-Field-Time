@@ -1,10 +1,15 @@
 package localfieldtime.step.player;
 
+import java.util.Optional;
+import net.minecraft.core.Holder;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.stats.Stats;
+import net.minecraft.world.clock.WorldClock;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.gamerules.GameRules;
 
 /**
  * Runs a stepped player's items: level-path work {@code L_k} and living steps {@code P_k} in the level's extra rounds
@@ -107,9 +112,11 @@ public final class PlayerItems {
         int steps = PlayerDecisions.useDecision(self, s);
         PlayerAllowance.recordAllowance(self, steps);
         if (steps == 1) {
+            s.setVanillaTail(true);
             vanilla.run();
             return;
         }
+        s.setVanillaTail(false); // until a living step runs on this call
         boolean levelPath = levelPathRan(self, s);
         // The counter is set from its snapshot value only if vanilla's level path advanced it this tick.
         boolean counter = counterAdvanced(self, s, levelPath);
@@ -137,7 +144,53 @@ public final class PlayerItems {
     static int runConnection(ServerPlayer player, PlayerStepState s, int steps, boolean levelPath, boolean counter,
             Runnable vanilla) {
         ConnectionItems items = new ConnectionItems(player, s, counter, vanilla);
-        return s.runConnection(player.level().getServer().getTickCount(), steps, levelPath, items);
+        int taken = s.runConnection(player.level().getServer().getTickCount(), steps, levelPath, items);
+        // The per-step work still owed (that of the last living step run here) is vanilla's, right after this call.
+        s.setVanillaTail(items.tailOwed);
+        return taken;
+    }
+
+    /**
+     * The per-step work {@code ServerPlayer.doTick} runs right after its {@code Player.tick()} call, for a living step
+     * the mod runs itself: the container check, the food tick and the play statistics, time since rest included with
+     * NeoForge's remainder for the day clock's rate. Vanilla's own code, in vanilla's order.
+     */
+    static void livingStepTail(ServerPlayer player) {
+        if (!player.containerMenu.stillValid(player)) {
+            player.closeContainer();
+            player.containerMenu = player.inventoryMenu;
+        }
+        player.getFoodData().tick(player);
+        player.awardStat(Stats.PLAY_TIME);
+        player.awardStat(Stats.TOTAL_WORLD_TIME);
+        if (player.isAlive()) {
+            player.awardStat(Stats.TIME_SINCE_DEATH);
+        }
+        if (player.isDiscrete()) {
+            player.awardStat(Stats.CROUCH_TIME);
+        }
+        StepPlayer rest = (StepPlayer) player;
+        if (player.isSleeping()) {
+            rest.localfieldtime$setRestRemainder(0.0F);
+            return;
+        }
+        ServerLevel level = player.level();
+        Optional<Holder<WorldClock>> clock = level.dimensionType().defaultClock();
+        if (clock.isEmpty() || !level.getGameRules().get(GameRules.ADVANCE_TIME)) {
+            player.awardStat(Stats.TIME_SINCE_REST);
+            return;
+        }
+        float speed = level.clockManager().getRate(clock.get());
+        int fullTicks = (int) speed;
+        float remainder = rest.localfieldtime$restRemainder() + speed;
+        if (remainder >= 1.0F) {
+            remainder = 0.0F;
+            fullTicks++;
+        }
+        rest.localfieldtime$setRestRemainder(remainder);
+        for (int i = 0; i < fullTicks; i++) {
+            player.awardStat(Stats.TIME_SINCE_REST);
+        }
     }
 
     /**
@@ -198,6 +251,7 @@ public final class PlayerItems {
             // (PlayerStepState.roundOpen), which is what makes the counter the mod's to set.
             p.tickCount = base + k;
             ((StepPlayer) p).localfieldtime$livingStep();
+            livingStepTail(p);
             if (connection != null) {
                 FirstGoodPosition good = (FirstGoodPosition) connection;
                 p.absSnapTo(good.localfieldtime$firstGoodX(), good.localfieldtime$firstGoodY(),
@@ -207,7 +261,10 @@ public final class PlayerItems {
         }
     }
 
-    /** The connection path's items: the living step is vanilla's wrapped call. */
+    /**
+     * The connection path's items: the living step is vanilla's wrapped call. A step's per-step work is owed until the
+     * next item: then the mod runs it; if none follows, vanilla runs it right after the wrapped call.
+     */
     private static final class ConnectionItems implements PlayerStepState.Items {
         private final ServerPlayer player;
         private final PlayerStepState state;
@@ -215,6 +272,8 @@ public final class PlayerItems {
         private final int base;
         private final boolean counter;
         private final Runnable vanilla;
+        /** A living step run here whose per-step work has not run yet. */
+        boolean tailOwed;
 
         ConnectionItems(ServerPlayer player, PlayerStepState state, boolean counter, Runnable vanilla) {
             this.player = player;
@@ -225,14 +284,24 @@ public final class PlayerItems {
             this.vanilla = vanilla;
         }
 
+        /** Runs the per-step work of the last living step, if still owed: as part of that step, before any check. */
+        private void payTail() {
+            if (tailOwed) {
+                tailOwed = false;
+                livingStepTail(player);
+            }
+        }
+
         @Override
         public boolean canContinue() {
+            payTail();
             return PlayerDecisions.isLiving(player) && player.level() == startLevel
                     && PlayerDecisions.ridingUnchanged(player, state);
         }
 
         @Override
         public void reposition() {
+            payTail();
             ServerGamePacketListenerImpl connection = player.connection;
             if (connection != null) {
                 FirstGoodPosition good = (FirstGoodPosition) connection;
@@ -245,15 +314,18 @@ public final class PlayerItems {
 
         @Override
         public void levelItem(int k) {
+            payTail();
             PlayerItems.levelItem(player, base, k, counter);
         }
 
         @Override
         public void livingStep(int k, boolean vanillaCall) {
+            payTail();
             if (counter) {
                 player.tickCount = base + k;
             }
             vanilla.run();
+            tailOwed = true;
         }
     }
 
