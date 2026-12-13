@@ -1,7 +1,7 @@
 # Tick Acceleration: Local Field Time
 
-A NeoForge mod for Minecraft Java 1.21.1. It speeds up or slows down everything that ticks inside a sphere around
-you, while the rest of the world keeps its normal pace.
+A NeoForge mod for Minecraft Java 26.1.2 (this branch; the 1.21.1 version is on `main`). It speeds up or slows down
+everything that ticks inside a sphere around you, while the rest of the world keeps its normal pace.
 
 Inside the field, mobs, crops, furnaces, hoppers, redstone and you yourself all run at the field's speed. The game's
 tick rate, the day and the weather are not changed, and everything outside the field keeps its ordinary speed.
@@ -21,7 +21,7 @@ included. Where two fields overlap, the one whose centre is nearer applies.
 
 ## Installing
 
-- Minecraft 1.21.1 with NeoForge 21.1.250 or newer.
+- Minecraft 26.1.2 with NeoForge 26.1.2.130 or newer.
 - Put the jar in the `mods` folder of the client and of the server. A client cannot join a server that lacks the
   mod, or the other way round.
 - Do not install it next to another mod that runs extra ticks of its own (for example Tickrate API).
@@ -50,9 +50,10 @@ World rules are in `localfieldtime-server.toml` (a world's `serverconfig` copy o
 
 ## Compatibility
 
-- Tested with Lithium 0.15.4, I'm Fast, Smooth Movement and Cupboard loaded: all of the mod's automated tests pass.
-- Iron's Spells 'n Spellbooks 3.16.3 is supported through an optional bridge. Only start-up with the real mod was
-  checked automatically.
+- The 1.21.1 version was tested with Lithium 0.15.4, I'm Fast, Smooth Movement and Cupboard loaded. The 26.1.2
+  version has not been tested next to other mods yet.
+- Iron's Spells 'n Spellbooks is supported through an optional bridge written against 3.16.3 for 1.21.1; it has not
+  been checked against a 26.1.2 build of that mod.
 - Block entities of other mods that keep a private clock or read the world clock directly are stepped more or less
   often, but their own timers are not adapted.
 - Not tested: a dedicated server with several players at once.
@@ -61,13 +62,13 @@ The full list of known differences from vanilla behaviour is in section 7 of [AR
 
 ## Building
 
-Java 21 is required.
+Java 25 is required.
 
 ```
 gradlew build
 ```
 
-The jar is written to `build/libs/localfieldtime-neoforge-1.21.1-<version>.jar`. `gradlew runGameTestServer` runs
+The jar is written to `build/libs/localfieldtime-neoforge-26.1.2-<version>.jar`. `gradlew runGameTestServer` runs
 the in-game tests. [ARCHITECTURE.md](ARCHITECTURE.md) describes how the mod works and what a port to another
 Minecraft version has to rewrite.
 
