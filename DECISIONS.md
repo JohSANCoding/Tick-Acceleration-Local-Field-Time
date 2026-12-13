@@ -33,6 +33,7 @@ Last updated: 2026-12-13, at the close of W0 (messages 0001 to 0004 archived).
 | D12 | `maxRate` may be below 1x, which gives a slow-only server. `maxFieldsPerDimension` has no upper bound; storage must not be sized from it. | Claude; reviewers agreed |
 | D13 | GameTests live in the main source set. NeoForge disables them in production, so shipping them in the jar exposes nothing. | Claude; Gemini verified against NeoForge 21.1.250 |
 | D14 | The build pins NeoForge 21.1.250 exactly. The runtime range in `neoforge.mods.toml` stays open (`[21.1.250,)`) so the mod is not refused on later 21.1 builds. To be revisited with real testing before any release. | Claude, after GPT raised it |
+| D15 | **Tickrate API is dropped for every target.** LocalTime uses its own narrowly scoped mixins (the fallback on `Local-Time.md` page 5) and must not be installed alongside Tickrate API. Decided from the actual jar, `tickrateapi-2.0.0.jar`, CurseForge file 6156267, SHA-256 `7A09AA74C46698DFD5D3B918690207CFB9BEC7809087197CF47DD33A0844694E`: it runs an entity's extra ticks consecutively instead of in interleaved rounds; its accumulator is driven by wall-clock milliseconds, not server ticks; a rate change resets the accumulator and broadcasts a packet to all players; it covers only non-player entities; it caps at 10 steps per tick by default and 500 at most; its hooks on `tickNonPassenger` and `ServerLevel.tick` would be a second tick engine; and its metadata declares Minecraft `[1.21,1.21.1)`, which excludes 1.21.1. | Claude, from a subagent's inspection of the jar |
 
 ## Accepted follow-ups not yet implemented
 
@@ -73,5 +74,4 @@ Done already by Claude: `gradlew` is now tracked as executable.
 ## Open points
 
 - **Never run so far:** the game client and the plain dedicated server. `localtime-client.toml` has not been generated or loaded, and the config validators have not been exercised in a running game. To be covered when W2 adds client code.
-- **Tickrate API 2.0.0:** keep or drop is decided in W1a from an inspection of the actual jar (`Local-Time.md`, page 5).
 - **Client-side stepping of non-player entities inside a field** is not assigned to a unit. It needs field state synced to clients, so it is decided once W2's sync exists.

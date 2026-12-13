@@ -1,0 +1,70 @@
+package localtime.config;
+
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/** The radius (1 to 32) and maxFieldsPerDimension (1 to Integer.MAX_VALUE) checks used by ServerConfig. */
+class ConfigChecksTest {
+    private static boolean radius(Object v) {
+        return ConfigChecks.isWholeInRange(v, 1, 32);
+    }
+
+    private static boolean maxFields(Object v) {
+        return ConfigChecks.isWholeInRange(v, 1, Integer.MAX_VALUE);
+    }
+
+    @Test
+    void radiusAcceptsWholeNumbersAndBothEndpoints() {
+        assertTrue(radius(1));
+        assertTrue(radius(8));
+        assertTrue(radius(32));
+        assertTrue(radius(8L));
+        assertTrue(radius(8.0));  // a whole TOML float is still a whole number
+        assertTrue(radius(1.0));
+        assertTrue(radius(32.0));
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = {8.9, 8.5, 1.5, 31.999, 32.5, 0.999, 1.0000001, 0.0, 33.0, -1.0, Double.NaN,
+            Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY})
+    void radiusRejectsFractionalAndOutOfRangeFloats(double v) {
+        assertFalse(radius(v), "should reject " + v);
+    }
+
+    @Test
+    void radiusRejectsOutOfRangeIntegersAndNonNumbers() {
+        assertFalse(radius(0));
+        assertFalse(radius(33));
+        assertFalse(radius(-8));
+        assertFalse(radius(Long.MAX_VALUE));
+        assertFalse(radius("8"));
+        assertFalse(radius(null));
+        assertFalse(radius(true));
+    }
+
+    @Test
+    void maxFieldsAcceptsBothEndpoints() {
+        assertTrue(maxFields(1));
+        assertTrue(maxFields(4));
+        assertTrue(maxFields(Integer.MAX_VALUE));
+        assertTrue(maxFields((long) Integer.MAX_VALUE));
+        assertTrue(maxFields(4.0));
+    }
+
+    @Test
+    void maxFieldsRejectsFractionalAndOutOfRange() {
+        assertFalse(maxFields(4.5));
+        assertFalse(maxFields(1.5));
+        assertFalse(maxFields(0.5));
+        assertFalse(maxFields(0));
+        assertFalse(maxFields(-1));
+        assertFalse(maxFields((long) Integer.MAX_VALUE + 1));
+        assertFalse(maxFields(2147483648.0));
+        assertFalse(maxFields(Double.NaN));
+        assertFalse(maxFields("4"));
+    }
+}

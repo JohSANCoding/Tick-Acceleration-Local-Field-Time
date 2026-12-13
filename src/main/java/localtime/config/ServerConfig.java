@@ -3,21 +3,38 @@ package localtime.config;
 import java.util.List;
 import java.util.OptionalInt;
 import localtime.rate.Rates;
+import localtime.rate.UsableRates;
+import net.neoforged.fml.config.ModConfig;
+import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /**
- * Server policy (NeoForge SERVER config, stored per world in serverconfig/localtime-server.toml).
- * Defaults follow Local-Time.md, page 2, "Proposed server defaults".
+ * Server policy (NeoForge SERVER config). Defaults follow Local-Time.md, page 2, "Proposed server defaults".
+ *
+ * <p>The file is {@code config/localtime-server.toml} in the game directory, and a copy placed in a world's
+ * {@code serverconfig/} folder overrides it for that world. A GameTest or dev run generates the defaults at
+ * {@code run/config/localtime-server.toml}.
  *
  * <p>Rate values are read as {@link Number} because TOML may store {@code 2} as an integer and {@code 2.0}
- * as a float; both are accepted when they are exact multiples of 0.25.
+ * as a float; both are accepted when they are exact multiples of 0.25. {@code radius} and
+ * {@code maxFieldsPerDimension} are also read as {@link Number} so that a fractional value such as {@code 8.9} is
+ * rejected by validation (NeoForge then restores the default and logs the correction) instead of being truncated.
+ *
+ * <p>The list of usable rates (DECISIONS.md, D9 to D11) is rebuilt whenever this config loads or reloads, and
+ * emptied when it unloads.
  */
 public final class ServerConfig {
+    public static final int MIN_RADIUS = 1;
+    public static final int MAX_RADIUS = 32;
+    public static final int DEFAULT_RADIUS = 8;
+    public static final int DEFAULT_MAX_FIELDS_PER_DIMENSION = 4;
+
     private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
-    public static final ModConfigSpec.IntValue RADIUS = BUILDER
-            .comment("Field radius in blocks. The field is a sphere centred on the owner's feet.")
-            .defineInRange("radius", 8, 1, 32);
+    public static final ModConfigSpec.ConfigValue<Number> RADIUS = BUILDER
+            .comment("Field radius in blocks. The field is a sphere centred on the owner's feet.",
+                    "Whole number from 1 to 32. Default: 8.")
+            .define("radius", (Number) DEFAULT_RADIUS, ServerConfig::isRadiusValue);
 
     public static final ModConfigSpec.ConfigValue<List<? extends Number>> PRESETS = BUILDER
             .comment("Speed presets a player can cycle through, as multiples of normal speed.",
@@ -39,10 +56,11 @@ public final class ServerConfig {
                     "health within a single server tick and can overload the server. Default: false.")
             .define("experimentalRates", false);
 
-    public static final ModConfigSpec.IntValue MAX_FIELDS_PER_DIMENSION = BUILDER
+    public static final ModConfigSpec.ConfigValue<Number> MAX_FIELDS_PER_DIMENSION = BUILDER
             .comment("Maximum number of fields active at the same time in one dimension.",
-                    "Further activations are rejected.")
-            .defineInRange("maxFieldsPerDimension", 4, 1, Integer.MAX_VALUE);
+                    "Further activations are rejected. Whole number, at least 1. Default: 4.")
+            .define("maxFieldsPerDimension", (Number) DEFAULT_MAX_FIELDS_PER_DIMENSION,
+                    ServerConfig::isMaxFieldsValue);
 
     public static final ModConfigSpec.BooleanValue REQUIRE_OPERATOR = BUILDER
             .comment("If true, only the single-player world owner or a server operator may activate a field.",
@@ -51,7 +69,20 @@ public final class ServerConfig {
 
     public static final ModConfigSpec SPEC = BUILDER.build();
 
+    /** Usable rates in quarter-steps; empty until the config has loaded. Replaced, never mutated. */
+    private static volatile List<Integer> usableRates = List.of();
+
     private ServerConfig() {
+    }
+
+    /** Field radius in blocks (1 to 32). */
+    public static int radius() {
+        return RADIUS.get().intValue(); // exact: validation admits only whole numbers in range
+    }
+
+    /** Maximum number of simultaneous fields per dimension (at least 1). */
+    public static int maxFieldsPerDimension() {
+        return MAX_FIELDS_PER_DIMENSION.get().intValue(); // exact: validation admits only whole numbers in range
     }
 
     /** The configured maximum rate in quarter-steps. */
@@ -60,9 +91,45 @@ public final class ServerConfig {
         return q.orElse(Rates.STANDARD_LIMIT); // unreachable after validation; 8x is the safe fallback
     }
 
-    /** Whether a rate (in quarter-steps) is allowed under the current server settings. */
+    /**
+     * The usable rates in quarter-steps, in configured order, deduplicated (D10). Immutable; may be empty (D11).
+     * Empty before the server config has loaded and after it unloads.
+     */
+    public static List<Integer> usableRates() {
+        return usableRates;
+    }
+
+    /**
+     * Whether a rate (in quarter-steps) may be activated: it must be in {@link #usableRates()}, which already
+     * applies every rule of D9. Does not allocate.
+     */
     public static boolean isAllowed(int quarters) {
-        return Rates.isAllowed(quarters, maxRateQuarters(), EXPERIMENTAL_RATES.get());
+        return UsableRates.contains(usableRates, quarters);
+    }
+
+    /** Mod-bus listener for {@link ModConfigEvent.Loading}, {@link ModConfigEvent.Reloading} and Unloading. */
+    public static void onConfigEvent(ModConfigEvent event) {
+        ModConfig config = event.getConfig();
+        if (config.getSpec() != SPEC) {
+            return;
+        }
+        if (event instanceof ModConfigEvent.Unloading) {
+            usableRates = List.of();
+        } else {
+            rebuildUsableRates();
+        }
+    }
+
+    private static void rebuildUsableRates() {
+        usableRates = UsableRates.compute(PRESETS.get(), maxRateQuarters(), EXPERIMENTAL_RATES.get());
+    }
+
+    private static boolean isRadiusValue(Object value) {
+        return ConfigChecks.isWholeInRange(value, MIN_RADIUS, MAX_RADIUS);
+    }
+
+    private static boolean isMaxFieldsValue(Object value) {
+        return ConfigChecks.isWholeInRange(value, 1, Integer.MAX_VALUE);
     }
 
     private static boolean isPresetValue(Object value) {
