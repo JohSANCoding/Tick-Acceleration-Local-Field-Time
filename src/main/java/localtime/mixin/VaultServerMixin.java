@@ -52,7 +52,7 @@ public abstract class VaultServerMixin {
                     + "Lnet/minecraft/world/level/block/entity/vault/VaultServerData;"
                     + "Lnet/minecraft/world/level/block/entity/vault/VaultSharedData;)V",
             at = @At(value = "INVOKE", target = GAME_TIME),
-            require = 1,
+            require = 2,
             allow = 2)
     private static long localtime$tickInOwnTime(long gameTime) {
         return BlockOwnTime.contextual(gameTime);
@@ -87,7 +87,7 @@ public abstract class VaultServerMixin {
                     + "Lnet/minecraft/world/level/block/entity/vault/VaultServerData;Lnet/minecraft/core/BlockPos;"
                     + "Lnet/minecraft/sounds/SoundEvent;)V",
             at = @At(value = "INVOKE", target = GAME_TIME),
-            require = 1,
+            require = 2,
             allow = 2)
     private static long localtime$failSoundInOwnTime(long gameTime) {
         return BlockOwnTime.contextual(gameTime);

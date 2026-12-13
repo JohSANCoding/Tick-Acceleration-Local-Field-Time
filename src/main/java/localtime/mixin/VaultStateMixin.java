@@ -28,7 +28,7 @@ public abstract class VaultStateMixin {
                     + "Lnet/minecraft/world/level/block/entity/vault/VaultSharedData;)"
                     + "Lnet/minecraft/world/level/block/entity/vault/VaultState;",
             at = @At(value = "INVOKE", target = GAME_TIME),
-            require = 1,
+            require = 2,
             allow = 2)
     private long localtime$pauseInOwnTime(long gameTime) {
         return BlockOwnTime.contextual(gameTime);

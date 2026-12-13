@@ -31,7 +31,7 @@ public abstract class TrialSpawnerDataMixin {
             method = "tryDetectPlayers(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;"
                     + "Lnet/minecraft/world/level/block/entity/trialspawner/TrialSpawner;)V",
             at = @At(value = "INVOKE", target = GAME_TIME),
-            require = 1,
+            require = 2,
             allow = 2)
     private long localtime$detectInOwnTime(long gameTime, @Local(argsOnly = true) TrialSpawner spawner) {
         return BlockOwnTime.of(spawner, gameTime);
@@ -41,7 +41,7 @@ public abstract class TrialSpawnerDataMixin {
             method = "resetAfterBecomingOminous(Lnet/minecraft/world/level/block/entity/trialspawner/TrialSpawner;"
                     + "Lnet/minecraft/server/level/ServerLevel;)V",
             at = @At(value = "INVOKE", target = GAME_TIME),
-            require = 1,
+            require = 2,
             allow = 2)
     private long localtime$ominousInOwnTime(long gameTime, @Local(argsOnly = true) TrialSpawner spawner) {
         return BlockOwnTime.of(spawner, gameTime);
