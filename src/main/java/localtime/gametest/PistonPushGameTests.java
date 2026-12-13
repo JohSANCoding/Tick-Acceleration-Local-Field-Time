@@ -326,7 +326,6 @@ public final class PistonPushGameTests {
             Field f = fx.onlyField();
             Vec3 centre = new Vec3(f.x(), f.y(), f.z());
             int r = ServerConfig.radius();
-            fx.forceChunksAround(centre, 2 * r + 30);
             BlockPos base = BlockPos.containing(centre);
             BlockPos in = null;
             if (!layout.standOutside) {
@@ -356,6 +355,10 @@ public final class PistonPushGameTests {
             BlockPos out = in.offset(2 * r + 12, 0, 0);
             inside = new Machine("inside", in, layout);
             control = new Machine("control", out, layout);
+            // A machine spans x -2 to +3 and z -3 to +6 from its origin; the inside origin is at most r + 3 from the
+            // centre in x and z.
+            fx.forceChunksAround(centre, r + 10);
+            fx.forceChunksAround(Vec3.atCenterOf(out), 10);
             for (BlockPos p : BlockPos.betweenClosed(control.min(), control.max())) {
                 helper.assertTrue(index.resolveBlock(p.getX(), p.getY(), p.getZ()) == null,
                         name + ": control " + p + " is inside a field");
@@ -382,10 +385,9 @@ public final class PistonPushGameTests {
             return true;
         }
 
+        /** Every chunk {@link #origins} forced ticks: both machines, with their stands, lie inside that area. */
         void assertTicking() {
-            for (Machine m : new Machine[] {inside, control}) {
-                fx.assertChunksTicking(m.min(), m.max(), m.origin);
-            }
+            fx.assertFootprintTicking();
         }
 
         void build() {

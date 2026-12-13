@@ -70,6 +70,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(2, 3, 0));
@@ -110,6 +112,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(2, 3, 0));
@@ -147,6 +151,8 @@ public final class EntityStepGameTests {
         double eps = 0.05;
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
@@ -186,6 +192,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(2, 3, 0));
@@ -230,6 +238,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     double out = ServerConfig.radius() + 6;
@@ -269,6 +279,8 @@ public final class EntityStepGameTests {
         int[] phaseWhenLeaving = {-1};
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     c[0] = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c[0].add(2, 3, 0));
@@ -335,6 +347,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(3, 3, 0));
@@ -374,6 +388,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     Pig bottom = fx.stillPig(c.add(3, 3, 0));
@@ -423,6 +439,8 @@ public final class EntityStepGameTests {
         Vec3[] spot = new Vec3[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     spot[0] = c.add(2, 3, 0);
@@ -479,6 +497,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> e[0] = fx.stillPig(fx.fieldCentre(10).add(2, 3, 0))))
                 // Wait for a tick that leaves the pig at a non-zero phase, so that accumulation would show.
                 .thenWaitUntil(() -> {
@@ -536,6 +556,8 @@ public final class EntityStepGameTests {
         Vec3[] c = new Vec3[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     c[0] = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
@@ -620,6 +642,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(2, 3, 0)); // P
@@ -702,6 +726,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     c[0] = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c[0].add(2, 3, 0));
@@ -771,6 +797,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(2, 3, 0));
@@ -825,6 +853,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     c[0] = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c[0].add(2, 3, 0));
@@ -901,6 +931,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     c[0] = fx.fieldCentre(10);
                     home[0] = owner.position();
@@ -976,6 +1008,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> e[0] = fx.stillPig(fx.fieldCentre(10).add(3, 3, 0))))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> TickProbe.everyLevelTick(fx.level(), true, () -> {
@@ -1038,6 +1072,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     c[0] = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
@@ -1142,6 +1178,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     c[0] = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
@@ -1236,6 +1274,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(-2, 3, 0)); // V
@@ -1314,6 +1354,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(-2, 3, 0)); // V
@@ -1378,6 +1420,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(-2, 3, 0)); // V1
@@ -1466,6 +1510,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(-2, 3, 3)); // R1
@@ -1542,6 +1588,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     c[0] = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
@@ -1639,6 +1687,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     c[0] = fx.fieldCentre(10);
                     double r = ServerConfig.radius();
@@ -1746,6 +1796,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(ServerConfig.radius() + 4, 3, 0)); // A, outside the field
@@ -1836,6 +1888,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(-2, 3, 0)); // V
@@ -1909,6 +1963,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     c[0] = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c[0].add(ServerConfig.radius() + 4, 3, 0)); // A
@@ -1979,6 +2035,8 @@ public final class EntityStepGameTests {
         Samples[] s = new Samples[1];
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     c[0] = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c[0].add(ServerConfig.radius() + 4, 3, 0)); // A
@@ -2090,10 +2148,7 @@ public final class EntityStepGameTests {
                         ActivationResult.ACTIVATED, "activation (1/4x)")))
                 .thenWaitUntil(() -> {
                     helper.assertValueEqual(fx.index().size(), 2, "fields in the index");
-                    for (Vec3 sp : spots) {
-                        fx.assertPositionsTicking(sp.add(-3, 3, -3), sp.add(3, 3, -3), sp.add(-3, 3, 3),
-                                sp.add(3, 3, 3));
-                    }
+                    fx.assertFootprintTicking(); // all three spots, with every pig position and target around them
                 })
                 .thenExecute(fx.step(() -> {
                     FieldIndex index = fx.index();

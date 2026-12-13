@@ -7,8 +7,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 import java.util.function.IntPredicate;
 import localtime.LocalTime;
+import localtime.gametest.support.Cancellations;
 import localtime.gametest.support.FirstError;
 import localtime.step.LevelStepper;
 import net.minecraft.gametest.framework.GameTestAssertException;
@@ -42,14 +44,26 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
  * </ul>
  *
  * <p>A task that throws is stopped, the error is kept for {@link #takeError()} and logged, and the server keeps running.
+ * Each task, recorder and log registered while a test's rig has set {@link #sendCancellationsTo} is cancelled in that
+ * test's clean-up, also when the test timed out before the task completed; a task registration returns its handle.
  */
 final class TickProbe {
     private static boolean registered;
     private static final List<Recorder> RECORDERS = new ArrayList<>();
     private static final List<Task> TASKS = new ArrayList<>();
     private static final FirstError ERROR = new FirstError();
+    private static final Cancellations CANCELLATIONS = new Cancellations();
 
     private TickProbe() {
+    }
+
+    /** Sends the cancellation of every later task, recorder and log to {@code sink} (the running test's clean-up). */
+    static void sendCancellationsTo(Consumer<Runnable> sink) {
+        CANCELLATIONS.sendTo(sink);
+    }
+
+    static void stopSendingCancellationsTo(Consumer<Runnable> sink) {
+        CANCELLATIONS.stopSendingTo(sink);
     }
 
     /** One tick event of a watched entity: the level's game time and the entity. */
@@ -132,6 +146,7 @@ final class TickProbe {
         register();
         DispatchLog log = new DispatchLog(entities);
         DISPATCH_LOGS.add(log);
+        CANCELLATIONS.register(log::stop);
         return log;
     }
 
@@ -139,9 +154,11 @@ final class TickProbe {
      * Runs {@code body} at each {@link MobDespawnEvent} of {@code entity} (posted by {@code Mob.checkDespawn}, inside
      * vanilla's per-entity body, before its vehicle check) until it returns true.
      */
-    static void everyDespawnCheck(Entity entity, BooleanSupplier body) {
+    static Runnable everyDespawnCheck(Entity entity, BooleanSupplier body) {
         register();
-        DESPAWN_TASKS.add(new EntityTask(entity, false, body));
+        EntityTask task = new EntityTask(entity, false, body);
+        DESPAWN_TASKS.add(task);
+        return CANCELLATIONS.register(() -> DESPAWN_TASKS.removeIf(t -> t == task));
     }
 
     /**
@@ -149,27 +166,37 @@ final class TickProbe {
      * {@code entity} (one per real tick of it, as a root or as a passenger) until it returns true. A body that throws is
      * stopped and its error kept for {@link #takeError()}.
      */
-    static void everyEntityTick(Entity entity, boolean post, BooleanSupplier body) {
+    static Runnable everyEntityTick(Entity entity, boolean post, BooleanSupplier body) {
         register();
-        ENTITY_TASKS.add(new EntityTask(entity, post, body));
+        EntityTask task = new EntityTask(entity, post, body);
+        ENTITY_TASKS.add(task);
+        return CANCELLATIONS.register(() -> ENTITY_TASKS.removeIf(t -> t == task));
     }
 
     static Recorder record(Entity... entities) {
         register();
         Recorder r = new Recorder(entities);
         RECORDERS.add(r);
+        CANCELLATIONS.register(r::stop);
         return r;
     }
 
     /** Runs {@code body} at the start ({@code post == false}) or end of each tick of {@code level} until it returns true. */
-    static void everyLevelTick(ServerLevel level, boolean post, BooleanSupplier body) {
+    static Runnable everyLevelTick(ServerLevel level, boolean post, BooleanSupplier body) {
         register();
-        TASKS.add(new Task(level, post, body));
+        Task task = new Task(level, post, body);
+        TASKS.add(task);
+        return CANCELLATIONS.register(() -> TASKS.removeIf(t -> t == task));
     }
 
     /** The first error thrown by a task since the last call, or {@code null}. */
     static Throwable takeError() {
         return ERROR.take();
+    }
+
+    /** The first error thrown by a task and not yet taken, or {@code null}; leaves it in place. */
+    static Throwable peekError() {
+        return ERROR.peek();
     }
 
     /** Fails with the first error a task threw since the last call, if there was one. */
@@ -202,9 +229,11 @@ final class TickProbe {
      * Runs {@code body} with the round at each step {@link LevelStepper}'s dispatch rule allows {@code entity} (before
      * that step runs), until it returns true. A body that throws is stopped and its error kept for {@link #takeError()}.
      */
-    static void everyDispatch(Entity entity, IntPredicate body) {
+    static Runnable everyDispatch(Entity entity, IntPredicate body) {
         register();
-        DISPATCH_TASKS.add(new DispatchTask(entity, body));
+        DispatchTask task = new DispatchTask(entity, body);
+        DISPATCH_TASKS.add(task);
+        return CANCELLATIONS.register(() -> DISPATCH_TASKS.removeIf(t -> t == task));
     }
 
     private static void onDispatch(Entity entity, int round) {

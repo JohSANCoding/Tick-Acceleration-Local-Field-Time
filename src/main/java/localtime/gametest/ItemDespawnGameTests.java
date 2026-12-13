@@ -73,6 +73,8 @@ public final class ItemDespawnGameTests {
         Race race = new Race(fx, it, ticks);
         helper.startSequence()
                 .thenIdle(2)
+                .thenExecute(fx.step(() -> fx.fieldCentre(10)))
+                .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     it[0] = item(fx, c.add(-3, 3, 0), Items.STICK);
@@ -221,7 +223,7 @@ public final class ItemDespawnGameTests {
         List<Boolean> presentAtEnd = new ArrayList<>();
         int[] n = {-1};
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(owner, picker))
+                .thenWaitUntil(() -> rig.assertReady(owner, picker))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     rig.fx.activate(owner, FAST);

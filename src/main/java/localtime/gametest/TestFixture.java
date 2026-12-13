@@ -3,8 +3,11 @@ package localtime.gametest;
 import com.mojang.authlib.GameProfile;
 import io.netty.channel.embedded.EmbeddedChannel;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
 import localtime.field.ActivationResult;
@@ -51,7 +54,10 @@ final class TestFixture {
     private final List<ServerPlayer> players = new ArrayList<>();
     private final List<Entity> entities = new ArrayList<>();
     private final List<ChunkPos> forcedChunks = new ArrayList<>();
+    private final Set<ChunkPos> footprint = new LinkedHashSet<>();
     private final List<Runnable> cleanupActions = new ArrayList<>();
+    /** Where the probes send the cancellation of each task registered during this test. */
+    private final Consumer<Runnable> cancellations = this::onCleanup;
     private boolean restoreAllowAll;
     private boolean originalAllowAll;
     private boolean unfreeze;
@@ -81,6 +87,35 @@ final class TestFixture {
         this.manager = FieldManager.get(server);
         if (manager == null) {
             helper.fail("no FieldManager for the running server");
+        }
+        // Errors left by an earlier test are not this test's.
+        TickProbe.takeError();
+        PlayerProbe.takeError();
+        ConnectionDriver.takeError();
+        helper.onEachTick(this::failOnProbeError);
+        // Every probe task registered from now on is cancelled in clean-up, so one left running by a timeout does not
+        // hold this test's players and entities for the rest of the run.
+        TickProbe.sendCancellationsTo(cancellations);
+        PlayerProbe.sendCancellationsTo(cancellations);
+        ConnectionDriver.sendCancellationsTo(cancellations);
+    }
+
+    /**
+     * Fails the test with the cause as soon as a probe task has thrown. Probe tasks run inside the server tick, and the
+     * test's per-tick tasks run before its sequences, so this sees the error before any wait could take it and retry.
+     * A sampler that died therefore fails the test in the same tick, not at the timeout, and never lets a test pass
+     * on the numbers of another sampler.
+     */
+    private void failOnProbeError() {
+        Throwable e = TickProbe.peekError();
+        if (e == null) {
+            e = PlayerProbe.peekError();
+        }
+        if (e == null) {
+            e = ConnectionDriver.peekError();
+        }
+        if (e != null) {
+            throw new GameTestAssertException("probe task failed: " + e);
         }
     }
 
@@ -213,11 +248,36 @@ final class TestFixture {
         int maxZ = SectionPos.blockToSectionCoord(Mth.floor(centre.z + blocks));
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
+                footprint.add(new ChunkPos(x, z));
                 if (level().setChunkForced(x, z, true)) {
                     forcedChunks.add(new ChunkPos(x, z));
                 }
             }
         }
+    }
+
+    /**
+     * Fails (so a sequence wait retries) until every chunk this fixture was asked to force (its footprint, including
+     * chunks another test had already forced) ticks block entities and entities. A rig calls it in its first wait,
+     * before it places anything a sampler will count, so every entity it adds goes straight into the tick list and
+     * every destination it later moves something to already ticks.
+     */
+    void assertFootprintTicking() {
+        if (footprint.isEmpty()) {
+            helper.fail("the test has forced no chunks, so it has no footprint to wait for");
+        }
+        ServerLevel level = level();
+        for (ChunkPos c : footprint) {
+            if (!level.shouldTickBlocksAt(c.toLong()) || !level.isPositionEntityTicking(c.getWorldPosition())) {
+                helper.fail("waiting for chunk " + c + " of the test's footprint to tick");
+            }
+        }
+    }
+
+    /** A rig's first wait: {@link #assertFootprintTicking}, and every entity stands in an entity-ticking position. */
+    void assertReady(Entity... entities) {
+        assertFootprintTicking();
+        assertEntityTicking(entities);
     }
 
     /** Fails (so a sequence wait retries) until every entity exists and stands in an entity-ticking position. */
@@ -294,6 +354,9 @@ final class TestFixture {
                 }
             }
         }
+        TickProbe.stopSendingCancellationsTo(cancellations);
+        PlayerProbe.stopSendingCancellationsTo(cancellations);
+        ConnectionDriver.stopSendingCancellationsTo(cancellations);
         if (unfreeze) {
             unfreezeNow();
             unfreeze = false;
@@ -324,5 +387,6 @@ final class TestFixture {
             level().setChunkForced(c.x, c.z, false);
         }
         forcedChunks.clear();
+        footprint.clear();
     }
 }

@@ -4,8 +4,10 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import localtime.LocalTime;
+import localtime.gametest.support.Cancellations;
 import localtime.gametest.support.FirstError;
 import localtime.gametest.support.Reflect;
 import net.minecraft.server.level.ServerPlayer;
@@ -29,8 +31,18 @@ final class PlayerProbe {
     private static final Map<ServerPlayer, int[]> COUNTS = new IdentityHashMap<>();
     private static final List<Trace> TRACES = new ArrayList<>();
     private static final FirstError ERROR = new FirstError();
+    private static final Cancellations CANCELLATIONS = new Cancellations();
 
     private PlayerProbe() {
+    }
+
+    /** Sends the cancellation of every later watch and trace to {@code sink} (the running test's clean-up). */
+    static void sendCancellationsTo(Consumer<Runnable> sink) {
+        CANCELLATIONS.sendTo(sink);
+    }
+
+    static void stopSendingCancellationsTo(Consumer<Runnable> sink) {
+        CANCELLATIONS.stopSendingTo(sink);
     }
 
     /** Action at the start of a traced step: the player and the 0-based step index within the trace. */
@@ -63,9 +75,10 @@ final class PlayerProbe {
     }
 
     /** Starts counting {@code Player.tick} runs of {@code player} (idempotent). */
-    static void watch(ServerPlayer player) {
+    static Runnable watch(ServerPlayer player) {
         register();
         COUNTS.putIfAbsent(player, new int[1]);
+        return CANCELLATIONS.register(() -> unwatch(player));
     }
 
     /** {@code Player.tick} runs of {@code player} since {@link #watch}. */
@@ -89,11 +102,17 @@ final class PlayerProbe {
         register();
         Trace t = new Trace(player, limit, sampler, before);
         TRACES.add(t);
+        CANCELLATIONS.register(t::stop);
         return t;
     }
 
     static Throwable takeError() {
         return ERROR.take();
+    }
+
+    /** The first error not yet taken, or {@code null}; leaves it in place. */
+    static Throwable peekError() {
+        return ERROR.peek();
     }
 
     private static void register() {

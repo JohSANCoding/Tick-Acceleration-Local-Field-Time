@@ -75,7 +75,8 @@ public final class ClientClockGameTests {
                 e.discard();
             }
         });
-        fx.forceChunksAround(Vec3.atCenterOf(subjectFeet).add(24, 0, 0), 48);
+        fx.forceChunksAround(Vec3.atCenterOf(subjectFeet), 12); // each side's floor, blocks and drops
+        fx.forceChunksAround(Vec3.atCenterOf(controlFeet), 12);
         BlockPos[] feet = {subjectFeet, controlFeet};
         BlockPos[] target = new BlockPos[2];
         ServerPlayer[] p = new ServerPlayer[2];
@@ -91,7 +92,7 @@ public final class ClientClockGameTests {
             p[i].setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE_SHOVEL));
         }
         helper.startSequence()
-                .thenWaitUntil(() -> fx.assertEntityTicking(p[0], p[1]))
+                .thenWaitUntil(() -> fx.assertReady(p[0], p[1]))
                 .thenExecute(fx.step(() -> fx.activate(p[0], rate)))
                 .thenIdle(3)
                 .thenExecute(fx.step(() -> {
@@ -145,7 +146,7 @@ public final class ClientClockGameTests {
         ServerPlayer p = survivalPlayer(fx, "lt-shared", true, feet);
         p.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE_SHOVEL));
         helper.startSequence()
-                .thenWaitUntil(() -> fx.assertEntityTicking(p))
+                .thenWaitUntil(() -> fx.assertReady(p))
                 .thenExecute(fx.step(() -> fx.activate(p, 16)))
                 .thenIdle(3)
                 .thenExecute(fx.step(() -> {
@@ -198,7 +199,8 @@ public final class ClientClockGameTests {
                 e.discard();
             }
         });
-        fx.forceChunksAround(Vec3.atCenterOf(subjectFeet).add(24, 0, 0), 48);
+        fx.forceChunksAround(Vec3.atCenterOf(subjectFeet), 12); // each side's floor, blocks and drops
+        fx.forceChunksAround(Vec3.atCenterOf(controlFeet), 12);
         BlockPos[] feet = {subjectFeet, controlFeet};
         Miner[] m = new Miner[2];
         for (int i = 0; i < 2; i++) {
@@ -217,7 +219,7 @@ public final class ClientClockGameTests {
         }
         float[] speeds = new float[2]; // per step on the ground, in the air
         helper.startSequence()
-                .thenWaitUntil(() -> fx.assertEntityTicking(m[0].player, m[1].player))
+                .thenWaitUntil(() -> fx.assertReady(m[0].player, m[1].player))
                 .thenExecute(fx.step(() -> fx.activate(m[0].player, 1)))
                 .thenIdle(3)
                 .thenExecute(fx.step(() -> {
@@ -476,7 +478,8 @@ public final class ClientClockGameTests {
                 e.discard();
             }
         });
-        fx.forceChunksAround(Vec3.atCenterOf(subjectFeet).add(24, 0, 0), 48);
+        fx.forceChunksAround(Vec3.atCenterOf(subjectFeet), 12); // each side's floor, blocks and drops
+        fx.forceChunksAround(Vec3.atCenterOf(controlFeet), 12);
         BlockPos[] feet = {subjectFeet, controlFeet};
         ServerPlayer[] players = new ServerPlayer[2];
         for (int i = 0; i < 2; i++) {
@@ -497,7 +500,7 @@ public final class ClientClockGameTests {
     private static void runScripts(GameTestHelper helper, TestFixture fx, Pair pair, Script[] s,
             java.util.function.BiConsumer<Script, Script> check) {
         helper.startSequence()
-                .thenWaitUntil(() -> fx.assertEntityTicking(pair.players[0], pair.players[1]))
+                .thenWaitUntil(() -> fx.assertReady(pair.players[0], pair.players[1]))
                 .thenExecute(fx.step(() -> fx.activate(pair.players[0], 1)))
                 .thenIdle(3)
                 .thenExecute(fx.step(() -> ConnectionDriver.afterEachServerTick(() -> {

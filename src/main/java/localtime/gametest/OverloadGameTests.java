@@ -50,7 +50,7 @@ public final class OverloadGameTests {
         long[] activatedAt = new long[1];
         long[] offAt = new long[2];
         helper.startSequence()
-                .thenWaitUntil(() -> s.fx.assertEntityTicking(s.pig))
+                .thenWaitUntil(() -> s.fx.assertReady(s.pig))
                 .thenExecute(s.fx.step(() -> activatedAt[0] = s.activate()))
                 .thenWaitUntil(() -> offAt[0] = s.awaitOff())
                 .thenExecute(s.fx.step(() -> {
@@ -91,7 +91,7 @@ public final class OverloadGameTests {
     private static void staysOn(GameTestHelper helper, Scene s) {
         long[] activatedAt = new long[1];
         helper.startSequence()
-                .thenWaitUntil(() -> s.fx.assertEntityTicking(s.pig))
+                .thenWaitUntil(() -> s.fx.assertReady(s.pig))
                 .thenExecute(s.fx.step(() -> activatedAt[0] = s.activate()))
                 .thenWaitUntil(() -> {
                     helper.assertTrue(s.fx.manager.activeField(s.owner.getUUID()) != null, "field switched off");

@@ -276,7 +276,7 @@ public final class IronsBridgeGameTests {
         Record[] rec = new Record[1];
         int ticks = 20;
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenWaitUntil(() -> rig.assertReady(subject, control))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     fake[0] = install(rig, null, subject, control);
@@ -322,7 +322,7 @@ public final class IronsBridgeGameTests {
         Record[] rec = new Record[1];
         int ticks = 40;
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject))
+                .thenWaitUntil(() -> rig.assertReady(subject))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     fake[0] = install(rig, null, subject);
@@ -368,7 +368,7 @@ public final class IronsBridgeGameTests {
         Record[] rec = new Record[1];
         int ticks = 20;
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenWaitUntil(() -> rig.assertReady(subject, control))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     fake[0] = install(rig, fieldWithSwitchOff ? Boolean.FALSE : null, subject, control);
@@ -419,7 +419,7 @@ public final class IronsBridgeGameTests {
         Record[] rec = new Record[1];
         int ticks = 40;
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenWaitUntil(() -> rig.assertReady(subject, control))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     fake[0] = install(rig, null, subject, control);
@@ -496,7 +496,7 @@ public final class IronsBridgeGameTests {
         Vec3[] endOfTick = new Vec3[1];
         Vec3[] nextTick = new Vec3[1];
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject))
+                .thenWaitUntil(() -> rig.assertReady(subject))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     fake[0] = install(rig, null, subject);
@@ -578,7 +578,7 @@ public final class IronsBridgeGameTests {
         Record[] rec = new Record[1];
         int[] w = new int[3]; // A, B, first recorded tick
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenWaitUntil(() -> rig.assertReady(subject, control))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
                     fake[0] = install(rig, null, subject, control);
