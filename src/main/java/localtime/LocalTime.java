@@ -4,6 +4,7 @@ import com.mojang.logging.LogUtils;
 import localtime.config.ClientConfig;
 import localtime.config.ServerConfig;
 import localtime.field.FieldManager;
+import localtime.step.LevelStepper;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -24,5 +25,6 @@ public final class LocalTime {
         modBus.addListener(ModConfigEvent.Reloading.class, ServerConfig::onConfigEvent);
         modBus.addListener(ModConfigEvent.Unloading.class, ServerConfig::onConfigEvent);
         FieldManager.registerEvents();
+        LevelStepper.registerEvents();
     }
 }

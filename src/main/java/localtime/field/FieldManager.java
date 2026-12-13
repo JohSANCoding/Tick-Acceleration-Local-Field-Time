@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import localtime.LocalTime;
 import localtime.config.ServerConfig;
+import localtime.step.LevelStepper;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -48,7 +49,8 @@ import net.neoforged.neoforge.event.tick.LevelTickEvent;
  * {@link EventPriority#HIGHEST}. Rule for future code: anything that needs the current tick's index during
  * {@link LevelTickEvent.Pre} must not rely on listener order (other mods may also listen at {@code HIGHEST}). It
  * must either be invoked from this same callback after the snapshot is built, or run at a lower priority than
- * {@code HIGHEST}.
+ * {@code HIGHEST}. Entity stepping follows the first option: {@link LevelStepper#beginTick} is called from this
+ * callback right after the level's snapshot.
  *
  * <p>All methods are for the server thread.
  */
@@ -226,9 +228,13 @@ public final class FieldManager {
     private static void onLevelTickPre(LevelTickEvent.Pre event) {
         if (event.getLevel() instanceof ServerLevel level) {
             FieldManager m = get(level.getServer());
+            FieldIndex index = FieldIndex.EMPTY;
             if (m != null) {
                 m.snapshot(level);
+                index = m.index(level);
             }
+            // D19: work that needs this tick's index is started here, after the snapshot, never by listener order.
+            LevelStepper.beginTick(level, index);
         }
     }
 

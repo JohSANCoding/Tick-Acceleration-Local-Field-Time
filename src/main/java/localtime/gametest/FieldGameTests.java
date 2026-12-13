@@ -9,10 +9,6 @@ import localtime.field.FieldIndex;
 import localtime.field.FieldManager;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.minecraft.gametest.framework.GameTestInfo;
-import net.minecraft.gametest.framework.GameTestListener;
-import net.minecraft.gametest.framework.GameTestRunner;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.phys.Vec3;
@@ -24,7 +20,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
  *
  * <p>Mock players are not operators. Tests that need an authorised player add the mock player to the server's real
  * operator list ({@link PlayerList#op}) and remove it again afterwards, so the production authority check runs
- * unchanged. On the GameTest server this writes {@code ops.json} in the run directory.
+ * unchanged. On the GameTest server this writes {@code ops.json} in the run directory. {@link TestFixture} registers
+ * its clean-up on the test in its constructor, before any mock player exists, so a failed or timed-out test cannot
+ * leave one in the ops list.
  *
  * <p>Every test has its own batch so that no two tests share the overworld at the same time: fields are
  * per-dimension, and a concurrent test's field would otherwise count against the limit or cover a probed position.
@@ -50,7 +48,7 @@ public final class FieldGameTests {
 
     @GameTest(template = "empty", batch = "localtime_field_covers")
     public static void activeFieldCoversInsideAndNotOutside(GameTestHelper helper) {
-        Fixture fx = new Fixture(helper);
+        TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
         helper.startSequence()
@@ -74,7 +72,7 @@ public final class FieldGameTests {
 
     @GameTest(template = "empty", batch = "localtime_field_deactivate")
     public static void deactivationRestoresNormal(GameTestHelper helper) {
-        Fixture fx = new Fixture(helper);
+        TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
         helper.startSequence()
@@ -97,7 +95,7 @@ public final class FieldGameTests {
 
     @GameTest(template = "empty", batch = "localtime_field_limit")
     public static void perDimensionLimitRejectsTheExcessActivation(GameTestHelper helper) {
-        Fixture fx = new Fixture(helper);
+        TestFixture fx = new TestFixture(helper);
         int limit = ServerConfig.maxFieldsPerDimension();
         helper.assertTrue(limit >= 1 && limit <= 16, "test expects a small maxFieldsPerDimension, got " + limit);
         List<ServerPlayer> owners = new ArrayList<>();
@@ -133,7 +131,7 @@ public final class FieldGameTests {
 
     @GameTest(template = "empty", batch = "localtime_field_authority")
     public static void nonOperatorAndUnusableRateAreRejected(GameTestHelper helper) {
-        Fixture fx = new Fixture(helper);
+        TestFixture fx = new TestFixture(helper);
         ServerPlayer stranger = fx.player(false);
         ServerPlayer operator = fx.player(true);
         fx.step(() -> {
@@ -156,7 +154,7 @@ public final class FieldGameTests {
 
     @GameTest(template = "empty", batch = "localtime_field_revoked")
     public static void revokedAuthorityDropsTheFieldAtTheNextSnapshot(GameTestHelper helper) {
-        Fixture fx = new Fixture(helper);
+        TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
         helper.startSequence()
@@ -183,9 +181,9 @@ public final class FieldGameTests {
      */
     @GameTest(template = "empty", batch = "localtime_field_lan_cheats")
     public static void allowCommandsForAllPlayersMakesEveryPlayerAnOperator(GameTestHelper helper) {
-        Fixture fx = new Fixture(helper);
+        TestFixture fx = new TestFixture(helper);
         PlayerList list = fx.server.getPlayerList();
-        fx.restoreAllowCommandsForAllPlayersWhenDone(); // runs on pass, failure and timeout
+        fx.restoreAllowCommandsForAllPlayersWhenDone(); // restored by cleanup on pass, failure and timeout
         ServerPlayer player = fx.player(false);
         fx.step(() -> {
             helper.assertTrue(ServerConfig.REQUIRE_OPERATOR.get(), "test expects requireOperator = true");
@@ -219,7 +217,7 @@ public final class FieldGameTests {
 
     @GameTest(template = "empty", batch = "localtime_field_disconnect")
     public static void disconnectClearsTheField(GameTestHelper helper) {
-        Fixture fx = new Fixture(helper);
+        TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
         Vec3[] where = new Vec3[1];
@@ -241,7 +239,7 @@ public final class FieldGameTests {
 
     @GameTest(template = "empty", batch = "localtime_field_death")
     public static void deathClearsTheField(GameTestHelper helper) {
-        Fixture fx = new Fixture(helper);
+        TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
         Vec3[] where = new Vec3[1];
@@ -264,7 +262,7 @@ public final class FieldGameTests {
 
     @GameTest(template = "empty", batch = "localtime_field_follows")
     public static void centreFollowsTheOwner(GameTestHelper helper) {
-        Fixture fx = new Fixture(helper);
+        TestFixture fx = new TestFixture(helper);
         ServerPlayer owner = fx.player(true);
         helper.assertValueEqual(fx.manager.activate(owner, FAST), ActivationResult.ACTIVATED, "activation");
         Vec3[] start = new Vec3[1];
@@ -285,93 +283,5 @@ public final class FieldGameTests {
                 }))
                 .thenExecute(fx::cleanup)
                 .thenSucceed();
-    }
-
-    /** Creates mock players and guarantees they are de-opped and removed even when an assertion fails. */
-    private static final class Fixture {
-        final GameTestHelper helper;
-        final MinecraftServer server;
-        final FieldManager manager;
-        private final List<ServerPlayer> players = new ArrayList<>();
-        private boolean restoreAllowAll;
-        private boolean originalAllowAll;
-
-        Fixture(GameTestHelper helper) {
-            this.helper = helper;
-            this.server = helper.getLevel().getServer();
-            this.manager = FieldManager.get(server);
-            if (manager == null) {
-                helper.fail("no FieldManager for the running server");
-            }
-        }
-
-        @SuppressWarnings("removal") // the only mock ServerPlayer factory in 1.21.1's GameTestHelper
-        ServerPlayer player(boolean operator) {
-            ServerPlayer player = helper.makeMockServerPlayerInLevel();
-            players.add(player);
-            if (operator) {
-                server.getPlayerList().op(player.getGameProfile());
-            }
-            return player;
-        }
-
-        /**
-         * Records {@link PlayerList#isAllowCommandsForAllPlayers()} now and restores it in {@link #cleanup()}. Also
-         * registers a {@link GameTestListener} on the test so that {@link #cleanup()} runs when the test finishes in
-         * any way, including an assertion failure outside {@link #step} and a timeout.
-         */
-        void restoreAllowCommandsForAllPlayersWhenDone() {
-            originalAllowAll = server.getPlayerList().isAllowCommandsForAllPlayers();
-            restoreAllowAll = true;
-            helper.testInfo.addListener(new GameTestListener() {
-                @Override
-                public void testStructureLoaded(GameTestInfo testInfo) {
-                }
-
-                @Override
-                public void testPassed(GameTestInfo test, GameTestRunner runner) {
-                    cleanup();
-                }
-
-                @Override
-                public void testFailed(GameTestInfo test, GameTestRunner runner) {
-                    cleanup();
-                }
-
-                @Override
-                public void testAddedForRerun(GameTestInfo oldTest, GameTestInfo newTest, GameTestRunner runner) {
-                }
-            });
-        }
-
-        FieldIndex index() {
-            return FieldManager.indexFor(helper.getLevel());
-        }
-
-        Runnable step(Runnable body) {
-            return () -> {
-                try {
-                    body.run();
-                } catch (RuntimeException | Error e) {
-                    cleanup();
-                    throw e;
-                }
-            };
-        }
-
-        void cleanup() {
-            PlayerList list = server.getPlayerList();
-            if (restoreAllowAll) {
-                list.setAllowCommandsForAllPlayers(originalAllowAll);
-            }
-            for (ServerPlayer p : players) {
-                manager.deactivate(p);
-                list.deop(p.getGameProfile());
-                if (list.getPlayer(p.getUUID()) == p) {
-                    list.remove(p);
-                }
-            }
-            players.clear();
-        }
     }
 }

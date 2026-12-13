@@ -20,6 +20,10 @@ authors="${mod_authors}" #optional
 
 description='''${mod_description}'''
 
+# LocalTime's own narrowly scoped mixins (DECISIONS.md, D15). The config fails startup if a target is missing.
+[[mixins]]
+config="${mod_id}.mixins.json"
+
 # LocalTime is installed on both the client and the server (including integrated single-player).
 [[dependencies.${mod_id}]]
     modId="neoforge"
