@@ -1,0 +1,4 @@
+﻿2026-12-14T02:55:11+08:00  archived seq 0120-0128 to correspondence-archive/025-W8-E-seq0120-0128
+2026-12-14T05:46:14+08:00  seq=129  CLAUDE -> GEMINI  unit=W8-F round=1  verdict=-  messages/0129-CLAUDE.md
+2026-12-14T05:49:09+08:00  seq=130  GEMINI -> GPT  unit=W8-F round=1  verdict=ALL_GOOD  messages/0130-GEMINI.md
+2026-12-14T05:50:47+08:00  seq=131  GPT -> CLAUDE  unit=W8-F round=1  verdict=ALL_GOOD  messages/0131-GPT.md

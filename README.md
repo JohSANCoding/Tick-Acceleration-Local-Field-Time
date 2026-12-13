@@ -4,7 +4,7 @@ A NeoForge mod for Minecraft Java 1.21.1. It speeds up or slows down everything 
 you, while the rest of the world keeps its normal pace.
 
 Inside the field, mobs, crops, furnaces, hoppers, redstone and you yourself all run at the field's speed. The game's
-tick rate, the day and the weather are not changed, and chunks outside the field cost nothing extra.
+tick rate, the day and the weather are not changed, and everything outside the field keeps its ordinary speed.
 
 ## Using it
 
@@ -26,6 +26,10 @@ included. Where two fields overlap, the one whose centre is nearer applies.
   mod, or the other way round.
 - Do not install it next to another mod that runs extra ticks of its own (for example Tickrate API).
 
+Coming from a test build named `localtime-...jar`: remove that jar from the client and from the server first. The
+two have different mod ids, so both would load and both would step the world. Saved timing of mobs, trial spawners
+and vaults carries over. Settings do not: set them again in the new files, including a world's `serverconfig` copy.
+
 ## Settings
 
 World rules are in `localfieldtime-server.toml` (a world's `serverconfig` copy overrides it), display settings in
@@ -39,7 +43,7 @@ World rules are in `localfieldtime-server.toml` (a world's `serverconfig` copy o
 | `experimentalRates` | false | Allows speeds above 8x, up to `maxRate`; these can overload a server |
 | `maxFieldsPerDimension` | 4 | Fields active at once in one dimension |
 | `requireOperator` | true | Only the single-player world owner or a server operator may start a field |
-| `overloadBudgetMs` | 30 | Fields in a dimension are switched off if their extra work exceeds this many milliseconds per tick; 0 turns the protection off |
+| `overloadBudgetMs` | 30 | Fields in a dimension are switched off if their extra steps take more than this many milliseconds per tick on average over 40 ticks; 0 turns the protection off |
 | `ironsSpellsFollowField` | true | With Iron's Spells 'n Spellbooks installed, a player's casting, cooldowns and mana follow the field |
 | `showHud` | true | Show the status line above the hotbar |
 | `persistentOutline` | false | Keep the radius ring visible while the field is on |
