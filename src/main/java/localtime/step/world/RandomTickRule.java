@@ -1,12 +1,8 @@
 package localtime.step.world;
 
-import localtime.step.FieldClocks;
-
 /**
- * The two decisions of unit W4b, from the steps the governing field of a block position earns this tick
- * ({@link FieldClocks#steps}), or {@link #NOT_COVERED} for a position outside every field.
- *
- * <p>No Minecraft or NeoForge types, so this is testable on a plain JVM.
+ * Whether a random-tick draw runs its callbacks, from the steps the field governing its position earns this tick, or
+ * {@link #NOT_COVERED} outside every field. Pure.
  */
 final class RandomTickRule {
     /** Steps value for a position that no field covers. */

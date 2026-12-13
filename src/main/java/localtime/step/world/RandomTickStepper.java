@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.function.ToIntFunction;
 import localtime.field.Field;
 import localtime.field.FieldIndex;
-import localtime.step.FieldClocks;
 import localtime.step.LevelStepper;
 import localtime.step.RoundScheduler;
 import localtime.step.StepLevel;
@@ -25,48 +24,10 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.material.FluidState;
 
 /**
- * Unit W4b: random ticks inside fields (Local-Time.md, page 4, "Random ticks"). Owned by the level's
- * {@link LevelStepper}, so it exists exactly while the level's field index is non-empty; its phase group
- * ({@code "random"}) runs after the scheduled-tick groups and before block events, entities and block entities, as in
- * vanilla's tick (unit W4c, rule S9).
- *
- * <p><b>Steps.</b> A field earns this tick the steps of its field clock ({@link FieldClocks#steps}, the same number its
- * block entities start from), so a field's random ticks and its block entities step on the same outer ticks, except
- * for a block entity that kept its own phase across a change of governing owner. A block position is governed by
- * {@link FieldIndex#resolveBlock}.
- *
- * <p><b>This departs from page 4,</b> which rejects each ordinary draw in a slow field with probability
- * {@code 1 - rate} (decision D35). Here a slow field takes all of its draws on its stepping ticks and none on the
- * others, so "steps times vanilla's chance" holds as an average over complete phase cycles with stable coverage. A
- * crop covered only during three zero-step ticks at 1/4x gets no chance in that window; one covered only on the
- * stepping tick gets a full tick's chance.
- *
- * <p><b>Round one</b> is vanilla's own sampling in {@code ServerLevel.tickChunk}: same draw count, same position
- * generator. {@code ServerLevelRandomTickMixin} conditions vanilla's block and fluid callbacks on
- * {@link #ordinaryDraw}: a draw at a position whose field earns zero steps this tick runs neither; every other draw is
- * vanilla's.
- *
- * <p><b>Rounds 2 and up.</b> At the end of {@code tickChunk} ({@link #chunkTicked}) a chunk with at least one section
- * that a field earning two or more steps touches is recorded once per tick, with vanilla's {@code randomTickSpeed},
- * the sections such fields touch and the largest steps per section. In round {@code r} the chunk is skipped unless the
- * chunk source still holds the same chunk object for its position ({@code getChunkNow}, which loads nothing); then
- * every recorded section whose largest steps are at least {@code r} and which is randomly ticking now gets
- * {@code randomTickSpeed} draws, uniform over its 16x16x16 blocks, from this stepper's own random source (not
- * {@code Level.randValue}, not {@code level.random}). A draw whose governing field earns at least {@code r} steps runs
- * vanilla's loop body there (live block state, block callback, then the fluid state of that same block state and the
- * fluid callback, both with {@code level.random}); any other draw does nothing. A section in which no field earns
- * {@code r} steps would only make draws that do nothing, so it is not sampled in that round.
- *
- * <p>Thunder and precipitation are left at vanilla's rate. While the level does not run normally nothing is rejected
- * and nothing is recorded (vanilla does not random-tick then anyway).
- *
- * <p><b>Cost.</b> With no field in the level there is no stepper: the three hooks are a null check each. With a field:
- * per ordinary draw that would run a callback, one {@link FieldIndex#resolveBlock} (a miss is one hash probe) and, inside
- * a field, one field-clock lookup; per random-ticked chunk, four integer compares when it lies outside the fields'
- * bounding box, otherwise one section-bucket probe per section in the fields' vertical range; per recorded section and
- * round, {@code randomTickSpeed} draws, each one {@code nextInt} and one {@code resolveBlock}.
- *
- * <p>Server thread only.
+ * Random ticks inside fields. Round one is vanilla's sampling, with the callbacks suppressed where the field earns no
+ * step; in round r each recorded section touched by a field earning r or more steps gets {@code randomTickSpeed} extra
+ * draws from this stepper's own random source, running vanilla's loop body where the field earns the round. Steps come
+ * from the field clocks, so random ticks and block entities of a field step on the same ticks. Server thread only.
  */
 public final class RandomTickStepper {
     /** Test hook for exact counts. */
@@ -169,9 +130,8 @@ public final class RandomTickStepper {
     // Hooks called by ServerLevelRandomTickMixin
 
     /**
-     * Rule R2: whether vanilla's ordinary block or fluid callback at {@code pos} runs. Both wrappers ask; the answer
-     * depends only on the position. {@code count} is false for the fluid callback of a draw whose block callback was
-     * also due (and was counted there), so each rejected draw is counted once.
+     * Whether vanilla's ordinary block or fluid callback at {@code pos} runs. {@code count} is false for the fluid
+     * callback of a draw whose block callback was also due, so each rejected draw is counted once.
      */
     public boolean ordinaryDraw(BlockPos pos, boolean count) {
         if (!level.tickRateManager().runsNormally()
@@ -188,7 +148,7 @@ public final class RandomTickStepper {
         return false;
     }
 
-    /** Rule R3: called at the end of every {@code ServerLevel.tickChunk}; records the chunk for extra rounds. */
+    /** Called at the end of every {@code ServerLevel.tickChunk}; records the chunk for extra rounds. */
     public void chunkTicked(LevelChunk chunk, int randomTickSpeed) {
         if (randomTickSpeed <= 0 || scheduler.isRunning() || !level.tickRateManager().runsNormally()) {
             return;
@@ -250,7 +210,7 @@ public final class RandomTickStepper {
 
     /**
      * One extra round of one recorded chunk, with {@code ServerLevel.handlingTick} true as in vanilla's random-tick
-     * phase (unit W4c, rule S9), restored afterwards.
+     * phase, restored afterwards.
      */
     private void extraRound(ChunkTarget t) {
         ScheduledTickLevel access = (ScheduledTickLevel) level;

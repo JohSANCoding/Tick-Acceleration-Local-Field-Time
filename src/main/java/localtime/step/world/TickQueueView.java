@@ -10,11 +10,9 @@ import net.minecraft.world.ticks.LevelChunkTicks;
 import net.minecraft.world.ticks.ScheduledTick;
 
 /**
- * Implemented by every {@code LevelTicks} through {@code localtime.mixin.level.LevelTicksMixin} (unit W4c). Views of vanilla's
- * private queue state, the two private steps of its own tick that W4c reuses for extra rounds, and the per-queue slot
- * for the schedule hook (rule S4). No chunk is ever loaded through any of these.
- *
- * <p>Method names carry the {@code localtime$} prefix so they cannot collide with vanilla or other mods.
+ * Implemented by every {@code LevelTicks} through {@code LevelTicksMixin}: views of vanilla's private queue state, the
+ * two private steps of its own tick that extra rounds reuse, and the per-queue slot for the schedule hook. No chunk is
+ * ever loaded through any of these.
  */
 public interface TickQueueView<T> {
     /** Vanilla's {@code tickCheck}: whether the chunk's container would be collected by vanilla this tick. */
@@ -38,7 +36,7 @@ public interface TickQueueView<T> {
     /** Sets (or, with {@code null}, removes) the hook applied to every entry scheduled through this queue. */
     void localtime$setScheduleHook(ScheduleHook hook);
 
-    /** Rewrites an entry about to be scheduled into a level's queue (rule S4). */
+    /** Rewrites an entry about to be scheduled into a level's queue. */
     interface ScheduleHook {
         <T> ScheduledTick<T> onSchedule(ScheduledTick<T> tick);
     }
