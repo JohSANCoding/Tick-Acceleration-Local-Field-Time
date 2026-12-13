@@ -4,6 +4,12 @@ import java.util.function.LongSupplier;
 import localtime.LocalTime;
 import localtime.field.FieldIndex;
 import localtime.field.FieldManager;
+import localtime.step.block.BlockEntityStepper;
+import localtime.step.entity.EntityStepper;
+import localtime.step.player.PlayerRounds;
+import localtime.step.world.BlockEventStepper;
+import localtime.step.world.RandomTickStepper;
+import localtime.step.world.ScheduledTickStepper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.profiling.ProfilerFiller;
@@ -80,17 +86,17 @@ public final class LevelStepper {
     }
 
     /** Unit W4a: this level's block-entity stepper (the scheduler's second phase group). */
-    BlockEntityStepper blockEntities() {
+    public BlockEntityStepper blockEntities() {
         return blockEntities;
     }
 
     /** Unit W4b: this level's random-tick stepper. */
-    RandomTickStepper randomTicks() {
+    public RandomTickStepper randomTicks() {
         return randomTicks;
     }
 
     /** Unit W4c: this level's scheduled-tick stepper. */
-    ScheduledTickStepper scheduledTicks() {
+    public ScheduledTickStepper scheduledTicks() {
         return scheduledTicks;
     }
 
@@ -108,7 +114,7 @@ public final class LevelStepper {
      * path, during the entity loop (before the rounds start). Does nothing if the level has no stepper or rounds are
      * running: the player's remaining items then all run on the connection path.
      */
-    static void addPlayer(ServerPlayer player, int steps) {
+    public static void addPlayer(ServerPlayer player, int steps) {
         LevelStepper stepper = ((StepLevel) player.serverLevel()).localtime$stepper();
         if (stepper == null || stepper.scheduler.isRunning()) {
             return;
@@ -141,11 +147,11 @@ public final class LevelStepper {
     }
 
     /** Called by the players' group around a living step (fix C). */
-    void beginLivingStep() {
+    public void beginLivingStep() {
         livingStep = true;
     }
 
-    void endLivingStep() {
+    public void endLivingStep() {
         livingStep = false;
     }
 

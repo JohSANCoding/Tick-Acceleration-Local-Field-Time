@@ -4,7 +4,7 @@ import java.util.function.ToIntFunction;
 
 /**
  * The rate of the local player's clock on the game client, {@code clientRate} (unit W3b): the rate in quarters of the
- * field covering the local player, by the server's own rule and eligibility ({@code localtime.step.PlayerStepper}),
+ * field covering the local player, by the server's own rule and eligibility ({@code localtime.step.player.PlayerStepper}),
  * otherwise 4. One client tick is one local step of the local player; everything on the client that must not follow
  * that clock (other entities, their interpolation, world time) is measured against it.
  *

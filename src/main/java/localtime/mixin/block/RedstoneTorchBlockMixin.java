@@ -6,7 +6,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
-import localtime.step.TorchBurnout;
+import localtime.step.world.TorchBurnout;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;

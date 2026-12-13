@@ -1,5 +1,6 @@
 package localtime.step;
 
+import localtime.step.block.BlockEntityStepper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -84,14 +85,14 @@ public final class BlockOwnTime {
     // Bookkeeping, from BlockEntityStepper
 
     /** Vanilla's own ticker call of {@code blockEntity} goes ahead this tick. */
-    static void vanillaCall(BlockEntity blockEntity, long gameTime) {
+    public static void vanillaCall(BlockEntity blockEntity, long gameTime) {
         if (blockEntity instanceof OwnClock.Holder holder) {
             holder.localtime$setLastCallTime(gameTime);
         }
     }
 
     /** An extra step of {@code blockEntity} is about to call its ticker: one more call in this tick. */
-    static void extraCall(BlockEntity blockEntity, Level level) {
+    public static void extraCall(BlockEntity blockEntity, Level level) {
         if (blockEntity instanceof OwnClock.Holder holder) {
             long now = level.getGameTime();
             if (holder.localtime$lastCallTime() == now) {
@@ -104,7 +105,7 @@ public final class BlockOwnTime {
     }
 
     /** A slow field withholds vanilla's call of {@code blockEntity} this tick. */
-    static void withheld(BlockEntity blockEntity, Level level) {
+    public static void withheld(BlockEntity blockEntity, Level level) {
         if (blockEntity instanceof OwnClock.Holder holder) {
             holder.localtime$setTimeOffset(holder.localtime$timeOffset() - 1L);
             level.blockEntityChanged(blockEntity.getBlockPos());

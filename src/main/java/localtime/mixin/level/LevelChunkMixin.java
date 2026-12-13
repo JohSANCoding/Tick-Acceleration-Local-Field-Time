@@ -1,7 +1,7 @@
 package localtime.mixin.level;
 
 import java.util.Map;
-import localtime.step.TickerViews;
+import localtime.step.block.TickerViews;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.spongepowered.asm.mixin.Final;

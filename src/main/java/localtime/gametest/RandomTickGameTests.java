@@ -8,7 +8,7 @@ import localtime.field.ActivationResult;
 import localtime.field.Field;
 import localtime.field.FieldIndex;
 import localtime.step.LevelStepper;
-import localtime.step.RandomTickStepper;
+import localtime.step.world.RandomTickStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.gametest.framework.GameTest;

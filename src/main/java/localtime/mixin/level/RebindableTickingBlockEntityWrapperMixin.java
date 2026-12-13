@@ -1,7 +1,7 @@
 package localtime.mixin.level;
 
-import localtime.step.BlockEntityStepper;
-import localtime.step.TickerViews;
+import localtime.step.block.BlockEntityStepper;
+import localtime.step.block.TickerViews;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import org.spongepowered.asm.mixin.Mixin;

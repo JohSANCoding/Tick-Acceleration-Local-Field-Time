@@ -5,7 +5,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import java.util.Queue;
 import java.util.function.BiConsumer;
 import java.util.function.LongPredicate;
-import localtime.step.TickQueueView;
+import localtime.step.world.TickQueueView;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.ticks.LevelChunkTicks;
 import net.minecraft.world.ticks.LevelTicks;

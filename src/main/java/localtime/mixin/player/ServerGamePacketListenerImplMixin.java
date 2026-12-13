@@ -1,8 +1,8 @@
 package localtime.mixin.player;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import localtime.step.AllowanceWindow;
-import localtime.step.PlayerAllowance;
+import localtime.step.player.AllowanceWindow;
+import localtime.step.player.PlayerAllowance;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.spongepowered.asm.mixin.Mixin;

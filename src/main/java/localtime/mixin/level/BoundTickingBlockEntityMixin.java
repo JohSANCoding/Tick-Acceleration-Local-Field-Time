@@ -1,6 +1,6 @@
 package localtime.mixin.level;
 
-import localtime.step.TickerViews;
+import localtime.step.block.TickerViews;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;

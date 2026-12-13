@@ -13,8 +13,9 @@ import java.util.function.Function;
 import localtime.LocalTime;
 import localtime.clock.StepClock;
 import localtime.config.ServerConfig;
-import localtime.step.PlayerStepper;
-import localtime.step.StepPlayer;
+import localtime.step.player.PlayerStepper;
+import localtime.step.player.StepPlayer;
+import localtime.step.world.TickQueueView;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.advancements.CriterionTrigger;
@@ -1772,8 +1773,8 @@ public final class PlayerStepGameTests {
     /** The trigger tick of the stone tick scheduled at {@code pos}; fails the test if there is none. */
     @SuppressWarnings("unchecked")
     private static long triggerOf(ServerLevel level, BlockPos pos) {
-        localtime.step.TickQueueView<Block> queue =
-                (localtime.step.TickQueueView<Block>) (Object) level.getBlockTicks();
+        localtime.step.world.TickQueueView<Block> queue =
+                (localtime.step.world.TickQueueView<Block>) (Object) level.getBlockTicks();
         net.minecraft.world.ticks.LevelChunkTicks<Block> container =
                 queue.localtime$containers().get(net.minecraft.world.level.ChunkPos.asLong(pos));
         if (container == null) {

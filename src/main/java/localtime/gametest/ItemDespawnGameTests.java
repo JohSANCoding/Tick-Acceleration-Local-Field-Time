@@ -8,7 +8,7 @@ import localtime.LocalTime;
 import localtime.config.ServerConfig;
 import localtime.field.FieldIndex;
 import localtime.gametest.support.Reflect;
-import localtime.step.PlayerStepper;
+import localtime.step.player.PlayerStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestAssertException;

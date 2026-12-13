@@ -2,7 +2,7 @@ package localtime.mixin.level;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.sugar.Local;
-import localtime.step.RandomTickStepper;
+import localtime.step.world.RandomTickStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;

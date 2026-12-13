@@ -1,5 +1,6 @@
 package localtime.step;
 
+import localtime.step.entity.EntityStepper;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 

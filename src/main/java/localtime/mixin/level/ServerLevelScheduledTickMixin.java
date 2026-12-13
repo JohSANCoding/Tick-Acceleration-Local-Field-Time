@@ -2,8 +2,8 @@ package localtime.mixin.level;
 
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import java.util.function.BooleanSupplier;
-import localtime.step.ScheduledTickLevel;
-import localtime.step.ScheduledTickStepper;
+import localtime.step.world.ScheduledTickLevel;
+import localtime.step.world.ScheduledTickStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockEventData;

@@ -36,6 +36,7 @@ import localtime.field.FieldIndex;
 import localtime.field.FieldManager;
 import localtime.field.FieldRegistry;
 import localtime.step.LevelStepper;
+import localtime.step.world.RandomTickStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -870,7 +871,7 @@ public final class PerfBenchmarkGameTests {
                 }
                 samples[n++] = lastTickNanos;
                 dispatchSum += LevelStepper.extraDispatches(level);
-                randomDrawSum += localtime.step.RandomTickStepper.acceptedExtraDraws(level);
+                randomDrawSum += localtime.step.world.RandomTickStepper.acceptedExtraDraws(level);
                 if (n % 100 == 0) {
                     midWindowTopUp();
                 }

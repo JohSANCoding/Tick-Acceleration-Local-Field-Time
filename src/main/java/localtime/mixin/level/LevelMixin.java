@@ -1,7 +1,7 @@
 package localtime.mixin.level;
 
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
-import localtime.step.BlockEntityStepper;
+import localtime.step.block.BlockEntityStepper;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
 import org.spongepowered.asm.mixin.Mixin;
