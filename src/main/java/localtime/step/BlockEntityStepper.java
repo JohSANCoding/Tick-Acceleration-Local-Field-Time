@@ -137,6 +137,11 @@ public final class BlockEntityStepper {
         return null;
     }
 
+    /** Unit W4b: steps {@code field} earns this tick by its field clock ({@link FieldClocks#steps}). */
+    int fieldSteps(Field field) {
+        return fieldClocks.steps(field);
+    }
+
     /** Starts this level's tick with its new index. Called from {@link LevelStepper}'s own begin. */
     void begin(FieldIndex index) {
         this.index = index;

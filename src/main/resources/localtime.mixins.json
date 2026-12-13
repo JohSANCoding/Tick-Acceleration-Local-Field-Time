@@ -14,7 +14,8 @@
     "LocalTimeBeaconMixin",
     "LocalTimeConduitMixin",
     "LocalTimeDaylightDetectorMixin",
-    "LocalTimeTrialSpawnerMixin"
+    "LocalTimeTrialSpawnerMixin",
+    "ServerLevelRandomTickMixin"
   ],
   "injectors": {
     "defaultRequire": 1

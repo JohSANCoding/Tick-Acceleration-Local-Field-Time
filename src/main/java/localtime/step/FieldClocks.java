@@ -69,6 +69,14 @@ public final class FieldClocks {
         return e == null ? 0 : e.before;
     }
 
+    /**
+     * Steps {@code field} earns this tick (unit W4b): {@code (phaseBefore(owner) + rateQuarters) div 4}, the number every
+     * ticker in step with the field earns. Does not allocate.
+     */
+    public int steps(Field field) {
+        return StepClock.steps(phaseBefore(field.owner()), field.rateQuarters());
+    }
+
     /** Phase (0 to 3) of {@code owner}'s field after this tick's advance; 0 if the owner has no field clock. */
     public int phase(UUID owner) {
         Entry e = byOwner.get(owner);

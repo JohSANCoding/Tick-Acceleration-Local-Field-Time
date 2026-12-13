@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.ToIntFunction;
 import localtime.rate.Rates;
 
 /**
@@ -214,6 +215,25 @@ public final class FieldIndex {
     /** The rate in quarter-steps at the centre of block ({@code bx, by, bz}); normal (4) when uncovered. */
     public int rateAtBlock(int bx, int by, int bz) {
         return rateAt(bx + 0.5, by + 0.5, bz + 0.5);
+    }
+
+    /**
+     * The largest {@code value} over the fields whose sphere reaches section ({@code sx, sy, sz}) (the fields bucketed
+     * there), or {@code ifNone} when no field does. Does not allocate; on a miss it costs what {@link #resolve} costs.
+     */
+    public int maxOverSection(int sx, int sy, int sz, ToIntFunction<Field> value, int ifNone) {
+        if (buckets.length == 0) {
+            return ifNone;
+        }
+        Field[] candidates = bucket(sx, sy, sz);
+        if (candidates == null) {
+            return ifNone;
+        }
+        int max = Integer.MIN_VALUE;
+        for (Field f : candidates) {
+            max = Math.max(max, value.applyAsInt(f));
+        }
+        return max;
     }
 
     @Override
