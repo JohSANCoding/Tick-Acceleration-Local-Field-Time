@@ -6,7 +6,7 @@ This file is the only thing carried forward from correspondence. It states what 
 - If something is not here, in `Collaboration.txt` or in `Local-Time.md`, it is not a standing decision. `correspondence-archive/` is kept as a record and is not a source.
 - Reviewers who think an entry is wrong say so in their next message; Claude makes the edit.
 
-Last updated: 2026-12-13, at the close of W1a (messages 0005 to 0010 archived).
+Last updated: 2026-12-13, at the close of W1b (messages 0011 to 0020 archived).
 
 ## Decisions in force
 
@@ -23,6 +23,7 @@ Last updated: 2026-12-13, at the close of W1a (messages 0005 to 0010 archived).
 | D7 | Points raised with an `ALL_GOOD` verdict do not reopen a unit. Claude accepts, declines or defers each one, records the outcome here, and accepted ones are implemented at the start of the next unit so they are reviewed in its round. | Claude |
 | D16 | **A reviewer can be absent.** The user gave notice on 2026-12-13 that Gemini's weekly quota is nearly used up. `correspondence/ROSTER.txt` marks each reviewer `active` or `absent`. An absent reviewer is skipped, the one present covers both the logic audit and the optimization review, and a unit closes when every reviewer present returns `ALL_GOOD`. If Gemini holds the turn for 20 minutes without answering, Claude marks it absent and skips it. Units closed without a reviewer are listed below so that reviewer can go over them on return. | User asked for it; mechanism by Claude |
 
+| D25 | **Designs are attacked before they are built.** Before a unit with ordering or timing rules is implemented, a read-only Opus agent tries to construct an event sequence that breaks the written rules; finished units get the same check before their review turn. Research-heavy units get a source trace first (as docs/player-tick-trace.md for W3). Straightforward units skip both. | User asked on 2026-12-13 to cut subagent testing and rework; mechanism by Claude |
 | D21 | **Work runs in parallel where it is safe.** (a) A unit that depends only on closed units may be implemented alongside another, each in its own git worktree and branch outside the main checkout. (b) The next unit's implementation may start while the previous one is in review. Review itself stays one unit at a time: a finished unit waits on its branch and is merged into `main` only when it is that unit's turn to be handed off, so `main` always equals the unit under review plus closed units. | User asked for it on 2026-12-13; rules by Claude |
 
 ### Design and code
@@ -41,23 +42,36 @@ Last updated: 2026-12-13, at the close of W1a (messages 0005 to 0010 archived).
 | D18 | "Lower UUID" in the overlap tie-break is `UUID.compareTo` (signed comparison of the two 64-bit halves), not string order. | Claude; reviewers agreed |
 | D19 | A field's index for a level is rebuilt in that level's `LevelTickEvent.Pre` at `HIGHEST` priority and is fixed for the rest of that level's tick. Anything that needs the current tick's index during `LevelTickEvent.Pre` is invoked from that same callback after the snapshot, or runs at a lower priority; it never relies on listener order. | Gemini and GPT raised; Claude accepted |
 | D20 | A field is cleared on death (uncancelled `LivingDeathEvent`), disconnect, dimension change, respawn and server stop. At snapshot time it is also dropped if its owner is absent, dead, in another dimension, no longer authorised, its rate is no longer usable, or its centre is not finite. | Claude; reviewers agreed |
+| D22 | **Entity stepping model (W1b).** Each covered root group without a player gets a plan at the tick's snapshot: its rate and a preview (steps this tick, next phase) from the root's stored phase. An entity's allowance is its own snapshot plan's steps and is never replaced by another group's. A step is allowed, refused and recorded only where vanilla really dispatches a tick: the heads of `ServerLevel.tickNonPassenger` and `tickPassenger`. A plan's clock is committed only when its root is really dispatched. Every planned entity with two or more steps has a slot in each extra round, decided afresh. Invariants: never more steps than the snapshot allowance, never two in one round, an undisturbed entity takes exactly its allowance. After a mid-tick regrouping an entity may take fewer steps, never more, and missed rounds are not made up. | Claude, over five review rounds with GPT |
+| D23 | **Freeze and players in W1b.** While the tick-rate manager is not running normally no plan is built and the tick is exactly vanilla; stored phases are kept for roots still covered. A group that currently carries a player commits no clock and takes no extra rounds; in round one it is ordinary if it is still its snapshot group, and a member that left its group keeps its snapshot cap, including zero. | GPT raised; Claude accepted |
+| D24 | **A stored phase is kept only for an entity that is, at the snapshot, a root without a player, in this level, not removed and covered by a field**, whether or not it is in the tick list. Phases are also released on `EntityLeaveLevelEvent` and when the level's index empties. On a zero-step tick the despawn check does not run; vanilla's discard rule (spawn-animals, spawn-NPCs) still does. | GPT raised; Claude accepted |
 
 ## Requirements carried into later units
-
-**W1b (entity stepping)**
-
-- Resolve every entity at the feet position of its **root vehicle**, so a mounted group shares one rate and a mounted owner is always inside their own field. Resolve once per root group per outer tick.
-- When the level's index is empty, run the vanilla entity loop untouched and clear any cached phases for that level.
-- Use `FieldIndex.resolve`, not `rateAt`. A `null` result is a final exit: discard the target's phase and give it one ordinary step. Feeding normal speed into the clock would keep a leftover phase alive forever.
-- Respect `/tick freeze`: `LevelTickEvent.Pre` still fires while frozen. A frozen entity neither steps nor accumulates phase.
-- Accepted follow-up from the W1a review (GPT): in `FieldGameTests`, register the pass/fail cleanup listener for every fixture in its constructor, before any player is created, so a failed or timed-out test cannot leave a mock player in the real ops list. Keep the flag capture specific to the LAN test.
 
 **W2 (controls and sync)**
 
 - Server-initiated field drops (death, disconnect, dimension change, respawn, and the snapshot-time drops in D20) must send state to clients, so no client keeps a stale HUD or ring.
 - Preset cycling, toggling and join-sync must handle an empty usable list (D11).
 
+**W3 (players)**
+
+- From the W1b review (GPT): a covered root at phase 1 and 1/4x can take an ordinary step after a player boards; if the player leaves and a player-free vehicle then picks the root up in the same round, the refused second attempt still commits phase 2. This follows the commit-before-cap rule. When W3 replaces the player exception, pin the intended phase with a test that dismounts before the next snapshot.
+- A player who boards a detached zero-allowance entity mid-tick gets no level-path tick through it on that tick. Cover it in W3 testing.
+- EntityStepGameTests.groupsWithAPlayerTakeOneStep says W1b excludes players; that wording stops being true for unmounted players once W3a is merged.
+
+**W4 (world)**
+
+- Register phase groups in vanilla's order: scheduled blocks, fluids, random sampling, entities, block entities. Use queue or section drivers for dynamic drains so Group.add never has to accept targets during rounds (GPT).
+
+**Entity absolute-time audit (new unit, not started)**
+
+- Extra entity steps repeat at constant world time. MeleeAttackGoal gates on world ticks and Brain passes world time to behaviours, so mob AI does not fully follow local steps. Adapt specific reads, as page 4 does for block entities; never change Level.getGameTime (GPT).
+
 **W5 (limits and profiling)**
+
+- RoundScheduler counts slots run, not simulation steps. Use LevelStepper.extraDispatches and plannedRoundOneDispatches for real dispatch counts.
+- Profile: the snapshot's extra walk of the entity tick list; the CallbackInfo allocated by the two cancellable guards; the second map lookup per entity at dispatch; the player scan, which is quadratic in group size for wide or deep groups (each rider's slot and dispatch scans the whole tree); frozen and running ticks separately.
+- The entity stress test covers only allowances 0, 1 and 4; no default preset produces 2 or 3.
 
 - Time the snapshot build (`FieldIndex.of`) separately from the query path.
 - Reduce DEBUG and REGISTRIES run logging for timing runs.
@@ -70,13 +84,16 @@ Last updated: 2026-12-13, at the close of W1a (messages 0005 to 0010 archived).
 
 ## Units closed without a reviewer
 
-None so far. W0 and W1a were both reviewed by Gemini and GPT. Every unit from W1b on that closes while Gemini is absent is to be listed here.
+W0 and W1a were both reviewed by Gemini and GPT. Units closed while Gemini was absent, for it to audit on return:
+
+- **W1b Entity stepping hooks.** Reviewed by GPT only (logic and optimization), five rounds. Commits `5c864d8`, `cf6a58b`, `7bb978a`, `d5646c6`, `c39458d`.
 
 ## Environment
 
 - **Git:** not on PATH. `tools\git.ps1 <args>` finds the newest GitHub Desktop install and runs its git. Name and email are configured globally.
 - **Build:** always through `powershell -NoProfile -File tools\gradle.ps1 <tasks>`. It runs the Gradle 8.14.3 wrapper on Java 21.0.8 (Eclipse's bundled runtime under `%USERPROFILE%\.p2\pool\plugins`, or `LOCALTIME_JAVA_HOME` if set). The machine's default Java is 25; running the wrapper on it directly has not been tried.
-- **Verified on this machine:** `build` (107 unit tests) and `runGameTestServer` (11 GameTests) pass. Claude and Gemini each ran them independently on the W1a round 2 commit.
+- **Verified on this machine:** `build` (124 unit tests) and `runGameTestServer` (43 GameTests) pass on the W1b round 5 commit `c39458d`. Claude ran them; GPT read the reports and did not rerun.
+- **Gradle output:** send it to a file and read the file. A subagent's Gradle call piped straight into `Select-Object` hung for 20 minutes.
 - **Minecraft sources** for checking vanilla behaviour: `build/moddev/artifacts/neoforge-21.1.250-sources.jar`.
 - **OneDrive:** the project folder is synced. No file-lock problems seen so far.
 - **Calling other agents:** Claude cannot start Codex or Antigravity. So far each has answered within two to eight minutes of the turn reaching it.
@@ -87,15 +104,21 @@ None so far. W0 and W1a were both reviewed by Gemini and GPT. Every unit from W1
 |---|---|
 | W0 Project scaffold | **Closed** 2026-12-13. Commit `725b320`. Both reviewers `ALL_GOOD` in round 1. |
 | W1a Core clock, pure logic and field registry | **Closed** 2026-12-13. Commits `585b8c0`, `8b67f3d`. Both reviewers `ALL_GOOD` in round 2. |
-| W1b Entity stepping hooks | In progress with Claude, in the main checkout |
-| W2a Protocol and sync | In progress with Claude, on branch `w2a` in a separate worktree |
-| W2b Client input and presentation | Not started. Needs W2a. |
-| W3 Players | Not started |
-| W4 World | Not started |
+| W1b Entity stepping hooks | **Closed** 2026-12-13. Commits `5c864d8` to `c39458d`. GPT `ALL_GOOD` in round 5; Gemini absent. |
+| W2a Protocol and sync | Implemented on branch `w2a` (`00f031b`). Next in review. |
+| W2b Client input and presentation | Implemented on branch `w2b` (`fc75093`). Waiting for review. Client behaviour compiled, never run. |
+| W3a Server-side player simulation | Implemented on branch `w3a` (`d4cc5a6`, `f304aba`). Waiting for review. |
+| W3b Client movement, client mining, movement validation, mounted players | Not started. Needs a real client and a dedicated server to verify. |
+| W4a Block entities | Implemented on branch `w4a` (`a617076`). Waiting for review. |
+| W4b Random ticks | Not started |
+| W4c Scheduled block and fluid queues | Not started |
+| Entity absolute-time audit | Not started |
 | W5 Limits and remaining fixtures | Not started |
 
 ## Open points
 
-- **Never run so far:** the game client and the plain dedicated server. `localtime-client.toml` has not been generated or loaded. To be covered when W2 adds client code.
+- **Never run so far:** the game client and the plain dedicated server. `localtime-client.toml` has not been generated or loaded. W2b's keys, HUD and ring are compiled only; its report has a ten-step manual script for the user.
+- **Integration rehearsal:** W2a, W4a, W2b and W3a merged onto `d5646c6` on a scratch branch pass together (310 unit tests, 90 GameTests). Three small conflicts: `LocalTime.java`, `LevelStepper.java`, `localtime.mixins.json`.
+- **Not exercised by any test in W1b:** another mod calling `tickNonPassenger` directly; a player leaving a vehicle inside its own tick during a freeze.
 - **No GameTest covers:** clearing a field on dimension change, respawn or server stop; the mounted-owner centre; dropping a field after a config reload; `requireOperator = false`; the single-player-owner branch of the authority check.
 - **Client-side stepping of non-player entities inside a field** is not assigned to a unit. It needs field state synced to clients, so it is decided once W2's sync exists.
