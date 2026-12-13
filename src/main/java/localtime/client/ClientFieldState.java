@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.UUID;
 import localtime.field.Field;
 import localtime.field.FieldIndex;
+import localtime.field.FieldOverlap;
 import localtime.net.FieldReply;
 import localtime.net.FieldStates;
 import localtime.net.ServerSettings;
@@ -64,6 +65,17 @@ public final class ClientFieldState {
 
     private FieldReply lastReply;
     private int lastSequence;
+    /** True from sending a request until the reply with its sequence arrives. Sequence 0 is valid (after -1). */
+    private boolean awaitingReply;
+
+    /**
+     * Whether a message that arrived on {@code payloadConnection} belongs to the client's current session, whose
+     * connection is {@code currentConnection} ({@code null} when there is none): true only when both are the same
+     * non-null object. Each login uses a new connection object, so a message queued in an earlier session fails this.
+     */
+    public static boolean isCurrentSession(Object payloadConnection, Object currentConnection) {
+        return payloadConnection != null && payloadConnection == currentConnection;
+    }
 
     /** Starts a session: the local player's UUID and the dimension the client is in. Clears everything else. */
     public synchronized void onLogin(UUID localPlayer, String dimension) {
@@ -80,6 +92,7 @@ public final class ClientFieldState {
         clearDimensionState();
         lastReply = null;
         lastSequence = 0;
+        awaitingReply = false;
     }
 
     /**
@@ -128,30 +141,44 @@ public final class ClientFieldState {
         lastReply = Objects.requireNonNull(reply, "reply");
         ownActive = reply.active();
         ownRateQuarters = reply.rateQuarters();
+        if (reply.sequence() == lastSequence) {
+            awaitingReply = false;
+        }
     }
 
     /**
      * The sequence number for the next outgoing request: 1 for the first request of a session, then one more each
-     * time, wrapping from {@link Integer#MAX_VALUE} to {@link Integer#MIN_VALUE} (see {@code SequenceTracker}).
+     * time, wrapping from {@link Integer#MAX_VALUE} to {@link Integer#MIN_VALUE} (see {@code SequenceTracker}). Marks
+     * a reply as awaited ({@link #isAwaitingReply}).
      */
     public synchronized int nextSequence() {
         lastSequence++;
+        awaitingReply = true;
         return lastSequence;
     }
 
-    /** Sets the counter as if {@code last} had just been sent. Unit tests only (wrap-around). */
+    /**
+     * Sets the counter as if {@code last} had been sent; whether a reply is awaited is left as it was. Unit tests only
+     * (wrap-around).
+     */
     synchronized void seedSequenceForTest(int last) {
         lastSequence = last;
     }
 
-    /** The sequence number of the last request sent this session, or 0 if none. */
+    /**
+     * The sequence number of the last request sent this session, or 0 if none (0 is also a valid sequence after a
+     * wrap through -1; use {@link #isAwaitingReply} to know whether a request is outstanding).
+     */
     public synchronized int lastSequence() {
         return lastSequence;
     }
 
-    /** True when a request has been sent this session and its reply has not arrived yet. */
+    /**
+     * True when a request has been sent this session and the reply with its sequence (the last one sent) has not
+     * arrived yet. Tracked explicitly, so it holds for every sequence number, 0 included.
+     */
     public synchronized boolean isAwaitingReply() {
-        return lastSequence != 0 && (lastReply == null || lastReply.sequence() != lastSequence);
+        return awaitingReply;
     }
 
     /** Whether the local player's own field is on. */
@@ -205,12 +232,31 @@ public final class ClientFieldState {
      * normally much farther away than a field's radius.
      */
     public FieldIndex index(CentreLookup lookup) {
+        List<Field> located = located(lookup);
+        return located.isEmpty() ? FieldIndex.EMPTY : FieldIndex.of(located);
+    }
+
+    /**
+     * The field that governs the point ({@code x, y, z}) under the server's overlap rule (nearest centre, then lower
+     * UUID), or {@code null}. Pass the feet position of the local player's root vehicle to get the field the local
+     * player is in, which may be another player's.
+     *
+     * <p>For one point this scans the located fields directly ({@link FieldOverlap#nearestCovering}, the same rule
+     * {@link FieldIndex#resolve} uses) instead of building an index; for many points against one snapshot, build
+     * {@link #index} once.
+     */
+    public Field effectiveFieldAt(double x, double y, double z, CentreLookup lookup) {
+        return FieldOverlap.nearestCovering(located(lookup), x, y, z);
+    }
+
+    /** The current fields whose centres {@code lookup} finds and are finite (see {@link #index}). */
+    private List<Field> located(CentreLookup lookup) {
         List<FieldStates.Entry> snapshot;
         synchronized (this) {
             snapshot = fields;
         }
         if (snapshot.isEmpty()) {
-            return FieldIndex.EMPTY;
+            return List.of();
         }
         List<Field> located = new ArrayList<>(snapshot.size());
         for (FieldStates.Entry entry : snapshot) {
@@ -219,16 +265,7 @@ public final class ClientFieldState {
                 located.add(new Field(entry.owner(), p.x(), p.y(), p.z(), entry.radius(), entry.rateQuarters()));
             }
         }
-        return FieldIndex.of(located);
-    }
-
-    /**
-     * The field that governs the point ({@code x, y, z}) under the server's overlap rule (nearest centre, then lower
-     * UUID), or {@code null}. Pass the feet position of the local player's root vehicle to get the field the local
-     * player is in, which may be another player's.
-     */
-    public Field effectiveFieldAt(double x, double y, double z, CentreLookup lookup) {
-        return index(lookup).resolve(x, y, z);
+        return located;
     }
 
     /** The rate in quarter-steps at the point: the governing field's, or normal (4). */

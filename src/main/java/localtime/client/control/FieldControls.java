@@ -1,0 +1,177 @@
+package localtime.client.control;
+
+import java.util.List;
+import java.util.Objects;
+import java.util.OptionalInt;
+import localtime.client.ClientFieldState;
+import localtime.client.text.Message;
+import localtime.client.text.RateText;
+import localtime.net.FieldReply;
+import localtime.net.RejectionReason;
+
+/**
+ * What the toggle and cycle keys do (Local-Time.md, page 2, "G · Toggle field", "V · Cycle preset"). Pure: works on
+ * a {@link ClientFieldState} and three small interfaces, so it is tested on a plain JVM; the game's instance is wired
+ * in {@code ClientPresentation}.
+ *
+ * <p><b>Believed state.</b> While a request this class sent is awaiting its reply, the next key press is decided from
+ * what that request asked for, not from the last confirmed state, so two quick toggles mean on then off (page 6,
+ * "rapid toggles"). Once the reply has arrived, the server's state is used again. Nothing here changes what the HUD
+ * shows: the HUD reads only server state.
+ *
+ * <p><b>Empty usable list</b> (DECISIONS.md, D11): toggling on and cycling only show a message; turning off is always
+ * sent when the field is believed on.
+ */
+public final class FieldControls {
+    /** Sends a field request; returns the sequence number sent, or empty if it could not be sent. */
+    @FunctionalInterface
+    public interface RequestSender {
+        OptionalInt send(boolean on, int rateQuarters);
+    }
+
+    /** The locally remembered preset selection, in quarter-steps. */
+    public interface PresetStore {
+        int selectedQuarters();
+
+        void setSelectedQuarters(int quarters);
+    }
+
+    /** Shows a brief message to the player. */
+    @FunctionalInterface
+    public interface Feedback {
+        void show(Message message);
+    }
+
+    static final String UNAVAILABLE = "localtime.message.unavailable";
+    static final String NO_RATES = "localtime.message.no_rates";
+    static final String NOT_USABLE = "localtime.message.not_usable";
+    static final String SELECTED_FAST = "localtime.message.selected.fast";
+    static final String SELECTED_SLOW = "localtime.message.selected.slow";
+
+    private final ClientFieldState state;
+    private final RequestSender sender;
+    private final PresetStore store;
+    private final Feedback feedback;
+
+    private boolean hasPending;
+    private int pendingSequence;
+    private boolean pendingOn;
+    private int pendingRate;
+    private FieldReply lastSeenReply;
+
+    public FieldControls(ClientFieldState state, RequestSender sender, PresetStore store, Feedback feedback) {
+        this.state = Objects.requireNonNull(state, "state");
+        this.sender = Objects.requireNonNull(sender, "sender");
+        this.store = Objects.requireNonNull(store, "store");
+        this.feedback = Objects.requireNonNull(feedback, "feedback");
+    }
+
+    /** G: turns the own field off if it is (believed) on, otherwise asks for the selected preset. */
+    public void toggle() {
+        if (believedActive()) {
+            send(false, 0);
+            return;
+        }
+        if (!state.hasSettings()) {
+            feedback.show(Message.of(UNAVAILABLE));
+            return;
+        }
+        List<Integer> usable = state.usableRates();
+        if (usable.isEmpty()) {
+            feedback.show(Message.of(NO_RATES));
+            return;
+        }
+        int selected = store.selectedQuarters();
+        if (!usable.contains(selected)) {
+            feedback.show(Message.of(NOT_USABLE, RateText.multiplier(selected)));
+            return;
+        }
+        send(true, selected);
+    }
+
+    /**
+     * V: selects the next usable preset in the server's order, wrapping; a selection not in the list goes to the
+     * first entry. Remembers it, shows it, and if the own field is (believed) on, asks for the new rate.
+     */
+    public void cycle() {
+        if (!state.hasSettings()) {
+            feedback.show(Message.of(UNAVAILABLE));
+            return;
+        }
+        List<Integer> usable = state.usableRates();
+        if (usable.isEmpty()) {
+            feedback.show(Message.of(NO_RATES));
+            return;
+        }
+        int next = next(usable, store.selectedQuarters());
+        store.setSelectedQuarters(next);
+        feedback.show(Message.of(RateText.isFast(next) ? SELECTED_FAST : SELECTED_SLOW, RateText.multiplier(next)));
+        if (believedActive() && believedRate() != next) {
+            send(true, next);
+        }
+    }
+
+    /** Once per client tick: reports a newly arrived rejected reply to the player. */
+    public void tick() {
+        FieldReply reply = state.lastReply();
+        if (reply != null && reply != lastSeenReply) {
+            lastSeenReply = reply;
+            if (reply.reason().isRejection()) {
+                feedback.show(rejectionMessage(reply.reason()));
+            }
+        }
+    }
+
+    /** Forgets the pending request and the last seen reply (on login and logout). */
+    public void reset() {
+        hasPending = false;
+        pendingSequence = 0;
+        pendingOn = false;
+        pendingRate = 0;
+        lastSeenReply = null;
+    }
+
+    /** Whether the own field is on, as last requested while a request is pending, otherwise as the server says. */
+    public boolean believedActive() {
+        return isPending() ? pendingOn : state.isOwnFieldActive();
+    }
+
+    /** The own field's rate as last requested while a request is pending, otherwise as the server says; 0 if off. */
+    public int believedRate() {
+        return isPending() ? pendingRate : state.ownRateQuarters();
+    }
+
+    /** The entry after {@code selected} in {@code usable}, wrapping; the first entry if {@code selected} is absent. */
+    static int next(List<Integer> usable, int selected) {
+        int i = usable.indexOf(selected);
+        return usable.get(i < 0 ? 0 : (i + 1) % usable.size());
+    }
+
+    /** The message for a rejection reason. */
+    static Message rejectionMessage(RejectionReason reason) {
+        return Message.of(switch (reason) {
+            case NOT_AUTHORISED -> "localtime.rejected.not_authorised";
+            case RATE_NOT_USABLE -> "localtime.rejected.rate_not_usable";
+            case DIMENSION_FULL -> "localtime.rejected.dimension_full";
+            case STALE -> "localtime.rejected.stale";
+            case NOT_ALIVE -> "localtime.rejected.not_alive";
+            case NONE -> throw new IllegalArgumentException("not a rejection");
+        });
+    }
+
+    private boolean isPending() {
+        return hasPending && state.isAwaitingReply() && state.lastSequence() == pendingSequence;
+    }
+
+    private void send(boolean on, int rate) {
+        OptionalInt sequence = sender.send(on, rate);
+        if (sequence.isEmpty()) {
+            feedback.show(Message.of(UNAVAILABLE));
+            return;
+        }
+        hasPending = true;
+        pendingSequence = sequence.getAsInt();
+        pendingOn = on;
+        pendingRate = on ? rate : 0;
+    }
+}

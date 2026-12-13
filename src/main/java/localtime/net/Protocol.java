@@ -1,5 +1,6 @@
 package localtime.net;
 
+import localtime.config.ServerConfig;
 import localtime.field.FieldIndex;
 import localtime.rate.Rates;
 
@@ -11,8 +12,10 @@ import localtime.rate.Rates;
  * installed on both sides, and NeoForge refuses a connection whose payload versions differ. Change the version
  * whenever the wire format or the meaning of a field changes.
  *
- * <p>The bounds below are what a receiver accepts. They describe what the receiver can process, not the server's
- * policy: the server's own limits (for example a radius of at most 32) are narrower and are enforced by the server.
+ * <p>The bounds below are what a receiver accepts. The rate bound describes what the receiver can process, not the
+ * server's policy, which is narrower and enforced by the server. The radius bound is the server's own supported range
+ * ({@link ServerConfig#MAX_RADIUS}), so a broken or hostile server cannot make a client build a large section index
+ * from one field.
  */
 public final class Protocol {
     /** Version string of every LocalTime payload. */
@@ -21,8 +24,12 @@ public final class Protocol {
     /** Highest rate in quarter-steps on the wire: 512x, the hard limit of {@link Rates}. */
     public static final int MAX_RATE_QUARTERS = Rates.HARD_LIMIT;
 
-    /** Largest radius in blocks on the wire: the largest radius a client-side {@link FieldIndex} accepts. */
-    public static final int MAX_RADIUS = (int) FieldIndex.MAX_RADIUS;
+    /**
+     * Largest radius in blocks on the wire: the largest radius the server can be configured with,
+     * {@link ServerConfig#MAX_RADIUS} (one shared constant). A compile-time constant, so reading it does not load
+     * {@code ServerConfig}. Well within what a {@link FieldIndex} accepts ({@link FieldIndex#MAX_RADIUS}).
+     */
+    public static final int MAX_RADIUS = ServerConfig.MAX_RADIUS;
 
     /** Longest dimension id, in characters, a receiver accepts (vanilla's default string limit). */
     public static final int MAX_DIMENSION_ID_LENGTH = 32767;

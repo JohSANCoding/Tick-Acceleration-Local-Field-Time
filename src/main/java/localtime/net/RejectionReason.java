@@ -19,9 +19,12 @@ public enum RejectionReason {
     /** The requester's dimension already has the maximum number of simultaneous fields. Never given for "off". */
     DIMENSION_FULL(3),
     /** The request's sequence number was not newer than the last request accepted from this player. */
-    STALE(4);
+    STALE(4),
+    /** The requester is dead or dying, so a field could not be kept. Never given for "off". */
+    NOT_ALIVE(5);
 
-    private static final RejectionReason[] BY_ID = {NONE, NOT_AUTHORISED, RATE_NOT_USABLE, DIMENSION_FULL, STALE};
+    private static final RejectionReason[] BY_ID = {NONE, NOT_AUTHORISED, RATE_NOT_USABLE, DIMENSION_FULL, STALE,
+            NOT_ALIVE};
 
     private final int id;
 
@@ -55,6 +58,7 @@ public enum RejectionReason {
             case REJECTED_NOT_AUTHORISED -> NOT_AUTHORISED;
             case REJECTED_RATE_NOT_USABLE -> RATE_NOT_USABLE;
             case REJECTED_DIMENSION_FULL -> DIMENSION_FULL;
+            case REJECTED_NOT_ALIVE -> NOT_ALIVE;
         };
     }
 }

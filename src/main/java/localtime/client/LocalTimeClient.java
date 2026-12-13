@@ -20,5 +20,6 @@ public final class LocalTimeClient {
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, ClientFields::onLoggingIn);
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, ClientFields::onLoggingOut);
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.Clone.class, ClientFields::onClone);
+        ClientPresentation.register(modBus);
     }
 }

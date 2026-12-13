@@ -3,6 +3,7 @@ package localtime.net;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import localtime.field.EffectiveTick;
 import org.junit.jupiter.api.Test;
 
 class FieldReplyTest {
@@ -37,7 +38,7 @@ class FieldReplyTest {
 
     @Test
     void extremeValuesRoundTrip() {
-        FieldReply r = new FieldReply(Integer.MIN_VALUE, true, 2048, Long.MAX_VALUE, RejectionReason.NONE);
+        FieldReply r = new FieldReply(Integer.MIN_VALUE, true, 2048, EffectiveTick.MAX, RejectionReason.NONE);
         assertEquals(r, roundTrip(r));
         FieldReply slow = new FieldReply(Integer.MAX_VALUE, true, 1, (long) Integer.MAX_VALUE + 1, RejectionReason.STALE);
         assertEquals(slow, roundTrip(slow));
@@ -49,6 +50,10 @@ class FieldReplyTest {
         assertThrows(IllegalArgumentException.class, () -> new FieldReply(1, true, 4, 1, RejectionReason.NONE));
         assertThrows(IllegalArgumentException.class, () -> new FieldReply(1, false, 16, 1, RejectionReason.NONE));
         assertThrows(IllegalArgumentException.class, () -> new FieldReply(1, true, 16, -1, RejectionReason.NONE));
+        assertThrows(IllegalArgumentException.class,
+                () -> new FieldReply(1, true, 16, EffectiveTick.MAX + 1, RejectionReason.NONE), "above 2^32 - 1");
+        assertThrows(IllegalArgumentException.class,
+                () -> new FieldReply(1, true, 16, Long.MAX_VALUE, RejectionReason.NONE));
         assertThrows(NullPointerException.class, () -> new FieldReply(1, true, 16, 1, null));
     }
 
@@ -56,6 +61,20 @@ class FieldReplyTest {
     void decodeAcceptsAValidEncoding() {
         assertEquals(new FieldReply(9, true, 32, 77, RejectionReason.DIMENSION_FULL),
                 FieldReply.read(encoded(9, 1, 32, 77, 3)));
+        assertEquals(new FieldReply(9, false, 0, EffectiveTick.MAX, RejectionReason.NOT_ALIVE),
+                FieldReply.read(encoded(9, 0, 0, EffectiveTick.MAX, 5)));
+    }
+
+    /** Server tick counter around its signed wrap: every effective tick it yields makes a valid reply. */
+    @Test
+    void effectiveTicksAcrossTheCounterWrapMakeValidReplies() {
+        for (int counter : new int[] {Integer.MAX_VALUE, Integer.MIN_VALUE, -1, 0}) {
+            for (boolean next : new boolean[] {false, true}) {
+                long tick = EffectiveTick.of(counter, next);
+                FieldReply r = new FieldReply(1, true, 16, tick, RejectionReason.NONE);
+                assertEquals(r, roundTrip(r), "counter " + counter + ", next " + next);
+            }
+        }
     }
 
     @Test
@@ -66,7 +85,8 @@ class FieldReplyTest {
         assertThrows(WireException.class, () -> FieldReply.read(encoded(1, 1, 4096, 1, 0)), "rate above 512x");
         assertThrows(WireException.class, () -> FieldReply.read(encoded(1, 0, 16, 1, 0)), "inactive with a rate");
         assertThrows(WireException.class, () -> FieldReply.read(encoded(1, 1, 16, -5, 0)), "negative tick");
-        assertThrows(WireException.class, () -> FieldReply.read(encoded(1, 1, 16, 1, 5)), "unknown reason");
+        assertThrows(WireException.class, () -> FieldReply.read(encoded(1, 1, 16, 1L << 32, 0)), "tick above 2^32 - 1");
+        assertThrows(WireException.class, () -> FieldReply.read(encoded(1, 1, 16, 1, 6)), "unknown reason");
         assertThrows(WireException.class, () -> FieldReply.read(encoded(1, 1, 16, 1, -1)), "negative reason");
     }
 

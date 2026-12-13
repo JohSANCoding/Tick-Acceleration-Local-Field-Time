@@ -20,6 +20,7 @@ class RejectionReasonTest {
         assertEquals(RejectionReason.NOT_AUTHORISED, RejectionReason.of(ActivationResult.REJECTED_NOT_AUTHORISED));
         assertEquals(RejectionReason.RATE_NOT_USABLE, RejectionReason.of(ActivationResult.REJECTED_RATE_NOT_USABLE));
         assertEquals(RejectionReason.DIMENSION_FULL, RejectionReason.of(ActivationResult.REJECTED_DIMENSION_FULL));
+        assertEquals(RejectionReason.NOT_ALIVE, RejectionReason.of(ActivationResult.REJECTED_NOT_ALIVE));
     }
 
     @Test
@@ -45,6 +46,8 @@ class RejectionReasonTest {
         assertEquals(2, RejectionReason.RATE_NOT_USABLE.id());
         assertEquals(3, RejectionReason.DIMENSION_FULL.id());
         assertEquals(4, RejectionReason.STALE.id());
+        assertEquals(5, RejectionReason.NOT_ALIVE.id());
+        assertEquals(6, RejectionReason.values().length);
         Set<Integer> ids = new HashSet<>();
         for (RejectionReason r : RejectionReason.values()) {
             assertTrue(ids.add(r.id()), "duplicate id " + r.id());
@@ -55,7 +58,7 @@ class RejectionReasonTest {
     @Test
     void unknownIdsAreNull() {
         assertNull(RejectionReason.byId(-1));
-        assertNull(RejectionReason.byId(5));
+        assertNull(RejectionReason.byId(6));
         assertNull(RejectionReason.byId(Integer.MAX_VALUE));
         assertNull(RejectionReason.byId(Integer.MIN_VALUE));
     }

@@ -19,8 +19,9 @@ import net.neoforged.neoforge.server.ServerLifecycleHooks;
  * thread (NeoForge's default, {@code HandlerThread.MAIN}).
  *
  * <p>Server-to-client payloads are passed to the {@link ClientboundHandler} that client-only code installs with
- * {@link #setClientHandler}. On a dedicated server none is installed, and none is needed: a server never receives
- * client-bound payloads.
+ * {@link #setClientHandler}, together with the connection they arrived on ({@code IPayloadContext.connection()}), so
+ * that the client side can drop a message queued before its session ended. On a dedicated server none is installed,
+ * and none is needed: a server never receives client-bound payloads.
  */
 public final class Network {
     private static volatile ClientboundHandler clientHandler;
@@ -52,19 +53,19 @@ public final class Network {
         registrar.playToClient(Payloads.Reply.TYPE, Payloads.Reply.CODEC, (payload, context) -> {
             ClientboundHandler h = clientHandler;
             if (h != null) {
-                h.onReply(payload.message());
+                h.onReply(payload.message(), context.connection());
             }
         });
         registrar.playToClient(Payloads.Fields.TYPE, Payloads.Fields.CODEC, (payload, context) -> {
             ClientboundHandler h = clientHandler;
             if (h != null) {
-                h.onFieldStates(payload.message());
+                h.onFieldStates(payload.message(), context.connection());
             }
         });
         registrar.playToClient(Payloads.Settings.TYPE, Payloads.Settings.CODEC, (payload, context) -> {
             ClientboundHandler h = clientHandler;
             if (h != null) {
-                h.onSettings(payload.message());
+                h.onSettings(payload.message(), context.connection());
             }
         });
     }

@@ -115,13 +115,18 @@ public final class FieldManager {
 
     /**
      * Activates {@code player}'s field in the player's current dimension at {@code rateQuarters}, or changes the
-     * rate of the field already active there. Checks, in order: authority, rate (membership in
-     * {@link ServerConfig#usableRates()}), per-dimension limit. The new state appears in the index at the start of
-     * the level's next tick.
+     * rate of the field already active there. Checks, in order: authority, that the player is alive (not dead or
+     * dying: such a field could not survive the next snapshot, and must not take a slot of the per-dimension limit
+     * meanwhile), rate (membership in {@link ServerConfig#usableRates()}), per-dimension limit. The first two are
+     * checked before the registry is touched. The new state appears in the index at the start of the level's next
+     * tick.
      */
     public ActivationResult activate(ServerPlayer player, int rateQuarters) {
         if (!isAuthorised(player)) {
             return ActivationResult.REJECTED_NOT_AUTHORISED;
+        }
+        if (!player.isAlive() || player.isDeadOrDying()) {
+            return ActivationResult.REJECTED_NOT_ALIVE;
         }
         return registry.activate(player.getUUID(), player.level().dimension(), rateQuarters,
                 ServerConfig.maxFieldsPerDimension(), ServerConfig::isAllowed);
@@ -191,11 +196,16 @@ public final class FieldManager {
      * before the level's index for {@code T} has been built (for example from a command function or from another
      * level's tick), the answer is {@code T}. For a level whose index has never been built the answer is
      * {@code T + 1}, which is exact between ticks and at most one tick late during the server's very first tick.
+     *
+     * <p><b>Wrap-around.</b> The tick counter is a signed int that becomes negative after {@link Integer#MAX_VALUE}.
+     * {@code T} is the counter read as an unsigned 32-bit number, and {@code T + 1} is taken modulo {@code 2^32}
+     * (counter {@code -1} gives {@code 2^32 - 1} before and 0 after the snapshot), so the result is always in 0 to
+     * {@link EffectiveTick#MAX} ({@link EffectiveTick#of}).
      */
     public long effectiveTick(ServerLevel level) {
         int now = server.getTickCount();
         boolean builtThisTick = !snapshotTicks.containsKey(level) || snapshotTicks.getInt(level) == now;
-        return builtThisTick ? now + 1L : now;
+        return EffectiveTick.of(now, builtThisTick);
     }
 
     /**
