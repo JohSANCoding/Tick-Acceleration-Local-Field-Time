@@ -387,7 +387,11 @@ public final class EntityStepGameTests {
                 .thenWaitUntil(() -> Samples.assertDone(helper, s[0]))
                 .thenExecute(fx.step(() -> {
                     helper.assertTrue(e[3].getRootVehicle() == e[1], "player still rides the group");
-                    helper.assertValueEqual(s[0].total(0), 10, "the owner (a player root) inside a 4x field");
+                    // Unit W3d: the owner is itself a covered, eligible player at 4x. Its living steps 1 to 3 and level
+                    // items 2 to 4 now run in the level's extra rounds, so its counter reads S + 4 at the end of each
+                    // level tick even though this mock player's connection path is not driven (before W3d it was
+                    // S + 1, the connection path doing the rest). The group-with-a-player rule is checked below.
+                    helper.assertValueEqual(s[0].total(0), 40, "the owner (a covered player) inside a 4x field");
                     helper.assertValueEqual(s[0].total(1), 10, "root vehicle of a group with a player");
                     helper.assertValueEqual(s[0].total(2), 10, "middle of a group with a player");
                     helper.assertValueEqual(s[0].total(3), 10, "player passenger");

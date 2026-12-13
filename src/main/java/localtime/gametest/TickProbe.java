@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
+import java.util.function.IntPredicate;
 import localtime.LocalTime;
 import localtime.step.LevelStepper;
 import net.minecraft.server.level.ServerLevel;
@@ -184,7 +185,41 @@ final class TickProbe {
         LevelStepper.setDispatchObserver(TickProbe::onDispatch);
     }
 
+    private record DispatchTask(Entity entity, IntPredicate body) {
+    }
+
+    private static final List<DispatchTask> DISPATCH_TASKS = new ArrayList<>();
+
+    /**
+     * Runs {@code body} with the round at each step {@link LevelStepper}'s dispatch rule allows {@code entity} (before
+     * that step runs), until it returns true. A body that throws is stopped and its error kept for {@link #takeError()}.
+     */
+    static void everyDispatch(Entity entity, IntPredicate body) {
+        register();
+        DISPATCH_TASKS.add(new DispatchTask(entity, body));
+    }
+
     private static void onDispatch(Entity entity, int round) {
+        if (!DISPATCH_TASKS.isEmpty()) {
+            for (DispatchTask t : List.copyOf(DISPATCH_TASKS)) {
+                if (t.entity() != entity) {
+                    continue;
+                }
+                boolean done;
+                try {
+                    done = t.body().test(round);
+                } catch (RuntimeException | Error e) {
+                    LocalTime.LOGGER.error("LocalTime GameTest dispatch probe task failed", e);
+                    if (error == null) {
+                        error = e;
+                    }
+                    done = true;
+                }
+                if (done) {
+                    DISPATCH_TASKS.remove(t);
+                }
+            }
+        }
         if (DISPATCH_LOGS.isEmpty()) {
             return;
         }

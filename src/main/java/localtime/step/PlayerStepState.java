@@ -33,6 +33,13 @@ import localtime.clock.StepClock;
  * reached from the level's entity loop) ran in a server tick, so the connection path knows whether the per-step work
  * that vanilla does on the level path (the tick counter and the hurt and spawn immunity timers) happened this tick.
  *
+ * <p><b>Items run in a tick (unit W3d).</b> A step k is two items: {@code L_k} (the level-path part: counter, mining
+ * clock, immunity timers) and {@code P_k} (the living step, {@code Player.tick()}); vanilla's order is
+ * {@code L_1, P_1, L_2, P_2, ...}. This class records how many of each have run in the current tick and whether a stop
+ * ended them, and sequences them: {@link #runRound} (round r of the level's extra rounds: {@code P_(r-1)}, then
+ * {@code L_r}) and {@link #runConnection} (whatever is left, on the connection path, where the last living step is
+ * vanilla's own call). The Minecraft side supplies the items ({@link Items}).
+ *
  * <p>Ticks are {@code MinecraftServer.getTickCount()} values. {@link Integer#MIN_VALUE} means "never"; a real tick of
  * that value (after about 3.4 years of uptime) would be mistaken for "never" once, which costs at most one step.
  */
@@ -54,6 +61,14 @@ public final class PlayerStepState {
     private Object decidedIn;
     private int snapshotTickCount;
     private int levelPathTick = NEVER;
+    /** The tick of {@link #livingDone}, {@link #levelDone} and {@link #stopped}. */
+    private int progressTick = NEVER;
+    /** Living steps run so far in {@link #progressTick}. */
+    private int livingDone;
+    /** Level-path items run so far in {@link #progressTick}. */
+    private int levelDone;
+    /** Whether a stop ended the items of {@link #progressTick}. */
+    private boolean stopped;
 
     /**
      * Decides the steps of tick {@code tick} in {@code level}: a preview for a field of {@code rateQuarters} when that
@@ -178,14 +193,164 @@ public final class PlayerStepState {
         return decidedIn == level && (decidedTick == tick || decidedTick == tick - 1) ? phase : 0;
     }
 
-    /** Records that the player's level-path tick ran in tick {@code tick}. */
+    /**
+     * Records that the player's level-path tick ran in tick {@code tick}, after the decision's first use: its own item
+     * {@code L_1} is done (none on a 0-step tick), and no living step has run yet in this tick.
+     */
     public void markLevelPath(int tick) {
         levelPathTick = tick;
+        progressTick = tick;
+        livingDone = 0;
+        levelDone = Math.min(1, Math.max(0, stepsAt(tick)));
+        stopped = false;
     }
 
     /** Whether the player's level-path tick ran in tick {@code tick}. */
     public boolean levelPathRan(int tick) {
         return levelPathTick == tick;
+    }
+
+    // ----------------------------------------------------------------------------------------------------------------
+    // Items run in a tick (unit W3d)
+
+    /**
+     * The work of one local step, split as vanilla splits it. {@code L_k} is the level-path part of step k (the tick
+     * counter, the mining clock and the two immunity timers); {@code P_k} is the living step ({@code Player.tick()}).
+     * Vanilla's order is {@code L_1, P_1, L_2, P_2, ...}.
+     */
+    public interface Items {
+        /** Whether a further item may run now (the player is alive, not dying, not removed, in the right level). */
+        boolean canContinue();
+
+        /** Before a living step on the connection path that is not vanilla's own call: put the player back. */
+        void reposition();
+
+        /** Runs {@code L_k}. */
+        void levelItem(int k);
+
+        /** Runs {@code P_k}; {@code vanillaCall} if it is vanilla's own call in {@code doTick}. */
+        void livingStep(int k, boolean vanillaCall);
+    }
+
+    private void progress(int tick) {
+        if (progressTick != tick) {
+            progressTick = tick;
+            livingDone = 0;
+            levelDone = 0;
+            stopped = false;
+        }
+    }
+
+    /** Living steps ({@code P} items) already run in tick {@code tick}. */
+    public int livingStepsDone(int tick) {
+        return progressTick == tick ? livingDone : 0;
+    }
+
+    /** Level-path items ({@code L} items, the level path's own {@code L_1} included) already run in tick {@code tick}. */
+    public int levelItemsDone(int tick) {
+        return progressTick == tick ? levelDone : 0;
+    }
+
+    /** Whether a stop (removed, dead or dying, another level) ended this player's items in tick {@code tick}. */
+    public boolean stoppedAt(int tick) {
+        return progressTick == tick && stopped;
+    }
+
+    /** Records a stop in tick {@code tick}: no further item of that tick runs, except vanilla's own call if no living step ran. */
+    public void stop(int tick) {
+        progress(tick);
+        stopped = true;
+    }
+
+    /**
+     * Whether round {@code round} (2 or more) of tick {@code tick} is due for this player: the tick's final decision
+     * has at least {@code round} steps, the level path ran, every earlier round ran ({@code L_1} to
+     * {@code L_(round-1)} and {@code P_1} to {@code P_(round-2)} are done) and there was no stop.
+     */
+    public boolean roundDue(int tick, int round) {
+        return round >= 2 && decidedTick == tick && !pending && round <= steps && levelPathTick == tick
+                && progressTick == tick && !stopped && levelDone == round - 1 && livingDone == round - 2;
+    }
+
+    /**
+     * Rule P1: the player's slot in round {@code round} of tick {@code tick}: {@code P_(round-1)}, then
+     * {@code L_round}, each only if {@link Items#canContinue} still holds; otherwise a stop is recorded. Returns false
+     * (running nothing) if the round is not due, or if the player stopped.
+     */
+    public boolean runRound(int tick, int round, Items items) {
+        if (!roundDue(tick, round)) {
+            return false;
+        }
+        if (!items.canContinue()) {
+            stopped = true;
+            return false;
+        }
+        items.livingStep(round - 1, false);
+        livingDone = round - 1;
+        if (!items.canContinue()) {
+            stopped = true;
+            return false;
+        }
+        items.levelItem(round);
+        levelDone = round;
+        if (!items.canContinue()) {
+            stopped = true;
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * The connection path of tick {@code tick} for a decision of {@code steps} (1 or more) steps: runs what is left of
+     * {@code P_1 .. P_steps}, each preceded by the {@code L} item of the same step if the level path ran
+     * ({@code levelPath}) and that item has not run yet. The first living step run here is vanilla's own call and runs
+     * unconditionally; every later one only while {@link Items#canContinue} holds, after {@link Items#reposition}.
+     * After a stop, nothing runs, except vanilla's own call if no living step has run yet in the tick.
+     *
+     * @return the living steps taken in the tick, in total (rounds included)
+     */
+    public int runConnection(int tick, int steps, boolean levelPath, Items items) {
+        progress(tick);
+        if (steps <= 0) {
+            return livingDone;
+        }
+        if (stopped) {
+            if (livingDone == 0) {
+                items.livingStep(1, true);
+                livingDone = 1;
+            }
+            return livingDone;
+        }
+        int first = livingDone + 1;
+        for (int k = first; k <= steps; k++) {
+            if (k != first) {
+                if (!items.canContinue()) {
+                    stopped = true;
+                    break;
+                }
+                items.reposition();
+            }
+            if (levelPath && k > levelDone) {
+                items.levelItem(k);
+                levelDone = k;
+                if (k != first && !items.canContinue()) {
+                    stopped = true;
+                    break;
+                }
+            }
+            items.livingStep(k, k == first);
+            livingDone = k;
+        }
+        return livingDone;
+    }
+
+    /**
+     * Whether a level-path tick reached in tick {@code tick} would be a second one: the level path already ran and a
+     * living step already ran in the tick. Asked during the level ticks, where that living step can only have run in
+     * a round (the player changed level during it, into a level that ticks later).
+     */
+    public boolean levelPathRepeats(int tick) {
+        return levelPathTick == tick && livingStepsDone(tick) > 0;
     }
 
     @Override

@@ -1500,6 +1500,180 @@ public final class PlayerStepGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
+    // Unit W3d: living steps interleaved with the level's rounds
+
+    /**
+     * Rule P1: at 4x, a server tick's sequence of the subject's living steps ({@code P}, from
+     * {@code PlayerTickEvent.Pre}) and of a pig's steps in the same field ({@code E<round>}, from the dispatch
+     * observer) is {@code E1 P E2 P E3 P E4 P}: living step k runs before the entities' round k + 1 (before W3d it was
+     * {@code E1 E2 E3 E4 P P P P}). The control outside every field, with its own pig: {@code E1 P}, as vanilla.
+     */
+    @GameTest(template = "empty", batch = "localtime_w3d_order", timeoutTicks = 400)
+    public static void livingStepsInterleaveWithEntityRounds(GameTestHelper helper) {
+        Rig rig = new Rig(helper);
+        ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
+        ServerPlayer control = rig.player("lt-control", false, rig.controlFeet(), Layout.FLOOR);
+        Pig[] pigs = new Pig[2];
+        List<List<String>> seq = List.of(new ArrayList<>(), new ArrayList<>());
+        boolean[] recording = {false, false};
+        helper.startSequence()
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenExecute(rig.fx.step(() -> {
+                    pigs[0] = rig.pig(rig.subjectFeet().south(2));
+                    pigs[1] = rig.pig(rig.controlFeet().south(2));
+                    rig.activate(subject, FAST);
+                }))
+                .thenIdle(3)
+                .thenExecute(rig.fx.step(() -> {
+                    helper.assertValueEqual(PlayerStepper.stepsThisTick(subject), 4, "subject's steps");
+                    recording[0] = true;
+                    for (int i = 0; i < 2; i++) {
+                        List<String> out = seq.get(i);
+                        TickProbe.everyDispatch(pigs[i], round -> {
+                            if (recording[0]) {
+                                out.add("E" + round);
+                            }
+                            return recording[1];
+                        });
+                    }
+                    ServerPlayer[] both = {subject, control};
+                    for (int i = 0; i < 2; i++) {
+                        List<String> out = seq.get(i);
+                        PlayerProbe.trace(both[i], i == 0 ? 4 : 1, p -> "", (p, step) -> {
+                            if (recording[0]) {
+                                out.add("P");
+                            }
+                        });
+                    }
+                    ConnectionDriver.afterEachServerTick(() -> {
+                        recording[0] = false;
+                        recording[1] = true;
+                        return true;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(recording[1], "waiting for the recorded tick"))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    helper.assertValueEqual(seq.get(0), List.of("E1", "P", "E2", "P", "E3", "P", "E4", "P"),
+                            "subject at 4x: living steps and the pig's rounds in one server tick");
+                    helper.assertValueEqual(seq.get(1), List.of("E1", "P"), "control outside every field");
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * Shield at 8x (the reviewer's sequence): the subject raises a shield between two server ticks; in the next 8-step
+     * tick a pig in front of it, in the same field, checks in each of its 8 rounds whether a hit from it would be
+     * blocked ({@code isDamageSourceBlocked}, the observable that decides a non-piercing hit; vanilla blocks after 5
+     * use ticks). Round 4 must not be blocked, round 6 must; the control outside every field, doing the same check in
+     * each of the next 8 server ticks, must give the same 8 answers and use-tick counts.
+     */
+    @GameTest(template = "empty", batch = "localtime_w3d_shield", timeoutTicks = 400)
+    public static void shieldBlocksFromTheSixthStepAtEightTimes(GameTestHelper helper) {
+        Rig rig = new Rig(helper);
+        ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
+        ServerPlayer control = rig.player("lt-control", false, rig.controlFeet(), Layout.FLOOR);
+        ServerPlayer[] both = {subject, control};
+        Pig[] pigs = new Pig[2];
+        List<List<String>> seen = List.of(new ArrayList<>(), new ArrayList<>());
+        helper.startSequence()
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenExecute(rig.fx.step(() -> {
+                    pigs[0] = rig.pig(rig.subjectFeet().south(2));
+                    pigs[1] = rig.pig(rig.controlFeet().south(2));
+                    for (ServerPlayer p : both) {
+                        p.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SHIELD));
+                    }
+                    rig.activate(subject, EIGHT);
+                }))
+                .thenIdle(3)
+                .thenExecute(rig.fx.step(() -> {
+                    helper.assertValueEqual(PlayerStepper.stepsThisTick(subject), 8, "subject's steps");
+                    for (ServerPlayer p : both) {
+                        p.startUsingItem(InteractionHand.OFF_HAND); // as the use-item packet does, between ticks
+                        helper.assertTrue(p.isUsingItem(), "raising the shield");
+                    }
+                    for (int i = 0; i < 2; i++) {
+                        ServerPlayer p = both[i];
+                        Pig pig = pigs[i];
+                        List<String> out = seen.get(i);
+                        TickProbe.everyDispatch(pig, round -> {
+                            out.add(p.getTicksUsingItem() + ":"
+                                    + p.isDamageSourceBlocked(p.damageSources().mobAttack(pig)));
+                            return out.size() >= 8;
+                        });
+                    }
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(seen.get(1).size() >= 8, "waiting for 8 control ticks"))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    List<String> s = seen.get(0);
+                    helper.assertValueEqual(s, seen.get(1), "use ticks and blocking per step (subject in one 8x tick"
+                            + " vs control over 8 ticks)");
+                    helper.assertValueEqual(s.get(3), "3:false", "a hit on step four is not blocked");
+                    helper.assertValueEqual(s.get(5), "5:true", "a hit on step six is blocked");
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * Hurt immunity seen from a later round of the same tick (the reviewer's sequence): between two ticks both players'
+     * immunity timer is set to 13, which three level-path items bring to 10. In the next 4x tick the pig in the
+     * subject's field hits the subject in round 3: the hit must land as a full hit (timer back to 20), as the control's
+     * pig's hit does in the control's third tick. The timer seen in rounds 1 to 3 must match the control's ticks 1 to 3.
+     */
+    @GameTest(template = "empty", batch = "localtime_w3d_immunity", timeoutTicks = 600)
+    public static void hurtImmunityRunsOutWithinTheTickAtFourTimes(GameTestHelper helper) {
+        Rig rig = new Rig(helper);
+        ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
+        ServerPlayer control = rig.player("lt-control", false, rig.controlFeet(), Layout.FLOOR);
+        ServerPlayer[] both = {subject, control};
+        Pig[] pigs = new Pig[2];
+        List<List<String>> seen = List.of(new ArrayList<>(), new ArrayList<>());
+        helper.startSequence()
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenIdle(SPAWN_PROTECTION_WAIT)
+                .thenExecute(rig.fx.step(() -> {
+                    pigs[0] = rig.pig(rig.subjectFeet().south(2));
+                    pigs[1] = rig.pig(rig.controlFeet().south(2));
+                    rig.activate(subject, FAST);
+                }))
+                .thenIdle(3)
+                .thenExecute(rig.fx.step(() -> {
+                    helper.assertValueEqual(PlayerStepper.stepsThisTick(subject), 4, "subject's steps");
+                    for (ServerPlayer p : both) {
+                        p.invulnerableTime = 13;
+                        p.setHealth(20.0F);
+                    }
+                    for (int i = 0; i < 2; i++) {
+                        ServerPlayer p = both[i];
+                        List<String> out = seen.get(i);
+                        TickProbe.everyDispatch(pigs[i], round -> {
+                            String entry = "inv=" + p.invulnerableTime;
+                            if (out.size() == 2) {
+                                p.hurt(p.damageSources().generic(), 1.0F);
+                                entry += " hit: inv=" + p.invulnerableTime + " hp=" + p.getHealth();
+                            }
+                            out.add(entry);
+                            return out.size() >= 3;
+                        });
+                    }
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(seen.get(1).size() >= 3, "waiting for 3 control ticks"))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    helper.assertValueEqual(seen.get(0), seen.get(1),
+                            "immunity seen by the pig: subject's rounds 1-3 vs control's ticks 1-3");
+                    helper.assertValueEqual(seen.get(0).get(2), "inv=10 hit: inv=20 hp=19.0",
+                            "the hit in round three lands in full");
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
     // Shared comparison
 
     /**
@@ -1676,6 +1850,20 @@ public final class PlayerStepGameTests {
 
         ConnectionDriver.Driven driven(ServerPlayer p) {
             return driven.get(p);
+        }
+
+        /** A still, silent, invulnerable pig standing at {@code feet} (on the player's floor). */
+        Pig pig(BlockPos feet) {
+            Pig p = EntityType.PIG.create(level());
+            helper.assertTrue(p != null, "pig");
+            Vec3 at = Vec3.atBottomCenterOf(feet);
+            p.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+            p.setNoAi(true);
+            p.setNoGravity(true);
+            p.setInvulnerable(true);
+            p.setPersistenceRequired();
+            p.setSilent(true);
+            return fx.add(p);
         }
 
         void place(ServerPlayer p, BlockPos feet) {

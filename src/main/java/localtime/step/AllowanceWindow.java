@@ -77,14 +77,44 @@ public final class AllowanceWindow {
      * @return the steps to add to {@code j}
      */
     public int takeMiningSlack(int tick, int allowance, float progressPerStep, int elapsed) {
+        MiningProgress vanilla = new MiningProgress();
+        vanilla.startFrom(progressPerStep, elapsed + 1);
+        return takeMiningSlack(tick, allowance, vanilla, progressPerStep);
+    }
+
+    /**
+     * Rule V2 as applied by unit W3d (rule M4): the same per-tick budget, applied to an accumulated break. Each slack
+     * step taken stands for one more sample of {@code sample}, the speed STOP has just read; the STOP takes the fewest
+     * steps that bring {@code progress} to vanilla's acceptance ({@link MiningProgress#valueWith}), and none if what is
+     * left of the budget cannot. {@code progress} is not changed.
+     *
+     * @return the slack steps taken (to be priced at {@code sample})
+     */
+    public int takeMiningSlack(int tick, int allowance, MiningProgress progress, float sample) {
         if (tick != slackTick) {
             slackTick = tick;
             slackUsed = 0;
         }
         int available = miningSlack(allowance) - slackUsed;
-        int need = slackNeeded(progressPerStep, elapsed, available);
+        int need = slackNeeded(progress, sample, available);
         slackUsed += need;
         return need;
+    }
+
+    /**
+     * The fewest extra samples {@code k}, 0 to {@code available}, of {@code sample} that bring {@code progress} to
+     * vanilla's acceptance ({@code >= 0.7F}); 0 if none does (or {@code available} is not positive).
+     */
+    public static int slackNeeded(MiningProgress progress, float sample, int available) {
+        if (available <= 0 || progress.value() >= STOP_THRESHOLD) {
+            return 0;
+        }
+        for (int k = 1; k <= available; k++) {
+            if (progress.valueWith(sample, k) >= STOP_THRESHOLD) {
+                return k;
+            }
+        }
+        return 0;
     }
 
     /** The mining slack steps already taken in server tick {@code tick}. */

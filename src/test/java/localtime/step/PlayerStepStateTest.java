@@ -278,6 +278,211 @@ class PlayerStepStateTest {
         assertEquals(4, s.stepsAt(0));
     }
 
+    // ----------------------------------------------------------------------------------------------------------------
+    // Unit W3d: items run in a tick
+
+    /**
+     * Fake items: logs "L k", "P k" (a "*" marks vanilla's own call) and "pos" (reposition), and answers
+     * {@code canContinue} false from the moment the log reaches {@code stopAfter} entries.
+     */
+    private static final class Log implements PlayerStepState.Items {
+        final java.util.List<String> log = new java.util.ArrayList<>();
+        int stopAfter = Integer.MAX_VALUE;
+
+        @Override
+        public boolean canContinue() {
+            return log.size() < stopAfter;
+        }
+
+        @Override
+        public void reposition() {
+            log.add("pos");
+        }
+
+        @Override
+        public void levelItem(int k) {
+            log.add("L" + k);
+        }
+
+        @Override
+        public void livingStep(int k, boolean vanillaCall) {
+            log.add("P" + k + (vanillaCall ? "*" : ""));
+        }
+    }
+
+    /**
+     * One server tick as the Minecraft side drives it: the level path (its own L1, then the mark), rounds 2 and up
+     * while due, then the connection path. Returns the living steps taken.
+     */
+    private static int tick(PlayerStepState s, int tick, Log items, boolean levelPath) {
+        int steps = s.stepsAt(tick);
+        if (levelPath) {
+            if (steps > 0) {
+                items.log.add("L1");
+            }
+            s.markLevelPath(tick);
+            for (int r = 2; s.roundDue(tick, r); r++) {
+                s.runRound(tick, r, items);
+            }
+        }
+        return steps <= 0 ? 0 : s.runConnection(tick, steps, levelPath, items);
+    }
+
+    private static PlayerStepState decided(int tick, int rate) {
+        PlayerStepState s = new PlayerStepState();
+        s.decide(tick, LEVEL, rate, 0);
+        s.resolve(tick, true);
+        return s;
+    }
+
+    @Test
+    void itemsAreInterleavedInVanillasOrder() {
+        int[] rates = {4, 8, 16, 32};
+        String[] expected = {
+            "[L1, P1*]",
+            "[L1, P1, L2, P2*]",
+            "[L1, P1, L2, P2, L3, P3, L4, P4*]",
+            "[L1, P1, L2, P2, L3, P3, L4, P4, L5, P5, L6, P6, L7, P7, L8, P8*]"};
+        for (int i = 0; i < rates.length; i++) {
+            PlayerStepState s = decided(10, rates[i]);
+            Log items = new Log();
+            int taken = tick(s, 10, items, true);
+            assertEquals(expected[i], items.log.toString(), "rate " + rates[i]);
+            assertEquals(rates[i] / 4, taken);
+            assertEquals(rates[i] / 4, s.livingStepsDone(10));
+            assertEquals(rates[i] / 4, s.levelItemsDone(10));
+            assertFalse(s.stoppedAt(10));
+        }
+    }
+
+    @Test
+    void zeroStepTickRunsNothing() {
+        PlayerStepState s = decided(0, 1); // 1/4x from phase 0: 0 steps
+        assertEquals(0, s.stepsAt(0));
+        Log items = new Log();
+        assertEquals(0, tick(s, 0, items, true));
+        assertEquals("[]", items.log.toString());
+        assertFalse(s.roundDue(0, 2));
+        assertEquals(0, s.levelItemsDone(0));
+    }
+
+    @Test
+    void roundsAreDueOnlyInOrderAndOnlyUpToTheSteps() {
+        PlayerStepState s = decided(3, 16);
+        assertFalse(s.roundDue(3, 2), "the level path has not run");
+        s.markLevelPath(3);
+        assertFalse(s.roundDue(3, 1));
+        assertFalse(s.roundDue(3, 3), "round 2 first");
+        assertTrue(s.roundDue(3, 2));
+        assertFalse(s.roundDue(4, 2), "another tick");
+        Log items = new Log();
+        assertTrue(s.runRound(3, 2, items));
+        assertFalse(s.runRound(3, 2, items), "a round runs once");
+        assertTrue(s.runRound(3, 3, items));
+        assertTrue(s.runRound(3, 4, items));
+        assertFalse(s.roundDue(3, 5), "4 steps: no round 5");
+        assertEquals("[P1, L2, P2, L3, P3, L4]", items.log.toString());
+    }
+
+    /** A stop during an early living step in a round: nothing more runs, not even vanilla's own call. */
+    @Test
+    void stopAfterAnEarlyLivingStep() {
+        PlayerStepState s = decided(20, 32);
+        Log items = new Log();
+        items.stopAfter = 4; // L1, P1, L2, P2: the player died in P2
+        assertEquals(2, tick(s, 20, items, true));
+        assertEquals("[L1, P1, L2, P2]", items.log.toString());
+        assertTrue(s.stoppedAt(20));
+        assertFalse(s.roundDue(20, 4));
+        assertFalse(s.levelPathRepeats(19));
+        assertTrue(s.levelPathRepeats(20), "a later level path in the same tick would be a second one");
+    }
+
+    /** A stop before any living step (dead after its level path): vanilla's own call still runs, once. */
+    @Test
+    void stopBeforeAnyLivingStepKeepsVanillasCall() {
+        PlayerStepState s = decided(20, 16);
+        Log items = new Log();
+        items.stopAfter = 1; // after L1
+        assertEquals(1, tick(s, 20, items, true));
+        assertEquals("[L1, P1*]", items.log.toString());
+        // During the level ticks (before the connection path) a later level path would not be a second one.
+        PlayerStepState t = decided(21, 16);
+        Log dead = new Log();
+        dead.stopAfter = 0;
+        t.markLevelPath(21);
+        assertFalse(t.runRound(21, 2, dead));
+        assertTrue(t.stoppedAt(21));
+        assertFalse(t.levelPathRepeats(21), "no living step ran in a round");
+    }
+
+    /** A stop after a round's level-path item (the mining clock left the player dying). */
+    @Test
+    void stopAfterALevelItem() {
+        PlayerStepState s = decided(20, 16);
+        Log items = new Log();
+        items.stopAfter = 3; // L1, P1, L2
+        assertEquals(1, tick(s, 20, items, true));
+        assertEquals("[L1, P1, L2]", items.log.toString());
+    }
+
+    /** The level path did not run (out of range, cancelled): all living steps on the connection path, no L items. */
+    @Test
+    void fallbackWhenTheLevelPathDidNotRun() {
+        PlayerStepState s = decided(30, 16);
+        Log items = new Log();
+        assertEquals(4, tick(s, 30, items, false));
+        assertEquals("[P1*, pos, P2, pos, P3, pos, P4]", items.log.toString());
+        assertEquals(0, s.levelItemsDone(30));
+        // A stop on the connection path ends the steps there, as before.
+        PlayerStepState t = decided(31, 16);
+        Log cut = new Log();
+        cut.stopAfter = 3; // P1, pos, P2: died in P2
+        assertEquals(2, tick(t, 31, cut, false));
+        assertEquals("[P1*, pos, P2]", cut.log.toString());
+    }
+
+    /** The level path ran but no round ran (no stepper in the level): the connection path runs the L items too. */
+    @Test
+    void levelPathWithoutRoundsRunsTheRestOnTheConnectionPath() {
+        PlayerStepState s = decided(40, 16);
+        Log items = new Log();
+        items.log.add("L1");
+        s.markLevelPath(40);
+        assertEquals(4, s.runConnection(40, 4, true, items));
+        assertEquals("[L1, P1*, pos, L2, P2, pos, L3, P3, pos, L4, P4]", items.log.toString());
+    }
+
+    /** Rounds cut short without a stop (rounds abandoned): the connection path continues in order. */
+    @Test
+    void connectionPathContinuesAfterPartialRounds() {
+        PlayerStepState s = decided(50, 32);
+        Log items = new Log();
+        items.log.add("L1");
+        s.markLevelPath(50);
+        s.runRound(50, 2, items);
+        s.runRound(50, 3, items);
+        assertEquals(8, s.runConnection(50, 8, true, items));
+        assertEquals("[L1, P1, L2, P2, L3, P3*, pos, L4, P4, pos, L5, P5, pos, L6, P6, pos, L7, P7, pos, L8, P8]",
+                items.log.toString());
+    }
+
+    @Test
+    void progressBelongsToItsTick() {
+        PlayerStepState s = decided(60, 16);
+        Log items = new Log();
+        tick(s, 60, items, true);
+        assertEquals(4, s.livingStepsDone(60));
+        assertEquals(0, s.livingStepsDone(61));
+        assertEquals(0, s.levelItemsDone(61));
+        assertFalse(s.stoppedAt(61));
+        s.decide(61, LEVEL, 16, 0);
+        s.resolve(61, true);
+        s.markLevelPath(61);
+        assertEquals(1, s.levelItemsDone(61));
+        assertEquals(0, s.livingStepsDone(61));
+    }
+
     @Test
     void tickCounterWrapsAround() {
         PlayerStepState s = new PlayerStepState();

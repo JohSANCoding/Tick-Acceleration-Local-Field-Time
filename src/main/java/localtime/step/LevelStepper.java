@@ -13,6 +13,7 @@ import localtime.field.Field;
 import localtime.field.FieldIndex;
 import localtime.field.FieldManager;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
@@ -188,6 +189,8 @@ public final class LevelStepper {
     private final ScheduledTickStepper scheduledTicks;
     /** Unit W4c, rule S6: the block-event phase group, after random ticks and before entities. */
     private final BlockEventStepper blockEvents;
+    /** Unit W3d, rule P2: the players' phase group, the scheduler's first. */
+    private final PlayerRounds players;
 
     /** Phase (1 to 3) of each root entity inside a field; absent means 0. Never saved. */
     private final Reference2IntOpenHashMap<Entity> phases = new Reference2IntOpenHashMap<>();
@@ -213,7 +216,10 @@ public final class LevelStepper {
         this.level = level;
         this.access = (StepLevel) level;
         // Phase groups in vanilla's order (W4c, rule S9): scheduled blocks, scheduled fluids, random ticks, block
-        // events, entities, block entities (then the late block-entity tickers of rule S10).
+        // events, entities, block entities (then the late block-entity tickers of rule S10). W3d, rule P2: the
+        // players' group comes first: a player's living step of the previous round, then its level-path work of this
+        // round, before anything else of the round (vanilla runs a player's living step after the level tick).
+        this.players = new PlayerRounds(level, scheduler);
         this.scheduledTicks = new ScheduledTickStepper(level, scheduler);
         this.randomTicks = new RandomTickStepper(level, scheduler);
         this.blockEvents = new BlockEventStepper(level, scheduler, scheduledTicks);
@@ -250,6 +256,17 @@ public final class LevelStepper {
     public static int extraBlockEvents(ServerLevel level) {
         LevelStepper stepper = ((StepLevel) level).localtime$stepper();
         return stepper == null ? 0 : stepper.blockEvents.ran();
+    }
+
+    /**
+     * Unit W3d, rule P7: gives {@code player}, whose final decision this tick is {@code steps} (2 or more) steps, its
+     * slot in the players' group of the level it is in, for this tick's extra rounds. Called once per tick from the
+     * player's level path, during the entity loop (before the rounds start). False if the level has no stepper or the
+     * scheduler refuses (rounds running): the player's remaining steps then all run on the connection path.
+     */
+    public static boolean addPlayer(ServerPlayer player, int steps) {
+        LevelStepper stepper = ((StepLevel) player.serverLevel()).localtime$stepper();
+        return stepper != null && stepper.players.add(player, steps);
     }
 
     /** Registers the game-bus listeners. Called once from the mod constructor. */
