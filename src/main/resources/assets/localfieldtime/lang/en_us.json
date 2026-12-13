@@ -1,7 +1,7 @@
 {
   "key.category.localfieldtime.controls": "Local Field Time",
   "key.localfieldtime.toggle": "Toggle field",
-  "key.localfieldtime.cycle": "Cycle preset",
+  "key.localfieldtime.cycle": "Cycle preset (Shift: back)",
 
   "localfieldtime.hud.own.fast": "FAST %1$s · %2$s m",
   "localfieldtime.hud.own.slow": "SLOW %1$s · %2$s m",

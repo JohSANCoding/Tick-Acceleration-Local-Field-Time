@@ -7,10 +7,11 @@ import java.util.Objects;
  * Turns the input events of the two key mappings into ordered actions, one per gameplay press; a held key never
  * repeats. Pure. In 1.21.1 vanilla clicks a mapping for PRESS and REPEAT alike, only with no screen open and no debug
  * chord, and NeoForge's input event follows with the GLFW action; so a PRESS that added a click is one action.
- * Sampling once per tick would lose a release and press between two ticks and the order of two keys.
+ * Sampling once per tick would lose a release and press between two ticks and the order of two keys. The cycle
+ * direction is taken from the same event's modifier bits.
  */
 public final class PressQueue {
-    public enum Action { TOGGLE, CYCLE }
+    public enum Action { TOGGLE, CYCLE, CYCLE_BACK }
 
     @FunctionalInterface
     public interface Handler {
@@ -21,6 +22,9 @@ public final class PressQueue {
     public static final int RELEASE = 0;
     public static final int PRESS = 1;
     public static final int REPEAT = 2;
+
+    /** GLFW_MOD_SHIFT, the Shift bit of an input event's modifiers. */
+    public static final int MOD_SHIFT = 1;
 
     /** The most actions kept between two dispatches; further presses are dropped. */
     public static final int CAPACITY = 16;
@@ -38,6 +42,11 @@ public final class PressQueue {
         }
         queue.addLast(action);
         return true;
+    }
+
+    /** The cycle action for an input event with these GLFW modifier bits: backwards while Shift is held. */
+    public static Action cycleAction(int glfwModifiers) {
+        return (glfwModifiers & MOD_SHIFT) != 0 ? Action.CYCLE_BACK : Action.CYCLE;
     }
 
     /** Hands the queued actions out in order if {@code gameplayInput}, otherwise drops them. Called once per frame. */

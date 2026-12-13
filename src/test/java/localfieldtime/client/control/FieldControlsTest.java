@@ -351,6 +351,82 @@ class FieldControlsTest {
         assertEquals(7, FieldControls.next(List.of(7), 7));
     }
 
+    // ---- cycle back ----
+
+    @Test
+    void previousHelper() {
+        assertEquals(1, FieldControls.previous(List.of(1, 2, 3), 2));
+        assertEquals(3, FieldControls.previous(List.of(1, 2, 3), 1));
+        assertEquals(3, FieldControls.previous(List.of(1, 2, 3), 99));
+        assertEquals(7, FieldControls.previous(List.of(7), 7));
+        assertEquals(7, FieldControls.previous(List.of(7), 99));
+    }
+
+    @Test
+    void cycleBackWhileOffOnlyChangesTheSelection() {
+        controls.cycleBack();
+        assertEquals(8, selected);
+        assertEquals(1, saves);
+        assertTrue(sent.isEmpty());
+        assertEquals("Preset: FAST 2×", lastShown());
+    }
+
+    @Test
+    void cycleBackWrapsFromFirstToLast() {
+        selected = 1;
+        controls.cycleBack();
+        assertEquals(32, selected);
+        assertEquals("Preset: FAST 8×", lastShown());
+        controls.cycleBack();
+        assertEquals(16, selected);
+        controls.cycle();
+        assertEquals(32, selected);
+    }
+
+    @Test
+    void cycleBackFromSelectionNotInListGoesToLast() {
+        settings(List.of(2, 8));
+        selected = 16;
+        controls.cycleBack();
+        assertEquals(8, selected);
+        assertEquals("Preset: FAST 2×", lastShown());
+    }
+
+    @Test
+    void cycleBackWhileOnAlsoRequestsTheNewRate() {
+        controls.toggle();
+        accept(last());
+        controls.cycleBack();
+        assertEquals(8, selected);
+        assertEquals(new Sent(true, 8, 2), last());
+        assertEquals("Preset: FAST 2×", lastShown());
+    }
+
+    @Test
+    void cycleBackWithSingleEntryStaysOnIt() {
+        settings(List.of(8));
+        selected = 8;
+        controls.cycleBack();
+        assertEquals(8, selected);
+        assertEquals(0, saves, "an unchanged selection is not written to the config");
+        assertEquals("Preset: FAST 2×", lastShown());
+    }
+
+    @Test
+    void cycleBackWithEmptyListOrNoSettingsOnlyShowsAMessage() {
+        settings(List.of());
+        controls.cycleBack();
+        assertEquals(16, selected);
+        assertEquals(0, saves);
+        assertTrue(sent.isEmpty());
+        assertEquals("No speed presets are usable on this server", lastShown());
+        state.onLogout();
+        state.onLogin(ME, OVERWORLD);
+        controls.cycleBack();
+        assertEquals("Local Field Time is not available on this server", lastShown());
+        assertEquals(0, saves);
+    }
+
     // ---- replies ----
 
     @Test
