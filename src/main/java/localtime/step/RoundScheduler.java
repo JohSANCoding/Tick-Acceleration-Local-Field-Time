@@ -30,6 +30,10 @@ import java.util.Objects;
  * <p><b>Dropping.</b> {@link Stepper#stillEligible} is asked immediately before every extra step. The first time it
  * answers false, the target is dropped for the rest of the outer tick and is never asked again.
  *
+ * <p><b>Slots, not steps.</b> Each kept target has one slot per round. {@link Stepper#step} may decline to run a step in
+ * a round while keeping the target (for example an entity riding a vehicle, whose step comes from the vehicle), so the
+ * counts here ({@link #runExtraRounds()}'s result) are slots run, not simulation steps.
+ *
  * <p><b>New targets wait.</b> While rounds run, {@link Group#add} refuses every target, so anything created by a step
  * takes no extra steps in this outer tick.
  *
@@ -57,7 +61,11 @@ public final class RoundScheduler {
          */
         boolean stillEligible(T target);
 
-        /** Runs exactly one simulation step of {@code target}. */
+        /**
+         * Runs the slot of {@code target} in the current round. Normally that is one simulation step, but a bridge may
+         * decline (run nothing) in a given round without dropping the target; the scheduler cannot tell the
+         * difference, so its counts are counts of slots run, not of simulation steps.
+         */
         void step(T target);
     }
 
@@ -105,8 +113,9 @@ public final class RoundScheduler {
     /**
      * Runs rounds 2, 3, ... until no target is due, then forgets every target (whether or not the rounds completed).
      *
-     * @return the number of extra steps run, or {@link #REFUSED} if called while rounds are already running (nothing
-     *         is run and nothing is forgotten in that case)
+     * @return the number of slots run ({@link Stepper#step} calls), or {@link #REFUSED} if called while rounds are
+     *         already running (nothing is run and nothing is forgotten in that case). A slot may decline, so this is an
+     *         upper bound on the extra simulation steps, not their count; the bridge keeps the real count.
      */
     public int runExtraRounds() {
         if (running) {

@@ -143,11 +143,21 @@ correspondence.
       clients, client-side state model
   W2b Client input and presentation: G and V         p2
       key mappings, HUD line, radius ring
-  W3  Players: air, food, effects, movement,         p5
-      mining, combat
-  W4  World: block entities, random ticks,           p4
-      scheduled block and fluid queues, save,
-      unload and reload
+  W3a Players, server side: air, food, effects,      p5
+      fire, item use, attack recovery, hurt
+      immunity and the mining clock on the local
+      clock for an unmounted player
+  W3b Players, client side: movement, client         p5
+      mining, movement validation, mounted
+      players. Needs two real clients on a
+      dedicated server to verify
+  W4a World: block entities, and the block           p4
+      entities that read the world clock
+  W4b World: random ticks                            p4
+  W4c World: scheduled block and fluid queues,       p4
+      save, unload and reload
+  W4d Entities that read the world clock (mob AI     p3, p4
+      timers), adapted read by read
   W5  Limits: overload protection, profiling,        p5, p6
       remaining page 6 fixtures, multiplayer
       latency suite

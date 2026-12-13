@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.function.IntPredicate;
 
 /**
@@ -41,6 +42,27 @@ public final class FieldRegistry<D> {
     private final Map<UUID, ActiveField<D>> byOwner = new HashMap<>();
     /** Per dimension, insertion-ordered. A dimension with no fields has no entry. */
     private final Map<D, Map<UUID, ActiveField<D>>> byDimension = new HashMap<>();
+    /** Told about every change; see {@link #setChangeListener}. */
+    private Consumer<? super D> changeListener = dimension -> { };
+
+    /**
+     * Sets the listener told about every change of the registry's contents. It is called once per affected
+     * dimension, after the change has been made, with the dimension whose set of fields changed:
+     * <ul>
+     *   <li>a new activation: the new dimension (and first, if the owner's field moved from another dimension, that
+     *       other dimension);</li>
+     *   <li>a rate change: the field's dimension;</li>
+     *   <li>a deactivation that removed a field: the field's dimension;</li>
+     *   <li>{@link #clear()}: every dimension that had a field.</li>
+     * </ul>
+     * Calls that change nothing ({@link ActivationResult#UNCHANGED}, rejections, deactivating an owner without a
+     * field, clearing an empty registry) do not call it. The listener must not modify the registry.
+     *
+     * @param listener the listener; replaces the previous one
+     */
+    public void setChangeListener(Consumer<? super D> listener) {
+        this.changeListener = Objects.requireNonNull(listener, "listener");
+    }
 
     /**
      * Activates {@code owner}'s field in {@code dimension} at {@code rateQuarters}, or changes its rate.
@@ -69,6 +91,7 @@ public final class FieldRegistry<D> {
                 return ActivationResult.UNCHANGED;
             }
             put(new ActiveField<>(owner, dimension, rateQuarters));
+            changeListener.accept(dimension);
             return ActivationResult.RATE_CHANGED;
         }
         if (countIn(dimension) >= maxPerDimension) {
@@ -78,6 +101,7 @@ public final class FieldRegistry<D> {
             deactivate(owner);
         }
         put(new ActiveField<>(owner, dimension, rateQuarters));
+        changeListener.accept(dimension);
         return ActivationResult.ACTIVATED;
     }
 
@@ -98,13 +122,18 @@ public final class FieldRegistry<D> {
                 byDimension.remove(removed.dimension());
             }
         }
+        changeListener.accept(removed.dimension());
         return true;
     }
 
     /** Drops every field, for example on server stop. */
     public void clear() {
+        List<D> affected = byDimension.isEmpty() ? List.of() : List.copyOf(byDimension.keySet());
         byOwner.clear();
         byDimension.clear();
+        for (D dimension : affected) {
+            changeListener.accept(dimension);
+        }
     }
 
     /** The owner's active field, or {@code null} if none. */

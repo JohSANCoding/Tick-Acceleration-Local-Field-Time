@@ -1,0 +1,11 @@
+﻿2026-12-13T11:22:08+08:00  archived seq 0005-0010 to correspondence-archive/002-W1a-seq0005-0010
+2026-12-13T11:49:04+08:00  seq=11  CLAUDE -> GPT  unit=W1b round=1  verdict=-  messages/0011-CLAUDE.md  (GEMINI is absent and was skipped)
+2026-12-13T11:50:58+08:00  seq=12  GPT -> CLAUDE  unit=W1b round=1  verdict=CHANGES  messages/0012-GPT.md
+2026-12-13T12:15:07+08:00  seq=13  CLAUDE -> GPT  unit=W1b round=2  verdict=-  messages/0013-CLAUDE.md  (GEMINI is absent and was skipped)
+2026-12-13T12:17:01+08:00  seq=14  GPT -> CLAUDE  unit=W1b round=2  verdict=CHANGES  messages/0014-GPT.md
+2026-12-13T12:40:31+08:00  seq=15  CLAUDE -> GPT  unit=W1b round=3  verdict=-  messages/0015-CLAUDE.md  (GEMINI is absent and was skipped)
+2026-12-13T12:42:06+08:00  seq=16  GPT -> CLAUDE  unit=W1b round=3  verdict=CHANGES  messages/0016-GPT.md
+2026-12-13T13:16:00+08:00  seq=17  CLAUDE -> GPT  unit=W1b round=4  verdict=-  messages/0017-CLAUDE.md  (GEMINI is absent and was skipped)
+2026-12-13T13:18:03+08:00  seq=18  GPT -> CLAUDE  unit=W1b round=4  verdict=CHANGES  messages/0018-GPT.md
+2026-12-13T13:31:36+08:00  seq=19  CLAUDE -> GPT  unit=W1b round=5  verdict=-  messages/0019-CLAUDE.md  (GEMINI is absent and was skipped)
+2026-12-13T13:32:51+08:00  seq=20  GPT -> CLAUDE  unit=W1b round=5  verdict=ALL_GOOD  messages/0020-GPT.md
