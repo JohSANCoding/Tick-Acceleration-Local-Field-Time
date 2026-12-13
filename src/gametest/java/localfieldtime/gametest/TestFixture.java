@@ -43,6 +43,11 @@ import net.minecraft.world.phys.Vec3;
  * mock player on the real operator list, so the production authority check runs unchanged.
  */
 final class TestFixture {
+    /** Ticks {@link #assertFootprintTicking} waits at full speed before it starts pausing; most waits end sooner. */
+    private static final int NOT_READY_FREE_TICKS = 50;
+    /** Real time the server thread pauses on each later tick the footprint is not ready. */
+    private static final long NOT_READY_PAUSE_MS = 10;
+
     final GameTestHelper helper;
     final MinecraftServer server;
     final FieldManager manager;
@@ -50,6 +55,7 @@ final class TestFixture {
     private final List<Entity> entities = new ArrayList<>();
     private final List<ChunkPos> forcedChunks = new ArrayList<>();
     private final Set<ChunkPos> footprint = new LinkedHashSet<>();
+    private int notReadyTicks;
     private final List<Runnable> cleanupActions = new ArrayList<>();
     /** Where the probes send the cancellation of each task registered during this test. */
     private final Consumer<Runnable> cancellations = this::onCleanup;
@@ -248,9 +254,26 @@ final class TestFixture {
         }
         ServerLevel level = level();
         for (ChunkPos c : footprint) {
-            if (!level.shouldTickBlocksAt(c.toLong()) || !level.isPositionEntityTicking(c.getWorldPosition())) {
+            // Vanilla ticks a block entity only once its chunk's entities are loaded (LevelChunk.isTicking).
+            if (!level.shouldTickBlocksAt(c.toLong()) || !level.areEntitiesLoaded(c.toLong())
+                    || !level.isPositionEntityTicking(c.getWorldPosition())) {
+                if (++notReadyTicks > NOT_READY_FREE_TICKS) {
+                    pauseForLoading();
+                }
                 helper.fail("waiting for chunk " + c + " of the test's footprint to tick");
             }
+        }
+    }
+
+    /**
+     * Gives the asynchronous chunk and entity loading some real time once a wait has become long: the GameTest server
+     * runs ticks back to back, so a wait bounded in ticks alone can end before a loaded machine loads.
+     */
+    private static void pauseForLoading() {
+        try {
+            Thread.sleep(NOT_READY_PAUSE_MS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 
