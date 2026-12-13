@@ -19,7 +19,10 @@
     "ServerLevelRandomTickMixin",
     "ServerGamePacketListenerImplMixin",
     "ServerPlayerGameModeMixin",
-    "LivingEntityLerpMixin"
+    "LivingEntityLerpMixin",
+    "LevelTicksMixin",
+    "ServerLevelScheduledTickMixin",
+    "RedstoneTorchBlockMixin"
   ],
   "client": [
     "client.ClientLevelMixin",

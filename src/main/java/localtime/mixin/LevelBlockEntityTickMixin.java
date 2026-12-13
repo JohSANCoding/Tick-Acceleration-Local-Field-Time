@@ -36,7 +36,11 @@ public abstract class LevelBlockEntityTickMixin {
 
     @Inject(method = "tickBlockEntities()V", at = @At("HEAD"), require = 1, allow = 1)
     private void localtime$beginBlockEntities(CallbackInfo ci) {
-        this.localtime$roundOneStepper = BlockEntityStepper.forLevel((Level) (Object) this);
+        BlockEntityStepper stepper = BlockEntityStepper.forLevel((Level) (Object) this);
+        this.localtime$roundOneStepper = stepper;
+        if (stepper != null) {
+            stepper.beginRoundOne(); // W4c, S10: tickers added from now on miss round one
+        }
     }
 
     @WrapWithCondition(

@@ -182,8 +182,12 @@ public final class LevelStepper {
     private final RoundScheduler.Group<Member> entities;
     /** Unit W4a: the block-entity phase group, added to the scheduler after the entity group. */
     private final BlockEntityStepper blockEntities;
-    /** Unit W4b: the random-tick phase group, the scheduler's first (vanilla: random ticks before entities). */
+    /** Unit W4b: the random-tick phase group (vanilla: random ticks after scheduled ticks, before entities). */
     private final RandomTickStepper randomTicks;
+    /** Unit W4c: the scheduled-block and scheduled-fluid phase groups, the scheduler's first two. */
+    private final ScheduledTickStepper scheduledTicks;
+    /** Unit W4c, rule S6: the block-event phase group, after random ticks and before entities. */
+    private final BlockEventStepper blockEvents;
 
     /** Phase (1 to 3) of each root entity inside a field; absent means 0. Never saved. */
     private final Reference2IntOpenHashMap<Entity> phases = new Reference2IntOpenHashMap<>();
@@ -208,7 +212,11 @@ public final class LevelStepper {
     private LevelStepper(ServerLevel level) {
         this.level = level;
         this.access = (StepLevel) level;
-        this.randomTicks = new RandomTickStepper(level, scheduler); // W4b: registered first, so it runs first
+        // Phase groups in vanilla's order (W4c, rule S9): scheduled blocks, scheduled fluids, random ticks, block
+        // events, entities, block entities (then the late block-entity tickers of rule S10).
+        this.scheduledTicks = new ScheduledTickStepper(level, scheduler);
+        this.randomTicks = new RandomTickStepper(level, scheduler);
+        this.blockEvents = new BlockEventStepper(level, scheduler, scheduledTicks);
         this.entities = scheduler.addGroup("entities", new RoundScheduler.Stepper<>() {
             @Override
             public boolean stillEligible(Member target) {
@@ -228,9 +236,20 @@ public final class LevelStepper {
         return blockEntities;
     }
 
-    /** Unit W4b: this level's random-tick stepper (the scheduler's first phase group). */
+    /** Unit W4b: this level's random-tick stepper. */
     RandomTickStepper randomTicks() {
         return randomTicks;
+    }
+
+    /** Unit W4c: this level's scheduled-tick stepper. */
+    ScheduledTickStepper scheduledTicks() {
+        return scheduledTicks;
+    }
+
+    /** Unit W4c: block events run in extra rounds in {@code level}'s current (or last) tick; 0 without a stepper. */
+    public static int extraBlockEvents(ServerLevel level) {
+        LevelStepper stepper = ((StepLevel) level).localtime$stepper();
+        return stepper == null ? 0 : stepper.blockEvents.ran();
     }
 
     /** Registers the game-bus listeners. Called once from the mod constructor. */
@@ -247,6 +266,7 @@ public final class LevelStepper {
         LevelStepper stepper = access.localtime$stepper();
         if (index.isEmpty()) {
             if (stepper != null) {
+                stepper.scheduledTicks.dispose(); // W4c, S8: no hook stays attached to the level's queues
                 access.localtime$setStepper(null); // drops every phase and all per-tick state of this level
             }
             return;
@@ -324,6 +344,8 @@ public final class LevelStepper {
         dropStalePhases(planned);
         blockEntities.begin(index);
         randomTicks.begin(index, blockEntities); // after the field clocks have advanced
+        scheduledTicks.begin(index, blockEntities); // W4c: also after the field clocks have advanced
+        blockEvents.begin();
     }
 
     /** Forgets this tick's plans and members; pooled records drop their entity references. */
@@ -663,8 +685,15 @@ public final class LevelStepper {
                 }
             }
         } finally {
-            vanillaBody = null;
-            resetTick();
+            try {
+                // W4c, S5: after the scheduler has returned from the last round, so after everything any group
+                // scheduled; gated on this tick's driver, never on the tick-rate manager read now (finding F3).
+                scheduledTicks.rebase();
+            } finally {
+                blockEntities.endTick();
+                vanillaBody = null;
+                resetTick();
+            }
         }
     }
 
