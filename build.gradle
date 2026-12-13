@@ -57,7 +57,9 @@ neoForge {
             type = "gameTestServer"
             // Runs the tests whose id matches "<namespace>:*"; the namespace is the mod id unless
             // -PgameTestNamespaces=<namespace> names another one (the compatibility and benchmark runs).
-            programArguments.addAll '--tests', "${project.findProperty('gameTestNamespaces') ?: project.mod_id}:*"
+            // -PgameTests=<pattern> gives the whole pattern instead, for example "localfieldtime:fieldgametests.*".
+            programArguments.addAll '--tests', (project.findProperty('gameTests') ?:
+                    "${project.findProperty('gameTestNamespaces') ?: project.mod_id}:*")
             // An injector that applies fewer times than its 'expect' is an error in this run. Hooks that are
             // 'require = 0' for the sake of other mods (see ServerGamePacketListenerImplMixin) are still checked here.
             systemProperty 'mixin.debug.countInjections', 'true'
