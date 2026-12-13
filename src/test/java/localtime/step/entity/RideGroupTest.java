@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
-/** Unit W3c, rule R1: which groups are player groups. */
+/** Which groups are player groups. */
 class RideGroupTest {
     /** A rider tree node. */
     private static final class Node {

@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-/** Unit W3b, rule C2: the entity clocks and drawing relative to the client's rate. */
+/** The entity clocks and drawing relative to the client's rate. */
 class RelativeEntityClockTest {
     private static final double EPS = 1e-6;
     private static final int F = 10;
@@ -78,9 +78,9 @@ class RelativeEntityClockTest {
     }
 
     /**
-     * Review point 3 of W3b round 1: three client ticks at 4/16 put an outside arrow 0.75 of a step ahead; when the
-     * client goes to 4/32 the drawing continues from there instead of starting at zero again. Also further increases
-     * of the client's rate between presets (exact conversions), for lead and lag drawing.
+     * Three client ticks at 4/16 put an outside arrow 0.75 of a step ahead; when the client goes to 4/32 the drawing
+     * continues from there instead of starting at zero again. Also further increases of the client's rate between
+     * presets (exact conversions), for lead and lag drawing.
      */
     @ParameterizedTest
     @ValueSource(strings = {"4:16,16,16,32", "4:16,32", "4:4,16", "4:8,32", "1:2,8", "2:4,32", "4:16,16,16,16,32",
@@ -126,8 +126,8 @@ class RelativeEntityClockTest {
     /**
      * A falling client rate converts with rounding down: lead drawing may step back by less than one tick's share of a
      * step at the new base ({@code 1 / newBase}), never more. Lag drawing never steps back. The entity stays slow
-     * against the new rate: a lead-drawn projectile that stops being slow starts from its simulated position, as in
-     * W6a (see {@link #neverBackwardsAtAnyClientRate}).
+     * against the new rate: a lead-drawn projectile that stops being slow starts from its simulated position (see
+     * {@link #neverBackwardsAtAnyClientRate}).
      */
     @ParameterizedTest
     @ValueSource(strings = {"1:16,16,16,16,16,16,16,16,16,16,16,16,16,4", "4:32,32,32,16", "2:32,32,32,8", "1:8,8,8,2",
@@ -237,8 +237,8 @@ class RelativeEntityClockTest {
     }
 
     /**
-     * Steady slow rates and drops from a fast or equal rate to a slow one (as W6a's own test at base 4). A lead-drawn
-     * projectile that goes from slow to fast is not covered: as in W6a, its first fast tick starts from its simulated
+     * Steady slow rates and drops from a fast or equal rate to a slow one (as {@code EntityClockTest} at base 4). A
+     * lead-drawn projectile that goes from slow to fast is not covered: its first fast tick starts from its simulated
      * position, up to one step behind the lead it was drawn at.
      */
     @ParameterizedTest

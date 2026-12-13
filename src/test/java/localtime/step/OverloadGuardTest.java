@@ -8,7 +8,7 @@ import localtime.client.text.EnUs;
 import localtime.client.text.Message;
 import org.junit.jupiter.api.Test;
 
-/** Unit W5a, rule O2: the overload window. */
+/** The overload window. */
 class OverloadGuardTest {
     private static final long MS = 1_000_000L;
     private static final long BUDGET = 30 * MS;

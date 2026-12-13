@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-/** Unit W3d, rules M1 to M5: the accumulator's arithmetic. */
+/** The mining progress accumulator's arithmetic. */
 class MiningProgressTest {
     /** Dirt with a stone shovel on the ground: 4 / 0.5 / 30 per step. */
     private static final float GROUND = 4.0F / 0.5F / 30.0F;
@@ -108,7 +108,7 @@ class MiningProgressTest {
         assertEquals(v, p.value());
     }
 
-    /** Rule M5: STOP hands the active break's progress to the delayed break; later steps add to the delayed copy. */
+    /** STOP hands the active break's progress to the delayed break; later steps add to the delayed copy. */
     @Test
     void handOverToTheDelayedBreak() {
         MiningProgress active = new MiningProgress();
@@ -126,7 +126,7 @@ class MiningProgressTest {
         assertFalse(delayed.isTracked(), "an untracked break hands over an untracked one");
     }
 
-    /** Rule M4: the slack is one budget per tick, applied to the accumulated value at the current speed. */
+    /** The slack is one budget per tick, applied to the accumulated value at the current speed. */
     @Test
     void slackOncePerTickAcrossStops() {
         AllowanceWindow w = new AllowanceWindow();
@@ -158,10 +158,10 @@ class MiningProgressTest {
     }
 
     /**
-     * Review round 2 (the reviewer's sequence, 1/4x): break B is started on the ground while break A is delayed. On
-     * A's three clock calls B is sampled on each (on the ground), then four calls in the air: START's sample plus 3 on
-     * the ground and 4 in the air, 4 x 0.2667 + 4 x 0.0533 = 1.28, each step at its own speed. Crediting the three
-     * calls later at the air speed would give 1 x 0.2667 + 7 x 0.0533 = 0.64, under 0.7.
+     * At 1/4x, break B is started on the ground while break A is delayed. On A's three clock calls B is sampled on each
+     * (on the ground), then four calls in the air: START's sample plus 3 on the ground and 4 in the air,
+     * 4 x 0.2667 + 4 x 0.0533 = 1.28, each step at its own speed. Crediting the three calls later at the air speed
+     * would give 1 x 0.2667 + 7 x 0.0533 = 0.64, under 0.7.
      */
     @Test
     void everyClockCallIsSampledAtItsOwnSpeed() {
@@ -209,7 +209,7 @@ class MiningProgressTest {
     }
 
     /**
-     * Review fix B: a break belongs to the block type it was tracked on. Abandoned, it is untracked and cannot be
+     * A break belongs to the block type it was tracked on. Abandoned, it is untracked and cannot be
      * started again (no re-seeding with credit from its old start) until a new START resets it.
      */
     @Test
@@ -237,7 +237,7 @@ class MiningProgressTest {
         assertTrue(p.isOn(planks));
     }
 
-    /** The old W3b signature still agrees with vanilla's product (it is now the accumulator's constant-speed case). */
+    /** The constant-speed signature of {@code slackNeeded} agrees with the accumulator's. */
     @Test
     void oldSignatureIsTheConstantSpeedCase() {
         for (int elapsed = 0; elapsed < 5; elapsed++) {

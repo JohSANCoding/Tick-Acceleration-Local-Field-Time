@@ -51,7 +51,7 @@ class LangFileTest {
                 "localtime.rejected.not_authorised", "localtime.rejected.rate_not_usable",
                 "localtime.rejected.dimension_full", "localtime.rejected.stale",
                 "localtime.rejected.not_alive",
-                // W5a: sent by the server (FieldManager, OverloadGuard.MESSAGE_KEY), translated by the client
+                // Sent by the server (FieldManager, OverloadGuard.MESSAGE_KEY), translated by the client
                 "localtime.overload.switched_off",
                 // ConfigScreens: the built-in config screen's title and the two file sections
                 "localtime.configuration.title",

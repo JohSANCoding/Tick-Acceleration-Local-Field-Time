@@ -18,7 +18,7 @@ class ConfigChecksTest {
         return ConfigChecks.isWholeInRange(v, 1, Integer.MAX_VALUE);
     }
 
-    /** W5a, rule O3: overloadBudgetMs, a whole number of milliseconds from 0 (off) to 1000; default 30. */
+    /** overloadBudgetMs, a whole number of milliseconds from 0 (off) to 1000; default 30. */
     private static boolean overloadBudget(Object v) {
         return ConfigChecks.isWholeInRange(v, ServerConfig.MIN_OVERLOAD_BUDGET_MS, ServerConfig.MAX_OVERLOAD_BUDGET_MS);
     }

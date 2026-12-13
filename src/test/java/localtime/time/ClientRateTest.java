@@ -13,7 +13,7 @@ class ClientRateTest {
         ClientRate.reset();
     }
 
-    /** Rule C1: one client tick per local step, so 20 * rate / 4 client ticks a second. */
+    /** One client tick per local step, so 20 * rate / 4 client ticks a second. */
     @Test
     void tickLengthForEachPreset() {
         assertEquals(200.0F, ClientRate.tickMillis(50.0F, 1), "1/4x: 5 ticks a second");
@@ -26,7 +26,7 @@ class ClientRateTest {
         assertEquals(50.0F, ClientRate.tickMillis(50.0F, ClientRate.quarters()), "no field: vanilla");
     }
 
-    /** Rule C3: vanilla's 3 steps last 150 ms at every client rate. */
+    /** Vanilla's 3 steps last 150 ms at every client rate. */
     @Test
     void interpolationOfThreeStepsAtEachPreset() {
         int[] rates = {1, 2, 4, 8, 16, 32};
@@ -52,7 +52,7 @@ class ClientRateTest {
     }
 
     /**
-     * Rule C3 per entity (review point 3): for every pair of preset rates, vanilla's final 3 steps are consumed over
+     * Per entity: for every pair of preset rates, vanilla's final 3 steps are consumed over
      * about vanilla's 150 ms. An entity's tick is called {@code 5 * min(entityRate, clientRate)} times a second; the
      * scaled steps at that frequency stay within one call of 150 ms.
      */
