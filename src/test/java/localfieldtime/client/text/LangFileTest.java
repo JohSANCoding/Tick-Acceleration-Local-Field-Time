@@ -40,7 +40,7 @@ class LangFileTest {
     void enUsHasExactlyTheKeysTheClientUses() {
         Set<String> expected = new TreeSet<>(Set.of(
                 // ControlKeys
-                "key.categories.localfieldtime", "key.localfieldtime.toggle", "key.localfieldtime.cycle",
+                "key.category.localfieldtime.controls", "key.localfieldtime.toggle", "key.localfieldtime.cycle",
                 // HudLine
                 "localfieldtime.hud.own.fast", "localfieldtime.hud.own.slow",
                 "localfieldtime.hud.other.fast", "localfieldtime.hud.other.slow",
@@ -65,6 +65,6 @@ class LangFileTest {
             expected.add("localfieldtime.configuration." + key);
         }
         assertEquals(expected, new TreeSet<>(EnUs.entries().keySet()));
-        assertEquals("Local Field Time", EnUs.entries().get("key.categories.localfieldtime"));
+        assertEquals("Local Field Time", EnUs.entries().get("key.category.localfieldtime.controls"));
     }
 }

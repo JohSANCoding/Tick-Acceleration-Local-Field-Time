@@ -21,6 +21,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
+import net.minecraft.util.profiling.Profiler;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
@@ -168,7 +169,7 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         int maxZ = SectionPos.blockToSectionCoord(Mth.floor(f.z() + r)) + 1;
         for (int x = minX; x <= maxX; x++) {
             for (int z = minZ; z <= maxZ; z++) {
-                long key = ChunkPos.asLong(x, z);
+                long key = ChunkPos.pack(x, z);
                 if (steps == 0) {
                     zeroChunks.add(key);
                 } else if (fastChunks.get(key) < steps) {
@@ -355,7 +356,7 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
                 rest);
         for (int i = 0, n = rest.size(); i < n; i++) {
             ScheduledTick<T> t = rest.get(i); // over the limit: back where it was, unchanged
-            long key = ChunkPos.asLong(t.pos());
+            long key = ChunkPos.pack(t.pos());
             LevelChunkTicks<T> container = queue.localfieldtime$containers().get(key);
             if (container != null) {
                 container.schedule(t);
@@ -370,10 +371,10 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
                     "Local Field Time: scheduled-tick queue busy in an extra round; {} entries put back",
                     candidates.size());
             for (ScheduledTick<T> t : candidates) {
-                LevelChunkTicks<T> container = queue.localfieldtime$containers().get(ChunkPos.asLong(t.pos()));
+                LevelChunkTicks<T> container = queue.localfieldtime$containers().get(ChunkPos.pack(t.pos()));
                 if (container != null) {
                     container.schedule(t);
-                    publishHead(queue, ChunkPos.asLong(t.pos()), container);
+                    publishHead(queue, ChunkPos.pack(t.pos()), container);
                 }
             }
             candidates.clear();
@@ -381,7 +382,7 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         }
         toRun.addAll(candidates);
         candidates.clear();
-        ProfilerFiller profiler = level.getProfiler();
+        ProfilerFiller profiler = Profiler.get();
         profiler.push("localfieldtimeScheduled");
         boolean savedHandling = access.localfieldtime$handlingTick();
         access.localfieldtime$setHandlingTick(true);

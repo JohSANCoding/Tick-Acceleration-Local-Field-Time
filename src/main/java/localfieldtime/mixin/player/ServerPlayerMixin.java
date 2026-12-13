@@ -7,14 +7,12 @@ import localfieldtime.step.player.AllowanceWindow;
 import localfieldtime.step.player.PlayerStepState;
 import localfieldtime.step.player.PlayerStepper;
 import localfieldtime.step.player.StepPlayer;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.level.ServerPlayerGameMode;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -28,11 +26,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ServerPlayer.class)
 public abstract class ServerPlayerMixin extends Player implements StepPlayer {
-    @Shadow
-    private int spawnInvulnerableTime;
-
-    private ServerPlayerMixin(Level level, BlockPos pos, float yRot, GameProfile profile) {
-        super(level, pos, yRot, profile); // never called: a mixin's constructor is not merged
+    private ServerPlayerMixin(Level level, GameProfile profile) {
+        super(level, profile); // never called: a mixin's constructor is not merged
     }
 
     /**
@@ -69,11 +64,6 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
     @Override
     public void localfieldtime$clearStepState() {
         this.localfieldtime$state = null;
-    }
-
-    @Override
-    public void localfieldtime$advanceSpawnInvulnerability() {
-        this.spawnInvulnerableTime--;
     }
 
     @Override
@@ -121,19 +111,6 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
         }
     }
 
-    /** The only write of {@code spawnInvulnerableTime--} in {@code tick()}: skipped on a 0-step tick. */
-    @WrapOperation(
-            method = "tick()V",
-            at = @At(value = "FIELD", opcode = Opcodes.PUTFIELD,
-                    target = "Lnet/minecraft/server/level/ServerPlayer;spawnInvulnerableTime:I"),
-            require = 1,
-            allow = 1)
-    private void localfieldtime$spawnInvulnerability(ServerPlayer self, int value, Operation<Void> original) {
-        if (this.localfieldtime$state == null || PlayerStepper.stepsThisTick(self) != 0) {
-            original.call(self, value);
-        }
-    }
-
     /** The only write of {@code invulnerableTime--} in {@code tick()}: skipped on a 0-step tick. */
     @WrapOperation(
             method = "tick()V",
@@ -177,6 +154,8 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
             allow = 1)
     private int localfieldtime$locationPollClock(ServerPlayer self, Operation<Integer> original) {
         PlayerStepState s = this.localfieldtime$state;
-        return s != null && PlayerStepper.pollsOnServerClock(self, s) ? self.server.getTickCount() : original.call(self);
+        return s != null && PlayerStepper.pollsOnServerClock(self, s)
+                ? self.level().getServer().getTickCount()
+                : original.call(self);
     }
 }

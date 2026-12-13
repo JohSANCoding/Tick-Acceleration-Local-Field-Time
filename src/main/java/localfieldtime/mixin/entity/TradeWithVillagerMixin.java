@@ -2,7 +2,7 @@ package localfieldtime.mixin.entity;
 
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.behavior.TradeWithVillager;
-import net.minecraft.world.entity.npc.Villager;
+import net.minecraft.world.entity.npc.villager.Villager;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
@@ -15,11 +15,13 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 @Mixin(TradeWithVillager.class)
 public abstract class TradeWithVillagerMixin {
     @ModifyArg(
-            method = "tick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/npc/Villager;J)V",
+            method = "tick(Lnet/minecraft/server/level/ServerLevel;"
+                    + "Lnet/minecraft/world/entity/npc/villager/Villager;J)V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/entity/npc/Villager;gossip("
-                            + "Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/npc/Villager;J)V"),
+                    target = "Lnet/minecraft/world/entity/npc/villager/Villager;gossip("
+                            + "Lnet/minecraft/server/level/ServerLevel;"
+                            + "Lnet/minecraft/world/entity/npc/villager/Villager;J)V"),
             index = 2,
             require = 1,
             allow = 1)

@@ -122,13 +122,13 @@ public final class PlayerDecisions {
      * leaves the stored phase) and returns the final number of steps.
      */
     static int useDecision(ServerPlayer player, PlayerStepState s) {
-        int tick = player.server.getTickCount();
+        int tick = player.level().getServer().getTickCount();
         if (s.isPending(tick)) {
             // A riding player's decision is committed only by its group's plan (useGroupDecision), at the group's first
             // visit in round one; reached here first (no plan for its group: it boarded after the snapshot, or the
             // root was not ticked) it is ordinary.
             s.resolve(tick, eligibleGroup(player) && !player.isPassenger()
-                    && player.serverLevel().tickRateManager().runsNormally(), null, player);
+                    && player.level().tickRateManager().runsNormally(), null, player);
         }
         return s.stepsAt(tick);
     }
@@ -142,10 +142,10 @@ public final class PlayerDecisions {
         if (s == null) {
             return 1;
         }
-        int tick = player.server.getTickCount();
+        int tick = player.level().getServer().getTickCount();
         if (s.isPending(tick)) {
             s.resolve(tick, eligibleGroup(player) && player.isPassenger()
-                    && player.serverLevel().tickRateManager().runsNormally(), player.getVehicle(),
+                    && player.level().tickRateManager().runsNormally(), player.getVehicle(),
                     player.getRootVehicle());
         }
         return s.stepsAt(tick);
@@ -162,7 +162,7 @@ public final class PlayerDecisions {
     public static void stopItems(ServerPlayer player) {
         PlayerStepState s = ((StepPlayer) player).localfieldtime$stepState();
         if (s != null) {
-            s.stop(player.server.getTickCount());
+            s.stop(player.level().getServer().getTickCount());
         }
     }
 }

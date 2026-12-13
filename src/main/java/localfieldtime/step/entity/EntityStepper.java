@@ -342,8 +342,8 @@ public final class EntityStepper {
     }
 
     /**
-     * Round one: runs vanilla's own per-entity body for one entity vanilla visits, or skips it (only the discard rule),
-     * and gives entities with two or more steps their slot. Records no step: the dispatch rule does that.
+     * Round one: runs vanilla's own per-entity body for one entity vanilla visits, or skips it (nothing runs), and
+     * gives entities with two or more steps their slot. Records no step: the dispatch rule does that.
      */
     private void roundOne(Entity entity) {
         Consumer<Entity> vanilla = vanillaBody;
@@ -366,13 +366,11 @@ public final class EntityStepper {
         if (plan.steps == 0) {
             if (isRiding(entity) || plan.root != entity) {
                 hold(m);
-                skipStep(entity);
             } else if (eligible(entity)) {
                 if (plan.state == UNRESOLVED) {
                     commit(plan); // vanilla would dispatch it now: its zero is consumed without any callback
                 }
                 hold(m);
-                skipStep(entity);
             } else {
                 vanilla.accept(entity); // vanilla's policy for a frozen or out-of-range entity; nothing committed
             }
@@ -381,7 +379,6 @@ public final class EntityStepper {
         queue(m);
         if (!isRiding(entity) && m.lastRound >= ROUND_ONE) {
             // Already stepped in round one (as a rider, before it was dismounted): no second despawn check.
-            skipStep(entity);
             return;
         }
         vanilla.accept(entity);
@@ -397,15 +394,13 @@ public final class EntityStepper {
         resolvePlayerPlan(plan);
         if (plan.steps == 0) {
             hold(m);
-            skipStep(entity);
             return;
         }
         if (entity != plan.player) {
             queue(m);
         }
         if (!isRiding(entity) && m.lastRound >= ROUND_ONE) {
-            skipStep(entity); // already stepped in round one (as a rider, before it was dismounted)
-            return;
+            return; // already stepped in round one (as a rider, before it was dismounted)
         }
         vanilla.accept(entity);
     }
@@ -454,17 +449,6 @@ public final class EntityStepper {
         if (!m.queued && m.plan.steps >= 2) {
             m.queued = true;
             entities.add(m, m.plan.steps);
-        }
-    }
-
-    /**
-     * Round one for an entity that takes no step now: no despawn check and no tick, but vanilla's discard rule (server
-     * policy, not simulation) still applies. Peaceful removal is in {@code checkDespawn}, so it waits for the next
-     * step.
-     */
-    private void skipStep(Entity entity) {
-        if (access.localfieldtime$shouldDiscard(entity)) {
-            entity.discard();
         }
     }
 
@@ -525,7 +509,7 @@ public final class EntityStepper {
                 && !level.tickRateManager().isEntityFrozen(root)
                 // The same chunk-ticket lookup vanilla's loop uses; it never loads a chunk.
                 && level.getChunkSource().chunkMap.getDistanceManager()
-                        .inEntityTickingRange(root.chunkPosition().toLong());
+                        .inEntityTickingRange(root.chunkPosition().pack());
     }
 
     /** Whether a passenger at any depth below {@code vehicle} is a player. */

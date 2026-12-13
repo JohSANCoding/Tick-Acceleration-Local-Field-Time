@@ -16,6 +16,7 @@ import net.minecraft.core.SectionPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.util.profiling.Profiler;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
@@ -46,7 +47,7 @@ public final class RandomTickStepper {
     private final RoundScheduler scheduler;
     private final RoundScheduler.Group<ChunkTarget> group;
     /** The extra draws' own random source. */
-    private final RandomSource draws = RandomSource.createNewThreadLocalInstance();
+    private final RandomSource draws = RandomSource.createThreadLocalInstance();
     /** Chunks recorded this tick, by packed position. */
     private final LongOpenHashSet recorded = new LongOpenHashSet();
     private final List<ChunkTarget> pool = new ArrayList<>();
@@ -154,7 +155,7 @@ public final class RandomTickStepper {
             return;
         }
         ChunkPos cp = chunk.getPos();
-        if (cp.x < minSx || cp.x > maxSx || cp.z < minSz || cp.z > maxSz) {
+        if (cp.x() < minSx || cp.x() > maxSx || cp.z() < minSz || cp.z() > maxSz) {
             return;
         }
         LevelChunkSection[] sections = chunk.getSections();
@@ -165,12 +166,12 @@ public final class RandomTickStepper {
             if (sy < minSy || sy > maxSy) {
                 continue;
             }
-            int s = index.maxOverSection(cp.x, sy, cp.z, stepsOf, RandomTickRule.NOT_COVERED);
+            int s = index.maxOverSection(cp.x(), sy, cp.z(), stepsOf, RandomTickRule.NOT_COVERED);
             if (s < 2) {
                 continue; // no field touches it, or none earns an extra round
             }
             if (target == null) {
-                if (!recorded.add(cp.toLong())) {
+                if (!recorded.add(cp.pack())) {
                     return; // already recorded this tick
                 }
                 target = nextTarget(chunk, randomTickSpeed);
@@ -193,8 +194,8 @@ public final class RandomTickStepper {
         }
         poolUsed++;
         t.chunk = chunk;
-        t.x = chunk.getPos().x;
-        t.z = chunk.getPos().z;
+        t.x = chunk.getPos().x();
+        t.z = chunk.getPos().z();
         t.speed = randomTickSpeed;
         t.count = 0;
         return t;
@@ -229,7 +230,7 @@ public final class RandomTickStepper {
         LevelChunkSection[] sections = chunk.getSections();
         int minX = SectionPos.sectionToBlockCoord(t.x);
         int minZ = SectionPos.sectionToBlockCoord(t.z);
-        ProfilerFiller profiler = level.getProfiler();
+        ProfilerFiller profiler = Profiler.get();
         for (int k = 0; k < t.count; k++) {
             if (t.sectionSteps[k] < round) {
                 continue; // no field touching this section earns this round: every draw would do nothing
@@ -261,11 +262,11 @@ public final class RandomTickStepper {
                 profiler.push("randomTick");
                 BlockState blockState = section.getBlockState(dx, dy, dz);
                 if (blockState.isRandomlyTicking()) {
-                    blockState.randomTick(level, pos, level.random);
+                    blockState.randomTick(level, pos, level.getRandom());
                 }
                 FluidState fluidState = blockState.getFluidState();
                 if (fluidState.isRandomlyTicking()) {
-                    fluidState.randomTick(level, pos, level.random);
+                    fluidState.randomTick(level, pos, level.getRandom());
                 }
                 profiler.pop();
             }

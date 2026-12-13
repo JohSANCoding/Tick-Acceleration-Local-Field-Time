@@ -8,6 +8,7 @@ import localfieldtime.field.FieldOverlap;
 import localfieldtime.mixin.client.AbstractArrowAccessor;
 import localfieldtime.time.ClientRate;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
@@ -15,9 +16,9 @@ import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.FireworkRocketEntity;
 import net.minecraft.world.entity.projectile.Projectile;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.entity.vehicle.VehicleEntity;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.phys.BlockHitResult;
@@ -102,6 +103,16 @@ public final class EntityPresentation {
         return clock != null && clock.altersDrawing() ? clock : null;
     }
 
+    /**
+     * Moves the extracted position of a root in lead mode along its velocity by the clock's shift. The renderer draws
+     * at the state's position minus the camera, so the clock's camera offset at 0 is minus that shift.
+     */
+    public static void shiftDrawnPosition(EntityRenderState state, EntityClock clock, float pt) {
+        state.x -= clock.cameraX(0.0, pt);
+        state.y -= clock.cameraY(0.0, pt);
+        state.z -= clock.cameraZ(0.0, pt);
+    }
+
     private static void tickEntity(ClientLevel level, List<Field> fields, int clientRate, Consumer<Entity> vanilla,
             Entity entity) {
         if (entity.isRemoved() || entity.isPassenger()) {
@@ -169,7 +180,7 @@ public final class EntityPresentation {
     }
 
     /**
-     * A firework rocket attached to an entity (an elytra boost). {@code isAttachedToEntity} is private; in 1.21.1
+     * A firework rocket attached to an entity (an elytra boost). {@code isAttachedToEntity} is private;
      * {@code shouldRender} at the rocket's own position equals {@code !isAttachedToEntity()}.
      */
     private static boolean attachedRocket(Entity root) {

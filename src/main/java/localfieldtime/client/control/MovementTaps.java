@@ -4,7 +4,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import localfieldtime.time.ClientRate;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.player.Input;
+import net.minecraft.client.player.ClientInput;
+import net.minecraft.world.entity.player.Input;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.MovementInputUpdateEvent;
 
@@ -21,7 +22,7 @@ public final class MovementTaps {
 
     public static void onKeyInput(InputEvent.Key event) {
         if (event.getAction() == PressQueue.PRESS) {
-            pressed(InputConstants.getKey(event.getKey(), event.getScanCode()));
+            pressed(InputConstants.getKey(event.getKeyEvent()));
         }
     }
 
@@ -36,10 +37,13 @@ public final class MovementTaps {
         if (event.getEntity() != mc.player) {
             return;
         }
-        Input input = event.getInput();
-        TapLatch.Result result = LATCH.apply(input.jumping, input.shiftKeyDown, slowGameplayInput(mc));
-        input.jumping = result.jumping();
-        input.shiftKeyDown = result.shiftKeyDown();
+        ClientInput input = event.getInput();
+        Input keys = input.keyPresses;
+        TapLatch.Result result = LATCH.apply(keys.jump(), keys.shift(), slowGameplayInput(mc));
+        if (result.jumping() != keys.jump() || result.shiftKeyDown() != keys.shift()) {
+            input.keyPresses = new Input(keys.forward(), keys.backward(), keys.left(), keys.right(),
+                    result.jumping(), result.shiftKeyDown(), keys.sprint());
+        }
     }
 
     /** Forgets both latches (login, logout, respawn). */

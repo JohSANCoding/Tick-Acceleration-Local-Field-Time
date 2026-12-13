@@ -13,9 +13,6 @@ public interface StepLevel {
 
     void localfieldtime$setStepper(LevelStepper stepper);
 
-    /** Vanilla's private {@code ServerLevel.shouldDiscardEntity}: animals while spawn-animals is off, NPCs likewise. */
-    boolean localfieldtime$shouldDiscard(Entity entity);
-
     /** Whether {@code entity} is in this level's entity tick list (the list vanilla's entity loop visits). */
     boolean localfieldtime$isInTickList(Entity entity);
 

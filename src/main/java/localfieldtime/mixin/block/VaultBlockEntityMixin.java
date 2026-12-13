@@ -2,9 +2,9 @@ package localfieldtime.mixin.block;
 
 import localfieldtime.time.BlockOwnTime;
 import localfieldtime.time.OwnClock;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.entity.vault.VaultBlockEntity;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Holds a vault's own-time offset ({@link BlockOwnTime}) and saves it in NBT under {@link BlockOwnTime#TAG}, only when
+ * Holds a vault's own-time offset ({@link BlockOwnTime}) and saves it under {@link BlockOwnTime#TAG}, only when
  * it is not 0; hooks the tails of {@code saveAdditional} and {@code loadAdditional}. The update tag holds only the
  * vault's shared data, so the offset is not sent to clients.
  */
@@ -44,12 +44,12 @@ public abstract class VaultBlockEntityMixin implements OwnClock.Holder {
     }
 
     @Inject(method = "saveAdditional", at = @At("TAIL"), require = 1, allow = 1)
-    private void localfieldtime$saveOffset(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
-        BlockOwnTime.save(this, tag);
+    private void localfieldtime$saveOffset(ValueOutput output, CallbackInfo ci) {
+        BlockOwnTime.save(this, output);
     }
 
     @Inject(method = "loadAdditional", at = @At("TAIL"), require = 1, allow = 1)
-    private void localfieldtime$loadOffset(CompoundTag tag, HolderLookup.Provider registries, CallbackInfo ci) {
-        BlockOwnTime.load(this, tag);
+    private void localfieldtime$loadOffset(ValueInput input, CallbackInfo ci) {
+        BlockOwnTime.load(this, input);
     }
 }

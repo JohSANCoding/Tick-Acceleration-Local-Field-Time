@@ -142,13 +142,14 @@ public final class IronsBridge {
             return;
         }
         State state = STATES.get(player);
-        if (state == null || state.markTick != player.server.getTickCount() || stepping != null || ticker == null) {
+        if (state == null || state.markTick != player.level().getServer().getTickCount() || stepping != null
+                || ticker == null) {
             return;
         }
         state.pulseClock++;
         state.recastClock++;
         drivenSteps++;
-        announce(player.server);
+        announce(player.level().getServer());
         Level before = player.level();
         ServerGamePacketListenerImpl connection = player.connection;
         int awaiting = connection != null

@@ -43,13 +43,13 @@ public final class FieldSync {
             int radius = ServerConfig.radius();
             for (FieldRegistry.ActiveField<ResourceKey<Level>> field : manager.activeIn(level.dimension())) {
                 ServerPlayer owner = server.getPlayerList().getPlayer(field.owner());
-                if (owner == null || owner.isRemoved() || !owner.isAlive() || owner.serverLevel() != level) {
+                if (owner == null || owner.isRemoved() || !owner.isAlive() || owner.level() != level) {
                     continue; // will be dropped by the next snapshot, which sends again
                 }
                 entries.add(new FieldStates.Entry(field.owner(), owner.getId(), field.rateQuarters(), radius));
             }
         }
-        return new FieldStates(level.dimension().location().toString(), entries);
+        return new FieldStates(level.dimension().identifier().toString(), entries);
     }
 
     /** The server's current settings. Requires the server config to be loaded. */
@@ -87,7 +87,7 @@ public final class FieldSync {
     }
 
     private static void sendStateTo(ServerPlayer player) {
-        send(player, new Payloads.Fields(stateOf(player.serverLevel())));
+        send(player, new Payloads.Fields(stateOf(player.level())));
     }
 
     /** Called on the server thread after the server config was loaded or reloaded. */
@@ -142,7 +142,7 @@ public final class FieldSync {
         }
     }
 
-    /** Dimension change or respawn: the player is now in {@code player.serverLevel()}. */
+    /** Dimension change or respawn: the player is now in {@code player.level()}. */
     private static void onArrival(PlayerEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
             sendStateTo(player);

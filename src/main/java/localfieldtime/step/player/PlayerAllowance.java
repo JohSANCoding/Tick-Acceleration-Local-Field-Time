@@ -15,14 +15,15 @@ public final class PlayerAllowance {
      * Called from the connection path once the decision is final.
      */
     static void recordAllowance(ServerPlayer player, int steps) {
-        ((StepPlayer) player).localfieldtime$allowancesOrCreate().record(player.server.getTickCount(), steps);
+        ((StepPlayer) player).localfieldtime$allowancesOrCreate()
+                .record(player.level().getServer().getTickCount(), steps);
     }
 
     /** The largest step allowance {@code player} had in the current server tick and the two before it, at least 1. */
     public static int recentAllowance(ServerPlayer player) {
         int now = PlayerStepper.stepsThisTick(player);
         AllowanceWindow window = ((StepPlayer) player).localfieldtime$allowances();
-        int recent = window == null ? 1 : window.max(player.server.getTickCount());
+        int recent = window == null ? 1 : window.max(player.level().getServer().getTickCount());
         return Math.max(now, recent);
     }
 }

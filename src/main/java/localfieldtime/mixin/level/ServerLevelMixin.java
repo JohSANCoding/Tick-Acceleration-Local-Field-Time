@@ -29,11 +29,6 @@ public abstract class ServerLevelMixin implements StepLevel {
     @Unique
     private LevelStepper localfieldtime$stepper;
 
-    @Shadow
-    private boolean shouldDiscardEntity(Entity entity) {
-        throw new AssertionError("shadow");
-    }
-
     /**
      * The consumer passed to the only {@code EntityTickList.forEach} in {@code tick}: the stepper's round-one consumer
      * replaces it and calls vanilla's for every entity it does not skip.
@@ -107,11 +102,6 @@ public abstract class ServerLevelMixin implements StepLevel {
     @Override
     public void localfieldtime$setStepper(LevelStepper stepper) {
         this.localfieldtime$stepper = stepper;
-    }
-
-    @Override
-    public boolean localfieldtime$shouldDiscard(Entity entity) {
-        return shouldDiscardEntity(entity);
     }
 
     @Override

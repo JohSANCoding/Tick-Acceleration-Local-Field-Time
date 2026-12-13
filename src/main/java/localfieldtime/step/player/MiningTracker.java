@@ -87,7 +87,7 @@ public final class MiningTracker {
         float value = progress.value();
         int allowance = PlayerStepper.stepsThisTick(player);
         if (AllowanceWindow.miningSlack(allowance) > 0 && value < MiningProgress.STOP_THRESHOLD) {
-            int tick = player.server.getTickCount();
+            int tick = player.level().getServer().getTickCount();
             AllowanceWindow window = ((StepPlayer) player).localfieldtime$allowancesOrCreate();
             int slack = window.takeMiningSlack(tick, allowance, progress, sample);
             if (slack > 0) {

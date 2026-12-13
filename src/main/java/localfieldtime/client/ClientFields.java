@@ -144,6 +144,6 @@ public final class ClientFields {
     }
 
     private static String dimensionId(Level level) {
-        return level.dimension().location().toString();
+        return level.dimension().identifier().toString();
     }
 }

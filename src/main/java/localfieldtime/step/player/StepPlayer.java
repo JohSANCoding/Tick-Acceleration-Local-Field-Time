@@ -17,9 +17,6 @@ public interface StepPlayer {
     /** Drops this player's step state (the player is ordinary and nothing in the current tick still needs it). */
     void localfieldtime$clearStepState();
 
-    /** Vanilla's {@code spawnInvulnerableTime--} from {@code ServerPlayer.tick}, for one extra local step. */
-    void localfieldtime$advanceSpawnInvulnerability();
-
     /**
      * Runs one living step: the body of {@code Player.tick()} that {@code doTick} calls through {@code super.tick()},
      * never {@code ServerPlayer.tick} or {@code doTick}.

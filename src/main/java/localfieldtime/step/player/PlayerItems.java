@@ -33,7 +33,7 @@ public final class PlayerItems {
      */
     public static boolean itemDue(ServerPlayer player, ServerLevel level, int round, boolean living) {
         PlayerStepState s = ((StepPlayer) player).localfieldtime$stepState();
-        int tick = player.server.getTickCount();
+        int tick = player.level().getServer().getTickCount();
         if (s == null || !(living ? s.livingDue(tick, round) : s.levelDue(tick, round))) {
             return false;
         }
@@ -80,7 +80,7 @@ public final class PlayerItems {
         items.state = s;
         items.base = s.snapshotTickCount();
         try {
-            int tick = player.server.getTickCount();
+            int tick = player.level().getServer().getTickCount();
             if (living) {
                 s.runLiving(tick, round, items);
             } else {
@@ -137,12 +137,12 @@ public final class PlayerItems {
     static int runConnection(ServerPlayer player, PlayerStepState s, int steps, boolean levelPath, boolean counter,
             Runnable vanilla) {
         ConnectionItems items = new ConnectionItems(player, s, counter, vanilla);
-        return s.runConnection(player.server.getTickCount(), steps, levelPath, items);
+        return s.runConnection(player.level().getServer().getTickCount(), steps, levelPath, items);
     }
 
     /**
      * {@code L_k} outside vanilla's level path, in vanilla's order: the counter (snapshot + k, if set at all), one
-     * mining-clock call, {@code spawnInvulnerableTime--} and {@code invulnerableTime--}.
+     * mining-clock call and {@code invulnerableTime--}.
      */
     private static void levelItem(ServerPlayer player, int base, int k, boolean counter) {
         PlayerStepper.LevelItemObserver o = levelItemObserver;
@@ -153,7 +153,6 @@ public final class PlayerItems {
             player.tickCount = base + k;
         }
         player.gameMode.tick();
-        ((StepPlayer) player).localfieldtime$advanceSpawnInvulnerability();
         if (player.invulnerableTime > 0) {
             player.invulnerableTime--;
         }
@@ -201,7 +200,7 @@ public final class PlayerItems {
             ((StepPlayer) p).localfieldtime$livingStep();
             if (connection != null) {
                 FirstGoodPosition good = (FirstGoodPosition) connection;
-                p.absMoveTo(good.localfieldtime$firstGoodX(), good.localfieldtime$firstGoodY(),
+                p.absSnapTo(good.localfieldtime$firstGoodX(), good.localfieldtime$firstGoodY(),
                         good.localfieldtime$firstGoodZ(),
                         p.getYRot(), p.getXRot());
             }
@@ -238,7 +237,7 @@ public final class PlayerItems {
             if (connection != null) {
                 FirstGoodPosition good = (FirstGoodPosition) connection;
                 // The same call ServerGamePacketListenerImpl.tick makes right after doTick (it also sets xo, yo, zo).
-                player.absMoveTo(good.localfieldtime$firstGoodX(), good.localfieldtime$firstGoodY(),
+                player.absSnapTo(good.localfieldtime$firstGoodX(), good.localfieldtime$firstGoodY(),
                         good.localfieldtime$firstGoodZ(),
                         player.getYRot(), player.getXRot());
             }
@@ -260,7 +259,7 @@ public final class PlayerItems {
 
     /** Whether the level path of {@code player} ran in the current server tick. */
     static boolean levelPathRan(ServerPlayer player, PlayerStepState s) {
-        return s.levelPathRan(player.server.getTickCount());
+        return s.levelPathRan(player.level().getServer().getTickCount());
     }
 
     /**

@@ -5,19 +5,19 @@ import com.mojang.blaze3d.vertex.VertexConsumer;
 import localfieldtime.client.ClientFields;
 import localfieldtime.config.ClientConfig;
 import localfieldtime.rate.Rates;
-import net.minecraft.Util;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.renderer.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.util.Mth;
+import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 
 /**
  * Draws the wireframe ring marking the own field's radius: a horizontal circle around the feet of the local player's
- * root vehicle. It is drawn at {@code AFTER_BLOCK_ENTITIES} into the shared buffer with {@link RenderType#lines()},
- * like vanilla's block outline, because {@code renderLevel} flushes that buffer after this stage in both the Fabulous
- * and the Fast/Fancy branch.
+ * root vehicle. It is drawn after the opaque features (entities, block entities) into the shared buffer with
+ * {@link RenderTypes#lines()}, like vanilla's block outline, because the main pass flushes that buffer after the
+ * translucent features that follow.
  */
 public final class FieldRing {
     private static final RingTimer TIMER = new RingTimer();
@@ -52,10 +52,7 @@ public final class FieldRing {
         TIMER.onClone();
     }
 
-    public static void onRenderLevelStage(RenderLevelStageEvent event) {
-        if (event.getStage() != RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES) {
-            return;
-        }
+    public static void onRenderLevelStage(RenderLevelStageEvent.AfterOpaqueFeatures event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || mc.level == null) {
             return;
@@ -83,25 +80,28 @@ public final class FieldRing {
         Entity root = mc.player.getRootVehicle();
         // The partial tick vanilla renders this entity with: under /tick freeze a player and its vehicle are not frozen
         // and keep moving smoothly.
-        float partialTick = event.getPartialTick()
+        float partialTick = mc.getDeltaTracker()
                 .getGameTimeDeltaPartialTick(!mc.level.tickRateManager().isEntityFrozen(root));
-        Vec3 camera = event.getCamera().getPosition();
+        Vec3 camera = event.getLevelRenderState().cameraRenderState.pos;
         double cx = Mth.lerp(partialTick, root.xo, root.getX()) - camera.x;
         double cy = Mth.lerp(partialTick, root.yo, root.getY()) + LIFT - camera.y;
         double cz = Mth.lerp(partialTick, root.zo, root.getZ()) - camera.z;
         float r = TIMER.radius();
 
         PoseStack.Pose pose = event.getPoseStack().last();
-        VertexConsumer lines = mc.renderBuffers().bufferSource().getBuffer(RenderType.lines());
+        VertexConsumer lines = mc.renderBuffers().bufferSource().getBuffer(RenderTypes.lines());
+        float width = mc.getWindow().getAppropriateLineWidth();
         for (int i = 0; i < RingShape.SEGMENTS; i++) {
             float nx = RingShape.tangentX(i);
             float nz = RingShape.tangentZ(i);
             lines.addVertex(pose, (float) (cx + r * RingShape.x(i)), (float) cy, (float) (cz + r * RingShape.z(i)))
                     .setColor(red, green, blue, alpha)
-                    .setNormal(pose, nx, 0.0F, nz);
+                    .setNormal(pose, nx, 0.0F, nz)
+                    .setLineWidth(width);
             lines.addVertex(pose, (float) (cx + r * RingShape.x(i + 1)), (float) cy, (float) (cz + r * RingShape.z(i + 1)))
                     .setColor(red, green, blue, alpha)
-                    .setNormal(pose, nx, 0.0F, nz);
+                    .setNormal(pose, nx, 0.0F, nz)
+                    .setLineWidth(width);
         }
     }
 

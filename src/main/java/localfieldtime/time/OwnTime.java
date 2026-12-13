@@ -1,10 +1,12 @@
 package localfieldtime.time;
 
 import localfieldtime.step.entity.EntityStepper;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.nbt.Tag;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.Dynamic;
+import net.minecraft.nbt.LongTag;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.storage.ValueInput;
 
 /**
  * A living entity's own time, {@code level.getGameTime() + offset}, implemented through
@@ -23,12 +25,24 @@ public interface OwnTime {
 
     void localfieldtime$setTimeOffset(long offset);
 
-    /** The offset saved in {@code tag}: under {@link #NBT_KEY}, else under {@link #LEGACY_NBT_KEY}, else 0. */
-    static long read(CompoundTag tag) {
-        if (tag.contains(NBT_KEY, Tag.TAG_LONG)) {
-            return tag.getLong(NBT_KEY);
+    /**
+     * The offset saved in {@code input}: under {@link #NBT_KEY}, else under {@link #LEGACY_NBT_KEY}, else 0. Only a
+     * long tag counts; a value of another type is treated as absent.
+     */
+    static long read(ValueInput input) {
+        Long value = readLongTag(input, NBT_KEY);
+        if (value == null) {
+            value = readLongTag(input, LEGACY_NBT_KEY);
         }
-        return tag.contains(LEGACY_NBT_KEY, Tag.TAG_LONG) ? tag.getLong(LEGACY_NBT_KEY) : 0L;
+        return value == null ? 0L : value;
+    }
+
+    /** The value under {@code key} if it is a long tag, else null; the raw tag is read so no other type converts. */
+    private static Long readLongTag(ValueInput input, String key) {
+        return input.read(key, Codec.PASSTHROUGH)
+                .map(Dynamic::getValue)
+                .map(v -> v instanceof LongTag tag ? tag.longValue() : null)
+                .orElse(null);
     }
 
     /** {@code gameTime} as seen by {@code entity}, a {@code LivingEntity}: {@code gameTime + offset}. */

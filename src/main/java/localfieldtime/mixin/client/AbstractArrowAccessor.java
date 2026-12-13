@@ -1,15 +1,15 @@
 package localfieldtime.mixin.client;
 
-import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.gen.Accessor;
+import org.spongepowered.asm.mixin.gen.Invoker;
 
 /**
- * Read access to the protected field {@code AbstractArrow.inGround}, so an arrow stuck in a block is not drawn ahead
- * along its velocity. A missing field fails at startup. Client only.
+ * Access to the protected {@code AbstractArrow.isInGround()} (synced entity data), so an arrow stuck in a block is
+ * not drawn ahead along its velocity. A missing method fails at startup. Client only.
  */
 @Mixin(AbstractArrow.class)
 public interface AbstractArrowAccessor {
-    @Accessor("inGround")
+    @Invoker("isInGround")
     boolean localfieldtime$inGround();
 }

@@ -13,6 +13,7 @@ import localfieldtime.step.world.RandomTickStepper;
 import localfieldtime.step.world.ScheduledTickStepper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.profiling.Profiler;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.neoforge.common.NeoForge;
@@ -92,7 +93,7 @@ public final class LevelStepper {
      * level path during the entity loop; does nothing without a stepper or while rounds run.
      */
     public static void addPlayer(ServerPlayer player, int steps) {
-        LevelStepper stepper = ((StepLevel) player.serverLevel()).localfieldtime$stepper();
+        LevelStepper stepper = ((StepLevel) player.level()).localfieldtime$stepper();
         if (stepper == null || stepper.scheduler.isRunning()) {
             return;
         }
@@ -212,7 +213,7 @@ public final class LevelStepper {
             if (scheduler.pending() > 0) {
                 start = clock.getAsLong();
                 timed = true;
-                ProfilerFiller profiler = level.getProfiler();
+                ProfilerFiller profiler = Profiler.get();
                 profiler.push("localfieldtimeExtraRounds");
                 try {
                     scheduler.runExtraRounds();

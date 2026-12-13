@@ -9,10 +9,10 @@ import localfieldtime.config.ClientConfig;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphics;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.neoforge.client.event.RegisterGuiLayersEvent;
 import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
@@ -24,8 +24,8 @@ import net.neoforged.neoforge.client.gui.VanillaGuiLayers;
  * Registered directly below the action-bar layer so it sees the same final {@code leftHeight}/{@code rightHeight}.
  */
 public final class FieldHudLayer {
-    public static final ResourceLocation ID =
-            ResourceLocation.fromNamespaceAndPath(LocalFieldTime.MODID, "field_status");
+    public static final Identifier ID =
+            Identifier.fromNamespaceAndPath(LocalFieldTime.MODID, "field_status");
 
     /** Distance from the action-bar centre line up to this line's top: half its text, its backdrop, a gap, our text. */
     static final int GAP_ABOVE_OVERLAY = 4 + 2 + 3 + 9;
@@ -74,7 +74,7 @@ public final class FieldHudLayer {
         return Component.translatable(message.key(), message.args().toArray());
     }
 
-    private static void render(GuiGraphics graphics, DeltaTracker deltaTracker) {
+    private static void render(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker) {
         Component text = line;
         Minecraft mc = Minecraft.getInstance();
         if (text == null || mc.options.hideGui || mc.player == null || !showHud()) {
@@ -89,7 +89,7 @@ public final class FieldHudLayer {
         int overlayCentre = graphics.guiHeight() - Math.max(stack + (68 - 59), 68);
         int y = overlayCentre - GAP_ABOVE_OVERLAY;
         int x = (graphics.guiWidth() - font.width(text)) / 2;
-        graphics.drawString(font, text, x, y, colour, true);
+        graphics.text(font, text, x, y, colour, true);
     }
 
     private static boolean showHud() {

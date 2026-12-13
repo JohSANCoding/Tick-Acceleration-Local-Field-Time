@@ -52,9 +52,10 @@ public final class FieldRequests {
             // Queued work that outlived its session (logout, or a newer login with the same UUID): drop it silently.
             return null;
         }
-        FieldManager manager = FieldManager.get(player.server);
+        FieldManager manager = FieldManager.get(player.level().getServer());
         if (manager == null) {
-            LocalFieldTime.LOGGER.warn("Field request from {} with no running field manager", player.getGameProfile().getName());
+            LocalFieldTime.LOGGER.warn("Field request from {} with no running field manager",
+                    player.getGameProfile().name());
             return null;
         }
         UUID id = player.getUUID();
@@ -70,7 +71,7 @@ public final class FieldRequests {
         FieldRegistry.ActiveField<ResourceKey<Level>> field = manager.activeField(id);
         boolean active = field != null;
         return new FieldReply(request.sequence(), active, active ? field.rateQuarters() : 0,
-                manager.effectiveTick(player.serverLevel()), reason);
+                manager.effectiveTick(player.level()), reason);
     }
 
     /**
@@ -78,7 +79,8 @@ public final class FieldRequests {
      * relogin or respawn replaces that object, so a request holding the old one is refused.
      */
     public static boolean isLiveSession(ServerPlayer player) {
-        return !player.hasDisconnected() && player.server.getPlayerList().getPlayer(player.getUUID()) == player;
+        return !player.hasDisconnected()
+                && player.level().getServer().getPlayerList().getPlayer(player.getUUID()) == player;
     }
 
     /** The last sequence accepted from {@code player}, or empty. For tests and diagnostics. */

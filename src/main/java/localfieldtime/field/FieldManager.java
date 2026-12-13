@@ -1,6 +1,5 @@
 package localfieldtime.field;
 
-import com.mojang.authlib.GameProfile;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
@@ -14,6 +13,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.players.NameAndId;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.neoforged.bus.api.EventPriority;
@@ -183,7 +183,7 @@ public final class FieldManager {
         if (!ServerConfig.REQUIRE_OPERATOR.get()) {
             return true;
         }
-        GameProfile profile = player.getGameProfile();
+        NameAndId profile = player.nameAndId();
         return server.isSingleplayerOwner(profile) || server.getPlayerList().isOp(profile);
     }
 
@@ -206,7 +206,8 @@ public final class FieldManager {
             String dropReason = dropReason(owner, level, active.rateQuarters());
             if (dropReason != null) {
                 registry.deactivate(active.owner());
-                LocalFieldTime.LOGGER.debug("Dropped field of {} in {}: {}", active.owner(), dimension.location(), dropReason);
+                LocalFieldTime.LOGGER.debug("Dropped field of {} in {}: {}", active.owner(), dimension.identifier(),
+                        dropReason);
                 continue;
             }
             Entity root = owner.getRootVehicle();
@@ -222,7 +223,7 @@ public final class FieldManager {
         if (!owner.isAlive()) {
             return "owner not alive";
         }
-        if (owner.serverLevel() != level) {
+        if (owner.level() != level) {
             return "owner not in this dimension";
         }
         if (!isAuthorised(owner)) {
@@ -259,7 +260,7 @@ public final class FieldManager {
         overloadTrips.addTo(level, 1);
         LocalFieldTime.LOGGER.warn("Local Field Time: overload in {}: the fields' extra steps took {} ms per tick on average over the"
                         + " last {} ticks (limit {} ms); switching off {} field(s)",
-                dimension.location(), averageMs, driver.overloadWindow(), budget, fields.size());
+                dimension.identifier(), averageMs, driver.overloadWindow(), budget, fields.size());
         for (FieldRegistry.ActiveField<ResourceKey<Level>> field : fields) {
             deactivate(field.owner());
             ServerPlayer owner = server.getPlayerList().getPlayer(field.owner());
@@ -329,7 +330,7 @@ public final class FieldManager {
 
     private static void onPlayerEvent(PlayerEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            FieldManager m = get(player.server);
+            FieldManager m = get(player.level().getServer());
             if (m != null) {
                 m.deactivate(player.getUUID());
             }
@@ -338,7 +339,7 @@ public final class FieldManager {
 
     private static void onLivingDeath(LivingDeathEvent event) {
         if (event.getEntity() instanceof ServerPlayer player) {
-            FieldManager m = get(player.server);
+            FieldManager m = get(player.level().getServer());
             if (m != null) {
                 m.deactivate(player.getUUID());
             }

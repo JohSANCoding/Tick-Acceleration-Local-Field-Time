@@ -1,8 +1,9 @@
 package localfieldtime.time;
 
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 
 /**
  * Own time of trial spawners and vaults: game time plus a saved offset, grown by one before each ticker call after the
@@ -96,16 +97,16 @@ public final class BlockOwnTime {
     // ---------------------------------------------------------------------------------------------------------------
     // NBT
 
-    /** Writes the offset of {@code holder} to {@code tag} when it is not 0. */
-    public static void save(OwnClock.Holder holder, CompoundTag tag) {
+    /** Writes the offset of {@code holder} to {@code output} when it is not 0. */
+    public static void save(OwnClock.Holder holder, ValueOutput output) {
         long offset = holder.localfieldtime$timeOffset();
         if (offset != 0L) {
-            tag.putLong(TAG, offset);
+            output.putLong(TAG, offset);
         }
     }
 
-    /** Reads the offset of {@code holder} from {@code tag} (0 when no key is present; see {@link OwnTime#read}). */
-    public static void load(OwnClock.Holder holder, CompoundTag tag) {
-        holder.localfieldtime$setTimeOffset(OwnTime.read(tag));
+    /** Reads the offset of {@code holder} from {@code input} (0 when no key is present; see {@link OwnTime#read}). */
+    public static void load(OwnClock.Holder holder, ValueInput input) {
+        holder.localfieldtime$setTimeOffset(OwnTime.read(input));
     }
 }

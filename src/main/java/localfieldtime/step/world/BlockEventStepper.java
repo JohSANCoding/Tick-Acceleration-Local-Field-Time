@@ -5,6 +5,7 @@ import localfieldtime.step.RoundScheduler;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.profiling.Profiler;
 import net.minecraft.util.profiling.ProfilerFiller;
 import net.minecraft.world.level.BlockEventData;
 
@@ -66,7 +67,7 @@ public final class BlockEventStepper {
         if (events.isEmpty()) {
             return;
         }
-        ProfilerFiller profiler = level.getProfiler();
+        ProfilerFiller profiler = Profiler.get();
         profiler.push("localfieldtimeBlockEvents");
         boolean savedHandling = access.localfieldtime$handlingTick();
         access.localfieldtime$setHandlingTick(true);

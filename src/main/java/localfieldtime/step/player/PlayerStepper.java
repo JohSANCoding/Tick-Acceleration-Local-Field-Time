@@ -42,12 +42,12 @@ public final class PlayerStepper {
      * this tick. Every level has ticked by then, so nothing else this tick needs the state.
      */
     public static boolean droppable(ServerPlayer player, PlayerStepState s) {
-        return !s.coveredAt(player.server.getTickCount());
+        return !s.coveredAt(player.level().getServer().getTickCount());
     }
 
     /** Whether the location advancement poll of {@code player} uses the server's tick count this tick. */
     public static boolean pollsOnServerClock(ServerPlayer player, PlayerStepState s) {
-        return s.coveredAt(player.server.getTickCount());
+        return s.coveredAt(player.level().getServer().getTickCount());
     }
 
     /**
@@ -56,13 +56,13 @@ public final class PlayerStepper {
      */
     public static int stepsThisTick(ServerPlayer player) {
         PlayerStepState s = ((StepPlayer) player).localfieldtime$stepState();
-        return s == null ? 1 : s.stepsAt(player.server.getTickCount());
+        return s == null ? 1 : s.stepsAt(player.level().getServer().getTickCount());
     }
 
     /** The player's current quarter-step phase (0 to 3); 0 when no field covers it. */
     public static int phaseOf(ServerPlayer player) {
         PlayerStepState s = ((StepPlayer) player).localfieldtime$stepState();
-        return s == null ? 0 : s.phaseAt(player.server.getTickCount(), player.serverLevel());
+        return s == null ? 0 : s.phaseAt(player.level().getServer().getTickCount(), player.level());
     }
 
     /**
@@ -74,7 +74,7 @@ public final class PlayerStepper {
      * after every level has ticked.
      */
     public static boolean onLevelPath(ServerPlayer player, PlayerStepState s) {
-        int tick = player.server.getTickCount();
+        int tick = player.level().getServer().getTickCount();
         if (s.levelPathRepeats(tick)) {
             player.tickCount--;
             return false;
@@ -95,7 +95,7 @@ public final class PlayerStepper {
      */
     public static boolean coveredThisTick(ServerPlayer player) {
         PlayerStepState s = ((StepPlayer) player).localfieldtime$stepState();
-        return s != null && s.coveredAt(player.server.getTickCount());
+        return s != null && s.coveredAt(player.level().getServer().getTickCount());
     }
 
     /**

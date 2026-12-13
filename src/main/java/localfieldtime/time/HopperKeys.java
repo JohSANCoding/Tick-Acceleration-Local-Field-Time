@@ -5,9 +5,9 @@ import localfieldtime.step.block.TickerViews;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 
 /**
- * The {@link HopperClock} keys of a real hopper, for the two hooked cooldown comparisons
- * ({@code HopperBlockEntity.tryMoveInItem} and NeoForge's {@code VanillaInventoryCodeHooks.insertStack}): reads the
- * round and steps the hopper recorded at its last step ({@link TickerViews.HopperStep}). Server thread only.
+ * The {@link HopperClock} keys of a real hopper, for the hooked cooldown comparison in
+ * {@code HopperBlockEntity.tryMoveInItem}: reads the round and steps the hopper recorded at its last step
+ * ({@link TickerViews.HopperStep}). Server thread only.
  */
 public final class HopperKeys {
     private HopperKeys() {

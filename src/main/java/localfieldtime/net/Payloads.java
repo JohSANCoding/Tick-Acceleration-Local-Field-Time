@@ -6,7 +6,7 @@ import localfieldtime.LocalFieldTime;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 
 /**
  * The mod's {@link CustomPacketPayload}s, each wrapping one pure message whose class documents its wire format; the
@@ -66,7 +66,7 @@ public final class Payloads {
     }
 
     private static <T extends CustomPacketPayload> CustomPacketPayload.Type<T> typeOf(String path) {
-        return new CustomPacketPayload.Type<>(ResourceLocation.fromNamespaceAndPath(LocalFieldTime.MODID, path));
+        return new CustomPacketPayload.Type<>(Identifier.fromNamespaceAndPath(LocalFieldTime.MODID, path));
     }
 
     private interface Encoder<T> {

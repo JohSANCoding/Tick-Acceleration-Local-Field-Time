@@ -1,8 +1,9 @@
 package localfieldtime.mixin.entity;
 
 import localfieldtime.time.OwnTime;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.storage.ValueInput;
+import net.minecraft.world.level.storage.ValueOutput;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
@@ -30,15 +31,17 @@ public abstract class LivingEntityOwnTimeMixin implements OwnTime {
         localfieldtime$timeOffset = offset;
     }
 
-    @Inject(method = "addAdditionalSaveData(Lnet/minecraft/nbt/CompoundTag;)V", at = @At("HEAD"), require = 1, allow = 1)
-    private void localfieldtime$saveTimeOffset(CompoundTag tag, CallbackInfo ci) {
+    @Inject(method = "addAdditionalSaveData(Lnet/minecraft/world/level/storage/ValueOutput;)V", at = @At("HEAD"),
+            require = 1, allow = 1)
+    private void localfieldtime$saveTimeOffset(ValueOutput output, CallbackInfo ci) {
         if (localfieldtime$timeOffset != 0L) {
-            tag.putLong(OwnTime.NBT_KEY, localfieldtime$timeOffset);
+            output.putLong(OwnTime.NBT_KEY, localfieldtime$timeOffset);
         }
     }
 
-    @Inject(method = "readAdditionalSaveData(Lnet/minecraft/nbt/CompoundTag;)V", at = @At("HEAD"), require = 1, allow = 1)
-    private void localfieldtime$loadTimeOffset(CompoundTag tag, CallbackInfo ci) {
-        localfieldtime$timeOffset = OwnTime.read(tag);
+    @Inject(method = "readAdditionalSaveData(Lnet/minecraft/world/level/storage/ValueInput;)V", at = @At("HEAD"),
+            require = 1, allow = 1)
+    private void localfieldtime$loadTimeOffset(ValueInput input, CallbackInfo ci) {
+        localfieldtime$timeOffset = OwnTime.read(input);
     }
 }

@@ -30,7 +30,7 @@ public final class ClientPresentation {
             new ConfigPresetStore(), message -> {
                 Minecraft mc = Minecraft.getInstance();
                 if (mc.player != null) {
-                    mc.player.displayClientMessage(FieldHudLayer.toComponent(message), true);
+                    mc.player.sendOverlayMessage(FieldHudLayer.toComponent(message));
                 }
             });
 
@@ -49,7 +49,7 @@ public final class ClientPresentation {
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Pre.class, LocalPlayerClock::onClientTickPre);
         NeoForge.EVENT_BUS.addListener(ClientTickEvent.Post.class, ClientPresentation::onClientTick);
         NeoForge.EVENT_BUS.addListener(RenderFrameEvent.Pre.class, ClientPresentation::onFrame);
-        NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.class, FieldRing::onRenderLevelStage);
+        NeoForge.EVENT_BUS.addListener(RenderLevelStageEvent.AfterOpaqueFeatures.class, FieldRing::onRenderLevelStage);
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingIn.class, event -> reset());
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.LoggingOut.class, event -> reset());
         NeoForge.EVENT_BUS.addListener(ClientPlayerNetworkEvent.Clone.class, event -> onClone());

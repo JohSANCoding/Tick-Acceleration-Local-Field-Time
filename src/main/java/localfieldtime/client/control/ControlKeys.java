@@ -1,8 +1,10 @@
 package localfieldtime.client.control;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import localfieldtime.LocalFieldTime;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
@@ -14,7 +16,9 @@ import net.neoforged.neoforge.client.settings.KeyConflictContext;
  * menus and debug chords as vanilla decides them.
  */
 public final class ControlKeys {
-    public static final String CATEGORY = "key.categories.localfieldtime";
+    /** The mappings' category; its label is the lang key {@code key.category.localfieldtime.controls}. */
+    public static final KeyMapping.Category CATEGORY =
+            new KeyMapping.Category(Identifier.fromNamespaceAndPath(LocalFieldTime.MODID, "controls"));
 
     static final KeyMapping TOGGLE = new KeyMapping("key.localfieldtime.toggle", KeyConflictContext.IN_GAME,
             InputConstants.Type.KEYSYM, InputConstants.KEY_G, CATEGORY);
@@ -27,6 +31,7 @@ public final class ControlKeys {
     }
 
     public static void onRegisterKeyMappings(RegisterKeyMappingsEvent event) {
+        event.registerCategory(CATEGORY);
         event.register(TOGGLE);
         event.register(CYCLE);
     }

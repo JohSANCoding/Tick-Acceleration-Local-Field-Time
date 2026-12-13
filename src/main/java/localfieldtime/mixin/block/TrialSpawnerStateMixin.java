@@ -36,7 +36,7 @@ public abstract class TrialSpawnerStateMixin {
      * {@code TrialSpawner} parameter.
      */
     @ModifyExpressionValue(
-            method = "lambda$tickAndGetNext$1",
+            method = "lambda$tickAndGetNext$0",
             at = @At(value = "INVOKE", target = GAME_TIME),
             require = 1,
             allow = 1)
@@ -50,7 +50,7 @@ public abstract class TrialSpawnerStateMixin {
      * {@code TrialSpawner} parameter.
      */
     @ModifyExpressionValue(
-            method = "lambda$spawnOminousOminousItemSpawner$3",
+            method = "lambda$spawnOminousOminousItemSpawner$0",
             at = @At(value = "INVOKE", target = GAME_TIME),
             require = 1,
             allow = 1)
@@ -62,7 +62,7 @@ public abstract class TrialSpawnerStateMixin {
     /** Uses the context {@link TrialSpawnerMixin} sets around the state update. */
     @ModifyExpressionValue(
             method = "timeToSpawnItemSpawner(Lnet/minecraft/server/level/ServerLevel;"
-                    + "Lnet/minecraft/world/level/block/entity/trialspawner/TrialSpawnerData;)Z",
+                    + "Lnet/minecraft/world/level/block/entity/trialspawner/TrialSpawnerStateData;)Z",
             at = @At(value = "INVOKE", target = GAME_TIME),
             require = 1,
             allow = 1)
