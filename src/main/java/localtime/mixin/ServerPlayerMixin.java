@@ -176,33 +176,7 @@ public abstract class ServerPlayerMixin extends Player implements StepPlayer {
             original.call(self);
             return;
         }
-        if (PlayerStepper.droppable(self, s)) {
-            // No covered decision this tick: ordinary (one step), and both paths of this tick are done with the state.
-            original.call(self);
-            this.localtime$state = null;
-            return;
-        }
-        int steps = PlayerStepper.useDecision(self, s);
-        PlayerStepper.recordAllowance(self, steps);
-        if (steps == 1) {
-            original.call(self);
-            return;
-        }
-        boolean levelPath = PlayerStepper.levelPathRan(self, s);
-        // The counter is set from its snapshot value only if vanilla's level path advanced it this tick.
-        boolean counter = PlayerStepper.counterAdvanced(self, s, levelPath);
-        int base = s.snapshotTickCount();
-        if (steps <= 0) {
-            if (counter) {
-                self.tickCount = base;
-            }
-            return; // a 0-step tick: no living simulation; the rest of doTick still runs once
-        }
-        // W3d: what the level's rounds left of this tick's items (normally only P_N, vanilla's own call).
-        int taken = PlayerStepper.runConnection(self, s, steps, levelPath, counter, () -> original.call(self));
-        if (counter) {
-            self.tickCount = base + taken;
-        }
+        PlayerStepper.onLivingCall(self, s, () -> original.call(self));
     }
 
     @WrapOperation(

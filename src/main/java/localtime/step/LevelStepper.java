@@ -837,17 +837,7 @@ public final class LevelStepper {
                 // W3c, rule R5: never the player's rideTick again (ServerPlayer.tick runs once per server tick, as in
                 // vanilla); at its place among the passengers: its L_r, then vanilla's seating of it on its vehicle.
                 if (mayDispatch(player)) {
-                    if (PlayerStepper.itemDue(player, level, round, false)) {
-                        PlayerStepper.runItem(player, level, round, false);
-                    }
-                    // As ServerPlayer.rideTick does around its own seating: the distance the seat moved in this step
-                    // counts for the riding statistics (a cart or other vehicle the server moves). A mount the client
-                    // moves does not move here, and its distance is credited in handleMoveVehicle.
-                    double x = player.getX();
-                    double y = player.getY();
-                    double z = player.getZ();
-                    vehicle.positionRider(player);
-                    player.checkRidingStatistics(player.getX() - x, player.getY() - y, player.getZ() - z);
+                    PlayerStepper.stepRidingPlayer(player, vehicle, level, round);
                 }
                 return false;
             }
