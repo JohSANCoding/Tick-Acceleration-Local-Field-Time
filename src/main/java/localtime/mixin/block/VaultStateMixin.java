@@ -8,13 +8,9 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Unit W4e, rule T3, in {@code VaultState}: all three {@code getGameTime()} reads (javap, all
- * {@code ServerLevel.getGameTime}) return the vault's own time ({@link BlockOwnTime}) from the context of the vault's
- * ticker ({@code VaultBlockMixin}), the only caller of {@code tickAndGetNext}: in {@code tickAndGetNext} the pause after
- * unlocking (offset 83) and after each ejection (offset 193), and in {@code updateStateForConnectedPlayers} the
- * 20-tick pause between player checks (offset 13). These methods have the level and the position but not the block
- * entity; the context was taken from that same block entity on entry, so no lookup is made per read (T7). Every
- * injector is {@code require = 1} with {@code allow} equal to the reads in its method.
+ * Hooks the three {@code ServerLevel.getGameTime()} reads in {@code VaultState} (two in {@code tickAndGetNext}, one in
+ * {@code updateStateForConnectedPlayers}) to return the vault's own time ({@link BlockOwnTime}). These methods lack the
+ * block entity, so they use the context of the vault's ticker ({@link VaultBlockMixin}), their only caller.
  */
 @Mixin(VaultState.class)
 public abstract class VaultStateMixin {

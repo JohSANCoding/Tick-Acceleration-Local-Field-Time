@@ -14,31 +14,9 @@ import java.util.function.ToIntFunction;
 import localtime.rate.Rates;
 
 /**
- * An immutable snapshot of the active fields of one dimension for one server tick (Local-Time.md, page 3,
- * "Ownership and ordering", item 1).
- *
- * <p>Field references are bucketed by the 16x16x16 chunk sections their sphere intersects. A query looks up the
- * one section that contains the queried position and resolves exact membership only for the fields bucketed there.
- *
- * <p><b>Overlap</b> (page 2): among the fields that cover a position, the one whose centre is nearest wins, comparing
- * squared distances. On an exact tie the field whose owner UUID is lower wins, where "lower" means
- * {@link UUID#compareTo(UUID)} returns a negative value. Note that {@code UUID.compareTo} compares the most and then
- * the least significant 64 bits as <em>signed</em> longs, so this order is not the lexicographic order of the UUID
- * strings. Rates are never multiplied or combined. The rule itself is {@link FieldOverlap#beats}, shared with the
- * direct scan {@link FieldOverlap#nearestCovering}.
- *
- * <p><b>Cost.</b> {@link #resolve}, {@link #rateAt} and their block variants do not allocate. On an empty index they
- * return after one array-length check; otherwise a miss costs one hash probe sequence over a table that is at most
- * half full. Building costs time proportional to the number of sections around each field (at radius 32, at most
- * 7x7x7 candidate sections are tested and at most 5x5x5 are kept per field). Nothing is sized from a configured field limit.
- *
- * <p><b>Coordinates.</b> Section coordinates are {@code floor(v) >> 4}, which floors correctly for negative values.
- * Section keys are packed into 22 bits for x and z and 20 bits for y, which is exact for every position inside the
- * Minecraft world border; positions beyond that may share a bucket with a distant section, which only adds
- * candidates and never changes an answer, because membership is always checked exactly.
- *
- * <p>No Minecraft or NeoForge types, so this is testable on a plain JVM. Immutable and therefore safe to read from
- * any thread.
+ * An immutable snapshot of one dimension's active fields for one server tick, with no Minecraft types. Fields are
+ * bucketed by the 16-block sections their sphere reaches, so a lookup checks exact membership only for the fields of
+ * one section and does not allocate; overlaps are settled by {@link FieldOverlap#beats}. Rates are never combined.
  */
 public final class FieldIndex {
     /** Largest radius, in blocks, an index accepts. Far above any configurable radius (32). */
@@ -172,14 +150,8 @@ public final class FieldIndex {
     }
 
     /**
-     * The field that governs the point, or {@code null} if no field covers it. Use entity feet positions.
-     *
-     * <p>For a mounted group (a vehicle and its passengers), use the feet position of the root vehicle
-     * ({@code Entity.getRootVehicle()}) for every member of the group, so the whole group shares one rate and a
-     * mounted owner, whose field is centred on that same root vehicle, is always inside their own field
-     * (Local-Time.md, page 2).
-     *
-     * <p>Does not allocate.
+     * The field that governs the point, or {@code null}. Pass entity feet positions; for a mounted group, the root
+     * vehicle's for every member, so the group shares one rate and a mounted owner is always inside their own field.
      */
     public Field resolve(double x, double y, double z) {
         if (buckets.length == 0) {
@@ -201,7 +173,7 @@ public final class FieldIndex {
         return best;
     }
 
-    /** The field that governs the centre of block ({@code bx, by, bz}), or {@code null}. Does not allocate. */
+    /** The field that governs the centre of block ({@code bx, by, bz}), or {@code null}. */
     public Field resolveBlock(int bx, int by, int bz) {
         return resolve(bx + 0.5, by + 0.5, bz + 0.5);
     }
@@ -260,6 +232,10 @@ public final class FieldIndex {
         return ((int) Math.floor(v)) >> SECTION_SHIFT;
     }
 
+    /**
+     * 22 bits for x and z, 20 for y: exact inside the world border. Beyond it two sections may share a key, which
+     * only adds candidates, since membership is always checked exactly.
+     */
     private static long pack(int sx, int sy, int sz) {
         return ((long) (sx & 0x3FFFFF) << 42) | ((long) (sz & 0x3FFFFF) << 20) | (sy & 0xFFFFF);
     }

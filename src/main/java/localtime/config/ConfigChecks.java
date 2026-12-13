@@ -1,8 +1,6 @@
 package localtime.config;
 
-/**
- * Pure validation predicates for config values. No Minecraft or NeoForge types, so this is testable on a plain JVM.
- */
+/** Validation predicates for config values, with no Minecraft types so they are unit-tested. */
 public final class ConfigChecks {
     /** Largest bound magnitude, 2^53, up to which every {@code long} converts to {@code double} exactly. */
     public static final long MAX_EXACT_BOUND = 1L << 53;
@@ -11,13 +9,9 @@ public final class ConfigChecks {
     }
 
     /**
-     * True when {@code value} is a {@link Number} holding a whole number from {@code min} to {@code max} inclusive.
-     *
-     * <p>TOML integers ({@code 8}) are accepted. TOML floats are accepted only when they are whole ({@code 8.0});
-     * a fractional value such as {@code 8.9} is rejected rather than truncated. NaN and infinities are rejected.
-     *
-     * <p>Floating-point values are compared against the bounds as {@code double}, which is exact only while the
-     * bounds are at most 2^53 ({@link #MAX_EXACT_BOUND}) in magnitude, so larger bounds are refused.
+     * True when {@code value} is a {@link Number} holding a whole number from {@code min} to {@code max}. A TOML float
+     * counts only when whole ({@code 8.0}); {@code 8.9} is rejected, not truncated. Floats are compared as
+     * {@code double}, exact only up to {@link #MAX_EXACT_BOUND}, so larger bounds are refused.
      *
      * @throws IllegalArgumentException if {@code min} or {@code max} exceeds 2^53 in magnitude, or {@code min > max}
      */

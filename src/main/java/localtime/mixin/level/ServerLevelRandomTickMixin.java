@@ -16,19 +16,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Unit W4b's hooks in {@code ServerLevel.tickChunk(LevelChunk, int)}. Each targets an instruction that occurs exactly once
- * in that method in NeoForge 21.1.250 ({@code javap -c}: {@code BlockState.randomTick} at bytecode 462,
- * {@code FluidState.randomTick} at 489, the single {@code return} at 518) and is declared {@code require = 1, allow = 1}.
- * With no field in the level ({@link RandomTickStepper#forLevel} is {@code null}) each returns at once.
- *
- * <ol>
- * <li>{@link #localtime$ordinaryBlockDraw} and {@link #localtime$ordinaryFluidDraw}: conditions vanilla's two random-tick
- * callbacks of one ordinary draw. Both ask the stepper about the same position, so they take the same decision without
- * sharing state. The fluid wrapper reads the draw's block state (the one local of that type) only to count a rejected
- * draw once.</li>
- * <li>{@link #localtime$chunkTicked}: at the end of the method, records the chunk for extra rounds.</li>
- * </ol>
- * Thunder and precipitation are not touched.
+ * Hooks random ticks in {@code ServerLevel.tickChunk}: conditions the block and fluid callbacks of each ordinary draw
+ * (the only call of each in the method) and records the chunk at its single return for extra rounds. Both callbacks
+ * ask about the same position, so they agree without shared state. Thunder and precipitation are not touched.
  */
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelRandomTickMixin {
@@ -43,6 +33,7 @@ public abstract class ServerLevelRandomTickMixin {
         return stepper == null || stepper.ordinaryDraw(pos, true);
     }
 
+    /** Reads the draw's block state (the only {@code BlockState} local) only to count a rejected draw once. */
     @WrapWithCondition(
             method = "tickChunk(Lnet/minecraft/world/level/chunk/LevelChunk;I)V",
             at = @At(value = "INVOKE",

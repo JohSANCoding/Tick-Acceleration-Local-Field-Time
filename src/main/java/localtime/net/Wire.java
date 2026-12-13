@@ -55,7 +55,7 @@ final class Wire {
         return count;
     }
 
-    /** Builds a decoded value, turning a constructor's {@link IllegalArgumentException} into a {@link WireException}. */
+    /** Builds a decoded value; the constructor's {@link IllegalArgumentException} becomes a {@link WireException}. */
     static <T> T build(String what, Supplier<T> constructor) {
         try {
             return constructor.get();

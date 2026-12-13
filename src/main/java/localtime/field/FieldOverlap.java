@@ -4,15 +4,9 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * The overlap rule (Local-Time.md, page 2), in one place: which field governs a point. {@link FieldIndex#resolve} and
- * {@link #nearestCovering} both decide with {@link #beats}, so an index lookup and a direct scan cannot disagree.
- *
- * <p>A field covers a point when the point's squared distance from its centre is at most its squared radius
- * ({@link Field#radiusSquared()}). Among the covering fields the one with the smallest squared distance wins; on an
- * exact tie the field whose owner UUID is lower wins, where "lower" means {@link UUID#compareTo(UUID)} returns a
- * negative value (signed comparison of the most, then the least significant 64 bits).
- *
- * <p>No Minecraft or NeoForge types, so this is testable on a plain JVM.
+ * The overlap rule in one place, so an index lookup ({@link FieldIndex#resolve}) and a direct scan cannot disagree:
+ * among the covering fields the nearest centre wins; on an exact tie, the lower owner by {@link UUID#compareTo(UUID)},
+ * which compares signed 64-bit halves and so is not the order of the UUID strings.
  */
 public final class FieldOverlap {
     private FieldOverlap() {

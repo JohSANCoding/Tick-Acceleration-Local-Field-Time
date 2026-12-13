@@ -11,10 +11,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Unit W4d, rules E1 and E3: every living entity's own-time offset ({@link OwnTime}), a plain field, 0 by default.
- * Saved under {@link OwnTime#NBT_KEY} only when it is not 0 and read back on load (an absent key reads as 0). Both
- * methods are declared once in {@code LivingEntity} (javap of NeoForge 21.1.250) and every subclass override calls
- * {@code super}; injected at their head.
+ * Holds every living entity's own-time offset ({@link OwnTime}), 0 by default, and saves it under
+ * {@link OwnTime#NBT_KEY} only when it is not 0 (an absent key reads as 0). Hooks the heads of
+ * {@code addAdditionalSaveData} and {@code readAdditionalSaveData}, which every subclass override calls through
+ * {@code super}.
  */
 @Mixin(LivingEntity.class)
 public abstract class LivingEntityOwnTimeMixin implements OwnTime {

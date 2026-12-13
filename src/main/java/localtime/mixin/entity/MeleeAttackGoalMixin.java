@@ -10,10 +10,9 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Unit W4d, rule E4: {@code MeleeAttackGoal.canUse} gates on {@code getGameTime() - lastCanUseCheck < 20}; that read
- * (and so the value stored in {@code lastCanUseCheck}) is the mob's own time ({@link OwnTime}), so the goal re-checks
- * after 20 of the mob's own steps. javap of NeoForge 21.1.250: {@code canUse} reads {@code Level.getGameTime()} once;
- * {@code require = 1, allow = 1}.
+ * Hooks the only {@code Level.getGameTime()} read in {@code MeleeAttackGoal.canUse}, which gates on
+ * {@code time - lastCanUseCheck < 20}: it reads the mob's own time ({@link OwnTime}), so the goal re-checks after 20
+ * of the mob's own steps.
  */
 @Mixin(MeleeAttackGoal.class)
 public abstract class MeleeAttackGoalMixin {

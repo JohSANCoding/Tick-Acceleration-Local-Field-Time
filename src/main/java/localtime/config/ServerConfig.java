@@ -9,26 +9,17 @@ import net.neoforged.fml.event.config.ModConfigEvent;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
 /**
- * Server policy (NeoForge SERVER config). Defaults follow Local-Time.md, page 2, "Proposed server defaults".
- *
- * <p>The file is {@code config/localtime-server.toml} in the game directory, and a copy placed in a world's
- * {@code serverconfig/} folder overrides it for that world. A GameTest or dev run generates the defaults at
- * {@code run/config/localtime-server.toml}.
- *
- * <p>Rate values are read as {@link Number} because TOML may store {@code 2} as an integer and {@code 2.0}
- * as a float; both are accepted when they are exact multiples of 0.25. {@code radius} and
- * {@code maxFieldsPerDimension} are also read as {@link Number} so that a fractional value such as {@code 8.9} is
- * rejected by validation (NeoForge then restores the default and logs the correction) instead of being truncated.
- *
- * <p>The list of usable rates (DECISIONS.md, D9 to D11) is rebuilt whenever this config loads or reloads, and
- * emptied when it unloads.
+ * Server policy ({@code localtime-server.toml}; a world's {@code serverconfig/} copy overrides it). Numbers are read as
+ * {@link Number} because TOML may store {@code 2} or {@code 2.0}, and so a fractional radius or limit is rejected
+ * (NeoForge restores the default) rather than truncated. The usable rates are rebuilt on every load or reload and
+ * emptied on unload.
  */
 public final class ServerConfig {
     public static final int MIN_RADIUS = 1;
     public static final int MAX_RADIUS = 32;
     public static final int DEFAULT_RADIUS = 8;
     public static final int DEFAULT_MAX_FIELDS_PER_DIMENSION = 4;
-    /** Unit W5a, rule O3: the overload budget in milliseconds per tick; 0 turns the protection off. */
+    /** Bounds of the overload budget in milliseconds per tick; 0 turns the protection off. */
     public static final int MIN_OVERLOAD_BUDGET_MS = 0;
     public static final int MAX_OVERLOAD_BUDGET_MS = 1000;
     public static final int DEFAULT_OVERLOAD_BUDGET_MS = 30;
@@ -81,7 +72,7 @@ public final class ServerConfig {
                     "Whole number from 0 to 1000. Default: 30.")
             .define("overloadBudgetMs", (Number) DEFAULT_OVERLOAD_BUDGET_MS, ServerConfig::isOverloadBudgetValue);
 
-    /** Unit W7a, rule I1: whether a player's Iron's Spells magic advances per living step in a level with a field. */
+    /** Whether a player's Iron's Spells magic advances per living step in a level with a field. */
     public static final ModConfigSpec.BooleanValue IRONS_SPELLS_FOLLOW_FIELD = BUILDER
             .comment("Has no effect unless Iron's Spells 'n Spellbooks is installed.",
                     "When true, a player's cast time, spell cooldowns, recast windows and mana regeneration",
@@ -107,7 +98,7 @@ public final class ServerConfig {
         return MAX_FIELDS_PER_DIMENSION.get().intValue(); // exact: validation admits only whole numbers in range
     }
 
-    /** Unit W5a, rule O3: the overload budget in milliseconds per tick (0 to 1000; 0 = protection off). */
+    /** The overload budget in milliseconds per tick (0 to 1000; 0 = protection off). */
     public static int overloadBudgetMs() {
         return OVERLOAD_BUDGET_MS.get().intValue(); // exact: validation admits only whole numbers in range
     }
@@ -119,17 +110,14 @@ public final class ServerConfig {
     }
 
     /**
-     * The usable rates in quarter-steps, in configured order, deduplicated (D10). Immutable; may be empty (D11).
-     * Empty before the server config has loaded and after it unloads.
+     * The usable rates in quarter-steps, in configured order, deduplicated; immutable and possibly empty. Empty before
+     * the server config has loaded and after it unloads.
      */
     public static List<Integer> usableRates() {
         return usableRates;
     }
 
-    /**
-     * Whether a rate (in quarter-steps) may be activated: it must be in {@link #usableRates()}, which already
-     * applies every rule of D9. Does not allocate.
-     */
+    /** Whether a rate in quarter-steps may be activated: whether it is in {@link #usableRates()}. Does not allocate. */
     public static boolean isAllowed(int quarters) {
         return UsableRates.contains(usableRates, quarters);
     }

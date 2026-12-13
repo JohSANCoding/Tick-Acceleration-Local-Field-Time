@@ -12,11 +12,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Unit W6a, hook H2 (rule C4): the single call of the private {@code renderEntity(Entity, double, double, double,
- * float, PoseStack, MultiBufferSource)} in {@code renderLevel} (javap of NeoForge 21.1.250: offset 1204, the only call
- * in the class). For an entity whose root is governed at a slow rate, the partial tick is replaced and, for a root in
- * lead mode, the camera position is moved against the drawn shift ({@code renderEntity} subtracts the camera position
- * from the entity position). Everything else is passed through. Client only (listed under {@code "client"}).
+ * Wraps the only call of the private {@code renderEntity} in {@code LevelRenderer.renderLevel}. For an entity whose
+ * root is governed at a slow rate the partial tick is replaced, and for a root in lead mode the camera position is
+ * moved against the drawn shift ({@code renderEntity} subtracts the camera from the entity position). Client only.
  */
 @Mixin(LevelRenderer.class)
 public abstract class LevelRendererMixin {

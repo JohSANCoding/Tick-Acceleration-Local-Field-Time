@@ -4,13 +4,9 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * One active field as seen in one server tick: an immutable value.
- *
- * <p>Membership is a sphere with a sharp, inclusive edge (Local-Time.md, page 2, "What counts as inside"): a point is
- * inside when its squared 3D distance from the centre is at most the squared radius. Blocks are tested at their
- * centre ({@code x + 0.5, y + 0.5, z + 0.5}); entities at their feet position.
- *
- * <p>No Minecraft or NeoForge types, so this is testable on a plain JVM.
+ * One active field as seen in one server tick: an immutable value with no Minecraft types. Membership is a sphere
+ * with an inclusive edge (squared distance at most the squared radius); blocks are tested at their centre, entities
+ * at their feet.
  */
 public final class Field {
     private final UUID owner;
@@ -22,12 +18,9 @@ public final class Field {
     private final int rateQuarters;
 
     /**
-     * @param owner        the owning player's UUID
-     * @param x            centre x (the owner's root vehicle feet position)
-     * @param y            centre y
-     * @param z            centre z
-     * @param radius       radius in blocks; must be finite and positive
-     * @param rateQuarters the field's rate in quarter-steps; must be positive
+     * A field centred on the owner's root vehicle's feet ({@code x, y, z}), with a finite positive radius in blocks
+     * and a positive rate in quarter-steps.
+     *
      * @throws IllegalArgumentException if a coordinate is not finite, the radius is not finite and positive, or
      *                                  the rate is not positive
      */
@@ -92,7 +85,7 @@ public final class Field {
         return distanceSquared(px, py, pz) <= radiusSquared;
     }
 
-    /** True when the centre of block ({@code bx, by, bz}) is inside, that is the point (bx+0.5, by+0.5, bz+0.5). */
+    /** True when the centre of block ({@code bx, by, bz}) is inside. */
     public boolean containsBlock(int bx, int by, int bz) {
         return contains(bx + 0.5, by + 0.5, bz + 0.5);
     }

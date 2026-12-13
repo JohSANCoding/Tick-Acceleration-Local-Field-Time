@@ -10,23 +10,9 @@ import java.util.function.Consumer;
 import java.util.function.IntPredicate;
 
 /**
- * Which players have an active field: owner UUID to (dimension, rate in quarter-steps).
- *
- * <p>It stores neither centre nor radius: the centre follows the owner and the radius comes from config when a
- * {@link FieldIndex} snapshot is built.
- *
- * <p>Rules:
- * <ul>
- *   <li>One active field per owner. Activating again in the same dimension changes the rate and does not count
- *       twice against the limit.</li>
- *   <li>At most {@code maxPerDimension} simultaneous fields per dimension; an activation beyond it is rejected.</li>
- *   <li>An activation at a rate the caller's usable-rate check refuses is rejected. Checks run in the order rate,
- *       then limit. A rejected request changes nothing (an owner's existing field keeps its rate).</li>
- *   <li>Deactivation always succeeds and is idempotent (DECISIONS.md, D11).</li>
- * </ul>
- *
- * <p>The dimension type is a parameter so this class stays free of Minecraft types ({@code ResourceKey<Level>} in
- * the game, anything with value equality in tests). Not thread-safe; the game uses it from the server thread only.
+ * Which players have an active field: owner UUID to dimension and rate. One field per owner, at most a set number per
+ * dimension; a rejected request changes nothing and deactivation always succeeds. Centre and radius are set when a
+ * {@link FieldIndex} is built. The dimension type is a parameter so the class has no Minecraft types. Not thread-safe.
  *
  * @param <D> dimension key type; must have consistent {@code equals} and {@code hashCode}
  */
@@ -46,36 +32,20 @@ public final class FieldRegistry<D> {
     private Consumer<? super D> changeListener = dimension -> { };
 
     /**
-     * Sets the listener told about every change of the registry's contents. It is called once per affected
-     * dimension, after the change has been made, with the dimension whose set of fields changed:
-     * <ul>
-     *   <li>a new activation: the new dimension (and first, if the owner's field moved from another dimension, that
-     *       other dimension);</li>
-     *   <li>a rate change: the field's dimension;</li>
-     *   <li>a deactivation that removed a field: the field's dimension;</li>
-     *   <li>{@link #clear()}: every dimension that had a field.</li>
-     * </ul>
-     * Calls that change nothing ({@link ActivationResult#UNCHANGED}, rejections, deactivating an owner without a
-     * field, clearing an empty registry) do not call it. The listener must not modify the registry.
-     *
-     * @param listener the listener; replaces the previous one
+     * Replaces the listener told, after each change, once per dimension whose set of fields changed (a field moved
+     * between dimensions reports the old one first). Calls that change nothing do not call it. The listener must not
+     * modify the registry.
      */
     public void setChangeListener(Consumer<? super D> listener) {
         this.changeListener = Objects.requireNonNull(listener, "listener");
     }
 
     /**
-     * Activates {@code owner}'s field in {@code dimension} at {@code rateQuarters}, or changes its rate.
+     * Activates {@code owner}'s field in {@code dimension} at {@code rateQuarters}, or changes its rate. Checks the
+     * rate, then the dimension limit; a rate change of an existing field does not count against the limit. A field in
+     * another dimension is replaced as a new activation there.
      *
-     * <p>If the owner has an active field in a different dimension, this is treated as a new activation in
-     * {@code dimension} (checked against that dimension's limit); on success the old field is replaced.
-     *
-     * @param maxPerDimension the most simultaneous fields allowed in one dimension; values below 1 reject every new
-     *                        activation (rate changes of an existing field are still accepted)
-     * @param usableRate      the server's usable-rate check, for example membership in the usable preset list
-     * @return {@link ActivationResult#ACTIVATED}, {@link ActivationResult#RATE_CHANGED},
-     *         {@link ActivationResult#UNCHANGED}, {@link ActivationResult#REJECTED_RATE_NOT_USABLE} or
-     *         {@link ActivationResult#REJECTED_DIMENSION_FULL}; never {@link ActivationResult#REJECTED_NOT_AUTHORISED}
+     * @param maxPerDimension values below 1 reject every new activation, but rate changes are still accepted
      */
     public ActivationResult activate(UUID owner, D dimension, int rateQuarters, int maxPerDimension,
                                      IntPredicate usableRate) {
@@ -105,11 +75,7 @@ public final class FieldRegistry<D> {
         return ActivationResult.ACTIVATED;
     }
 
-    /**
-     * Turns off {@code owner}'s field. Always succeeds; calling it for an owner without a field does nothing.
-     *
-     * @return true if a field was removed
-     */
+    /** Turns off {@code owner}'s field; does nothing for an owner without one. Returns true if a field was removed. */
     public boolean deactivate(UUID owner) {
         ActiveField<D> removed = byOwner.remove(owner);
         if (removed == null) {

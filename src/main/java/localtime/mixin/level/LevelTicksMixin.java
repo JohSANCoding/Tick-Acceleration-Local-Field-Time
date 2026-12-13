@@ -18,14 +18,9 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 /**
- * Unit W4c's hook in {@code LevelTicks} (both a level's block and its fluid queue), plus read access to its private
- * state ({@link TickQueueView}).
- *
- * <p>{@link #localtime$onSchedule}: the argument of {@code schedule(ScheduledTick)} (javap: one method with descriptor
- * {@code (Lnet/minecraft/world/ticks/ScheduledTick;)V}, no bridge), at its head, {@code require = 1, allow = 1}. Rule
- * S4 rewrites the trigger of an entry scheduled during an extra round. The hook object is attached only to the two
- * queues of a level that has a field ({@code ScheduledTickStepper}) and detached when the field index empties, so with
- * no field the handler is one field read and a null check.
+ * Hooks {@code LevelTicks.schedule} (a level's block and fluid queues) and exposes the queue's private state
+ * ({@link TickQueueView}). The schedule hook object is attached only while the level has a field, so without one the
+ * handler is a field read and a null check.
  */
 @Mixin(LevelTicks.class)
 public abstract class LevelTicksMixin<T> implements TickQueueView<T> {
@@ -58,6 +53,10 @@ public abstract class LevelTicksMixin<T> implements TickQueueView<T> {
         throw new AssertionError("shadow");
     }
 
+    /**
+     * The argument of {@code schedule(ScheduledTick)} (one method, no bridge), at its head: lets the hook rewrite the
+     * trigger of an entry scheduled during an extra round.
+     */
     @ModifyVariable(
             method = "schedule(Lnet/minecraft/world/ticks/ScheduledTick;)V",
             at = @At("HEAD"),

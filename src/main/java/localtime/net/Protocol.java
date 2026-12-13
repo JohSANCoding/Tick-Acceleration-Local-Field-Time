@@ -5,17 +5,10 @@ import localtime.field.FieldIndex;
 import localtime.rate.Rates;
 
 /**
- * Constants of LocalTime's network protocol (Local-Time.md, page 5, "Dependencies and protocol"). Pure: no Minecraft
- * or NeoForge types.
- *
- * <p>All four payloads are registered with {@link #VERSION} and are required (not optional): the mod must be
- * installed on both sides, and NeoForge refuses a connection whose payload versions differ. Change the version
- * whenever the wire format or the meaning of a field changes.
- *
- * <p>The bounds below are what a receiver accepts. The rate bound describes what the receiver can process, not the
- * server's policy, which is narrower and enforced by the server. The radius bound is the server's own supported range
- * ({@link ServerConfig#MAX_RADIUS}), so a broken or hostile server cannot make a client build a large section index
- * from one field.
+ * Constants and bounds of LocalTime's network protocol, with no Minecraft types. Change {@link #VERSION} whenever the
+ * wire format or a field's meaning changes. The bounds are what a receiver accepts: the rate bound is what it can
+ * process (the server's policy is narrower), and the radius bound stops a hostile server making a client build a huge
+ * section index.
  */
 public final class Protocol {
     /** Version string of every LocalTime payload. */
@@ -25,9 +18,8 @@ public final class Protocol {
     public static final int MAX_RATE_QUARTERS = Rates.HARD_LIMIT;
 
     /**
-     * Largest radius in blocks on the wire: the largest radius the server can be configured with,
-     * {@link ServerConfig#MAX_RADIUS} (one shared constant). A compile-time constant, so reading it does not load
-     * {@code ServerConfig}. Well within what a {@link FieldIndex} accepts ({@link FieldIndex#MAX_RADIUS}).
+     * Largest radius on the wire: the largest the server can be configured with, {@link ServerConfig#MAX_RADIUS}.
+     * A compile-time constant, so reading it does not load {@code ServerConfig}; within {@link FieldIndex#MAX_RADIUS}.
      */
     public static final int MAX_RADIUS = ServerConfig.MAX_RADIUS;
 

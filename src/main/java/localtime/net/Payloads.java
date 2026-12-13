@@ -9,11 +9,9 @@ import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * LocalTime's {@link CustomPacketPayload}s. Each wraps one pure message whose class documents its wire format; the
- * codecs here only adapt {@link FriendlyByteBuf} to that message's {@code write} and {@code read}. A malformed
- * payload fails decoding with a {@link DecoderException}, which closes the connection that sent it.
- *
- * <p>Registered by {@link Network} with protocol version {@value Protocol#VERSION}.
+ * LocalTime's {@link CustomPacketPayload}s, each wrapping one pure message whose class documents its wire format; the
+ * codecs only adapt {@link FriendlyByteBuf} to the message's {@code write} and {@code read}. A malformed payload fails
+ * with a {@link DecoderException}, which closes the sender's connection.
  */
 public final class Payloads {
     private Payloads() {

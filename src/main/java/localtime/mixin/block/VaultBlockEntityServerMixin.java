@@ -18,20 +18,10 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Unit W4e, rule T3, in {@code VaultBlockEntity.Server}: all five {@code getGameTime()} reads (javap, all
- * {@code ServerLevel.getGameTime}) return the vault's own time ({@link BlockOwnTime}), from the context of the entry point
- * that is running:
- *
- * <ul>
- * <li>{@code tick} (two reads: the display-cycle phase at offset 13, the state-update pause at offset 38), inside the
- * ticker's context ({@code VaultBlockMixin}).</li>
- * <li>{@code tryInsertKey}, the entry point outside the ticker (the block's use, and any other caller): a MixinExtras
- * {@code @WrapMethod} around the whole method sets the context from the block entity at its position
- * ({@code level.getBlockEntity(pos)}, once per insertion) and restores the previous one in a {@code finally}, so the
- * context is restored also when the method throws. Below it: {@code unlock} (the 14-tick unlocking pause, offset 20)
- * and {@code playInsertFailSound} (two reads: the 15-tick sound buffer at offset 1 and its timestamp at offset 28).</li>
- * </ul>
- * Every injector is {@code require = 1} with {@code allow} equal to the reads (or methods) it covers.
+ * Hooks all five {@code ServerLevel.getGameTime()} reads in {@code VaultBlockEntity.Server} to return the vault's own
+ * time ({@link BlockOwnTime}) from the running entry point's context: {@code tick} (two reads) inside the ticker's
+ * context set by {@link VaultBlockMixin}; {@code unlock} (one) and {@code playInsertFailSound} (two) below
+ * {@code tryInsertKey}, which this class wraps to set the context.
  */
 @Mixin(VaultBlockEntity.Server.class)
 public abstract class VaultBlockEntityServerMixin {
@@ -58,6 +48,10 @@ public abstract class VaultBlockEntityServerMixin {
         return BlockOwnTime.contextual(gameTime);
     }
 
+    /**
+     * Wraps the whole of {@code tryInsertKey}, the entry point outside the ticker (the block's use, or any other
+     * caller): sets the context from the block entity at {@code pos}, restored in a {@code finally}.
+     */
     @WrapMethod(method = TRY_INSERT_KEY, require = 1, allow = 1)
     private static void localtime$insertKeyInOwnTime(ServerLevel level, BlockPos pos, BlockState state,
             VaultConfig config, VaultServerData serverData, VaultSharedData sharedData, Player player, ItemStack stack,

@@ -10,19 +10,9 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Unit W4e, rule T3, in {@code TrialSpawnerState}: all four server-side {@code getGameTime()} reads (javap, all
- * {@code ServerLevel.getGameTime}) return the owning trial spawner's own time ({@link BlockOwnTime}).
- *
- * <ul>
- * <li>Direct, from the {@code TrialSpawner} argument: {@code tickAndGetNext} (offset 247, the reward cooldown set when
- * the last mob has died); its lambda {@code lambda$tickAndGetNext$1} (the next spawn delay after a spawn, offset 24);
- * the lambda {@code lambda$spawnOminousOminousItemSpawner$3} (the ominous item-spawner cooldown, offset 69). The two
- * lambdas are targeted by their compiled names (NeoForge 21.1.250, confirmed with javap); each has exactly one
- * {@code TrialSpawner} parameter.</li>
- * <li>From the context set around the state update ({@code TrialSpawnerMixin}): {@code timeToSpawnItemSpawner}.</li>
- * </ul>
- * The read in {@code ParticleEmission.SMOKE_INSIDE_AND_TOP_FACE} (a {@code Level}, client particles) is not touched (T5).
- * Every injector is {@code require = 1, allow = 1}.
+ * Hooks the four server-side {@code ServerLevel.getGameTime()} reads in {@code TrialSpawnerState} to return the owning
+ * trial spawner's own time ({@link BlockOwnTime}). The read in {@code ParticleEmission.SMOKE_INSIDE_AND_TOP_FACE} is
+ * client particles on a {@code Level} and is left alone.
  */
 @Mixin(TrialSpawnerState.class)
 public abstract class TrialSpawnerStateMixin {
@@ -41,6 +31,10 @@ public abstract class TrialSpawnerStateMixin {
         return BlockOwnTime.of(spawner, gameTime);
     }
 
+    /**
+     * Compiled lambda (the next spawn delay after a spawn): the name changes between versions. It has exactly one
+     * {@code TrialSpawner} parameter.
+     */
     @ModifyExpressionValue(
             method = "lambda$tickAndGetNext$1",
             at = @At(value = "INVOKE", target = GAME_TIME),
@@ -50,6 +44,10 @@ public abstract class TrialSpawnerStateMixin {
         return BlockOwnTime.of(spawner, gameTime);
     }
 
+    /**
+     * Compiled lambda (the ominous item-spawner cooldown): the name changes between versions. It has exactly one
+     * {@code TrialSpawner} parameter.
+     */
     @ModifyExpressionValue(
             method = "lambda$spawnOminousOminousItemSpawner$3",
             at = @At(value = "INVOKE", target = GAME_TIME),
@@ -59,6 +57,7 @@ public abstract class TrialSpawnerStateMixin {
         return BlockOwnTime.of(spawner, gameTime);
     }
 
+    /** Uses the context {@link TrialSpawnerMixin} sets around the state update. */
     @ModifyExpressionValue(
             method = "timeToSpawnItemSpawner(Lnet/minecraft/server/level/ServerLevel;"
                     + "Lnet/minecraft/world/level/block/entity/trialspawner/TrialSpawnerData;)Z",

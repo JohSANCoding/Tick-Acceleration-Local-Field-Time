@@ -12,13 +12,10 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Unit W4a: the live ticking wrapper that {@code Level.blockEntityTickers} holds. Exposes the ticker it is bound to
- * ({@link TickerViews.Wrapper}) and reports rebinds to a different block entity, so the new block entity is treated
- * as a new ticker for the rest of the tick. The injector targets the head of {@code rebind}, which exists once
- * ({@code require = 1, allow = 1}). While the wrapper is bound to another mod's stand-in ticker (Lithium's sleeping
- * block entities) it remembers the block entity it had before, so the rebind back is recognised as the same block
- * entity waking up rather than a new one; the memory is cleared on that rebind. {@code rebind} itself is shadowed
- * (package-private in vanilla) only so GameTests can stand in for such a mod.
+ * Hooks the live ticking wrapper held in {@code Level.blockEntityTickers}: exposes its bound ticker
+ * ({@link TickerViews.Wrapper}) and reports rebinds from the head of {@code rebind}. While bound to another mod's
+ * stand-in (Lithium's sleeping block entities) it remembers its former block entity, so the rebind back is a wake-up,
+ * not a new ticker. The package-private {@code rebind} is shadowed only so GameTests can stand in for such a mod.
  */
 @Mixin(targets = "net.minecraft.world.level.chunk.LevelChunk$RebindableTickingBlockEntityWrapper")
 public abstract class RebindableTickingBlockEntityWrapperMixin implements TickerViews.Wrapper {

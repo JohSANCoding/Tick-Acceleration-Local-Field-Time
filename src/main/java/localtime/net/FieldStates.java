@@ -8,39 +8,18 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Server to client: the complete set of active fields in one dimension, the receiving player's current one. Pure
- * value with its wire encoding. Each message replaces whatever the client knew about that dimension.
- *
- * <p>No positions are sent. The client finds each field's centre from the owner entity it already tracks, at the feet
- * of that entity's root vehicle, exactly as the server does. The owner's entity id is included for that lookup and
- * the owner's UUID for the overlap tie-break and to recognise the local player's own field.
- *
- * <p><b>Wire format</b> (in order):
- * <ol>
- *   <li>{@code dimension}: string (VarInt byte length, UTF-8), at most {@value Protocol#MAX_DIMENSION_ID_LENGTH}
- *       characters, of the form {@code namespace:path} ({@link Protocol#isDimensionId});</li>
- *   <li>count: VarInt, at least 0 and at most the remaining bytes divided by {@value #MIN_ENTRY_BYTES} (the
- *       smallest encoded entry);</li>
- *   <li>per entry: owner UUID (two longs, 16 bytes), owner entity id (VarInt, any value), rate in quarter-steps
- *       (VarInt, {@link Protocol#isFieldRate}), radius in blocks (VarInt, 1 to {@value Protocol#MAX_RADIUS}).</li>
- * </ol>
- * Owner UUIDs and entity ids must each be distinct.
+ * Server to client: every active field in the receiver's current dimension, replacing what the client knew of it. No
+ * positions are sent: the client centres each field on the owner entity's root vehicle, as the server does; the UUID
+ * serves the overlap tie-break. Wire: dimension id string, VarInt count (bounded by the remaining bytes), then per
+ * entry UUID, VarInt entity id, rate and radius. Owner UUIDs and entity ids must each be distinct.
  *
  * @param dimension the dimension id, for example {@code minecraft:overworld}
- * @param fields    the active fields; immutable
  */
 public record FieldStates(String dimension, List<Entry> fields) {
     /** Bytes of the smallest possible encoded entry: 16 (UUID) + 1 + 1 + 1 (three one-byte VarInts). */
     public static final int MIN_ENTRY_BYTES = 19;
 
-    /**
-     * One active field.
-     *
-     * @param owner        the owner's UUID
-     * @param entityId     the owner's entity id
-     * @param rateQuarters the field's rate in quarter-steps
-     * @param radius       the field's radius in blocks
-     */
+    /** One active field: its owner's UUID and entity id, its rate in quarter-steps and its radius in blocks. */
     public record Entry(UUID owner, int entityId, int rateQuarters, int radius) {
         public Entry {
             Objects.requireNonNull(owner, "owner");

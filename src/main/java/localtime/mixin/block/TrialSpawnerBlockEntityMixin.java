@@ -12,10 +12,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Unit W4e, rule T1: a trial spawner's own-time offset ({@link BlockOwnTime}), saved in its NBT under {@link BlockOwnTime#TAG}
- * only when it is not 0 and read back on load. {@code saveAdditional} and {@code loadAdditional} are declared once in
- * {@code TrialSpawnerBlockEntity}; each injector is at their tail, {@code require = 1, allow = 1}. The update tag sent
- * to clients is built by {@code TrialSpawnerData.getUpdateTag}, not by {@code saveAdditional}, so the offset is not sent.
+ * Holds a trial spawner's own-time offset ({@link BlockOwnTime}) and saves it in NBT under {@link BlockOwnTime#TAG},
+ * only when it is not 0; hooks the tails of {@code saveAdditional} and {@code loadAdditional}. The client update tag
+ * comes from {@code TrialSpawnerData.getUpdateTag}, not {@code saveAdditional}, so the offset is not sent.
  */
 @Mixin(TrialSpawnerBlockEntity.class)
 public abstract class TrialSpawnerBlockEntityMixin implements OwnClock.Holder {

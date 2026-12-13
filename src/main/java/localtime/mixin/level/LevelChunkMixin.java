@@ -9,9 +9,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
 /**
- * Unit W4a: exposes a chunk's live ticking wrapper per position and vanilla's package-private
- * {@code isTicking(BlockPos)} ({@link TickerViews.ChunkTickers}; javap: {@code boolean isTicking(BlockPos)}, one
- * method). No injectors.
+ * Exposes a chunk's live ticking wrapper per position and vanilla's package-private {@code isTicking(BlockPos)}
+ * ({@link TickerViews.ChunkTickers}). No injectors.
  */
 @Mixin(LevelChunk.class)
 public abstract class LevelChunkMixin implements TickerViews.ChunkTickers {

@@ -19,54 +19,18 @@ import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 
 /**
- * Unit W7a: Iron's Spells 'n Spellbooks bridge. When Iron's Spells is loaded, a player's magic (cast time, spell
- * cooldowns, recast windows, mana regeneration) advances once per living step of that player instead of once per
- * level tick, whenever the player's level has an active field.
- *
- * <p>Iron's Spells advances every player's magic in {@code MagicManager.tick(Level)}, once per level tick. Three
- * compat hooks ({@code localtime.mixin.compat}) delegate here:
- * <ul>
- * <li>H1, the value of {@code Level.players()} in that method: {@link #playersForPass};</li>
- * <li>H2, the value of {@code MinecraftServer.getTickCount()} there (mana regenerates when it is a multiple of 10):
- * {@link #pulseClock};</li>
- * <li>H3, the value of {@code Level.getGameTime()} in {@code PlayerRecasts.tick(int)} (recast windows advance when it
- * is a multiple of 2): {@link #recastClock}.</li>
- * </ul>
- *
- * <p><b>Ordinary pass</b> (rule I3: Iron's own call, no driven step in progress). If the switch is on and the level has
- * an active field, every {@link ServerPlayer} of the pass is marked as driven for the current server tick and left out
- * of it. The mark is the single source of truth for that tick: a marked player is advanced by the driven steps below,
- * an unmarked one by Iron's own pass, whatever order the two mods' level-tick listeners run in.
- *
- * <p><b>Driven step</b> (rule I4). At the start of each living step of a player marked for the current tick
- * ({@code PlayerTickEvent.Pre}, fired at the head of every {@code Player.tick()}), the player's two magic clocks are
- * incremented and the manager's {@code tick(level)} is run with H1 returning only that player, H2 returning its pulse
- * clock and H3 its recast clock: mana regenerates every 10th magic step and recast windows advance every 2nd, at every
- * rate.
- *
- * <p><b>Clocks</b> (review round 1, fix 2). When a player is marked for server tick T and was not marked for T - 1 (its
- * first mark, or after a gap), its pulse clock is set to T - 1 and its recast clock to the level's game time at that
- * ordinary pass minus 1; when it was marked for T - 1 both are left as they are. So a player taking one step per tick
- * reads exactly the server tick count and the game time Iron's own pass would read, and nothing changes for it except
- * where in the tick its magic runs (a field switched on or off elsewhere in the level does not shift its mana pulse or
- * recast phase). A player in a fast field runs ahead by its extra steps, one in a slow field falls behind; after a gap
- * the clocks start again from the server's.
- *
- * <p><b>Teleports</b> (review round 1, fix 1). A driven step runs inside the position wrapper of the living step
- * ({@code resetPosition()}, the step, {@code absMoveTo(firstGood)}). A teleport made by a spell inside it
- * ({@code ServerGamePacketListenerImpl.teleport} moves the player and increments {@code awaitingTeleport} but does not
- * update {@code firstGood}) would be put back by the wrapper. So when the connection's {@code awaitingTeleport} changed
- * during the call and the player is still in the same level, {@code resetPosition()} makes the destination the
- * wrapper's good position, as it is when Iron's own pass (outside any wrapper) teleports. Ordinary movement in the
- * step is still put back.
- *
- * <p>Server thread only; no synchronisation. Nothing here runs when Iron's Spells is absent: the hooks do not apply
- * and the listener is not registered (GameTests force both through the test-only methods).
+ * The Iron's Spells bridge: in a level with a field, a player's magic advances once per living step instead of once
+ * per level tick. Iron's own pass leaves out the players it marks for this tick; each marked player's living step
+ * ({@code PlayerTickEvent.Pre}) then runs Iron's manager for that player alone, on per-player mana and recast clocks.
+ * Server thread only; nothing runs when Iron's Spells is absent.
  */
 public final class IronsBridge {
     public static final String MOD_ID = "irons_spellbooks";
 
-    /** Rule I6: per player, the tick it was last marked for and its two magic clocks. */
+    /**
+     * Per player, the tick it was last marked for and its two magic clocks. At one step per tick the clocks read what
+     * Iron's own pass would; a fast player runs ahead, a slow one falls behind.
+     */
     private static final class State {
         int markTick = Integer.MIN_VALUE;
         int pulseClock;
@@ -118,9 +82,9 @@ public final class IronsBridge {
     }
 
     /**
-     * H1: the players {@code manager}'s pass over {@code level} advances. During a driven step: only that player.
-     * Otherwise (rule I3) {@code original} without the players marked as driven for this tick, or {@code original}
-     * itself when nobody is left out.
+     * The players {@code manager}'s pass over {@code level} advances: during a driven step only that player, otherwise
+     * {@code original} without the players it marks as driven for this tick. The mark alone decides who is advanced
+     * where, whatever order the two mods' level-tick listeners run in.
      */
     public static List<?> playersForPass(Level level, List<?> original, MagicTicker manager) {
         h1Calls++;
@@ -157,22 +121,22 @@ public final class IronsBridge {
         return rest;
     }
 
-    /** H2: the server tick count Iron's mana pulse reads; during a driven step, the player's pulse clock. */
+    /** The server tick count Iron's mana pulse reads; during a driven step, the player's pulse clock. */
     public static int pulseClock(int original) {
         h2Calls++;
         State s = steppingState;
         return s != null ? s.pulseClock : original;
     }
 
-    /** H3: the game time recast windows read; during a driven step, the player's recast clock. */
+    /** The game time recast windows read; during a driven step, the player's recast clock. */
     public static long recastClock(long original) {
         State s = steppingState;
         return s != null ? s.recastClock : original;
     }
 
     private static void onPlayerTickPre(PlayerTickEvent.Pre event) {
-        // The type test comes first: in single player this event also fires on the client thread for client players,
-        // and STATES (a WeakHashMap, whose size check can remove stale entries) must be touched by the server thread only.
+        // Type test first: in single player this also fires on the client thread, and STATES (a WeakHashMap, whose
+        // size check can remove stale entries) must be touched by the server thread only.
         if (!(event.getEntity() instanceof ServerPlayer player) || STATES.isEmpty()) {
             return;
         }
@@ -197,7 +161,8 @@ public final class IronsBridge {
             stepping = null;
             steppingState = null;
         }
-        // Fix 1: a teleport inside the step becomes the wrapper's good position (see the class comment).
+        // The living step's position wrapper would put back a spell's teleport, which does not update firstGood:
+        // when awaitingTeleport changed and the level did not, make the destination the good position.
         connection = player.connection;
         if (connection != null && player.level() == before
                 && ((ServerGamePacketListenerImplAccessor) connection).localtime$awaitingTeleport() != awaiting) {
@@ -205,7 +170,7 @@ public final class IronsBridge {
         }
     }
 
-    /** Rule I8: one line per server session, at the first driven step. */
+    /** Logs one line per server session, at the first driven step. */
     private static void announce(MinecraftServer server) {
         if (announcedFor.get() != server) {
             announcedFor = new WeakReference<>(server);

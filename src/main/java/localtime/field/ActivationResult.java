@@ -1,11 +1,9 @@
 package localtime.field;
 
 /**
- * Outcome of a request to activate a field or change its rate. Distinguishes each rejection reason so it can be
- * reported to the requesting client.
- *
- * <p>{@link FieldRegistry} returns every value except {@link #REJECTED_NOT_AUTHORISED} and {@link #REJECTED_NOT_ALIVE};
- * those checks need the game and are made by {@code FieldManager} before the registry is consulted.
+ * Outcome of a request to activate a field or change its rate, with each rejection reason reported to the client.
+ * {@link FieldRegistry} returns every value except {@link #REJECTED_NOT_AUTHORISED} and {@link #REJECTED_NOT_ALIVE},
+ * which need the game and are checked first by {@link FieldManager}.
  */
 public enum ActivationResult {
     /** The owner had no active field and now has one. */
@@ -14,7 +12,7 @@ public enum ActivationResult {
     RATE_CHANGED(true),
     /** The owner already had an active field in this dimension at exactly this rate; nothing changed. */
     UNCHANGED(true),
-    /** The requester may not activate fields (Local-Time.md, page 2, "Authority"). Nothing changed. */
+    /** The requester may not activate fields. Nothing changed. */
     REJECTED_NOT_AUTHORISED(false),
     /** The rate is not in the server's current list of usable rates. Nothing changed. */
     REJECTED_RATE_NOT_USABLE(false),

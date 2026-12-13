@@ -9,13 +9,10 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Audit 1: vanilla's per-tick piston push cap on local clocks (see {@link PistonPushClock}).
- *
- * <p>{@link #localtime$pushKey} modifies the only {@code Level.getGameTime()} read in
- * {@code Entity.limitPistonMovement} (javap: offset 17, one read in that method; {@code require = 1, allow = 1}). The
- * value is then compared with {@code pistonDeltasGameTime} and stored in it; that private field has no other use in
- * vanilla (declaration, this {@code !=} and this assignment). In a level without a stepper, in round one and on the
- * client the read is unchanged. No allocation.
+ * Hooks {@code Entity.limitPistonMovement} so vanilla's per-tick piston push cap applies per round
+ * ({@link PistonPushClock}). Targets the method's only {@code Level.getGameTime()} read; the value is only compared
+ * with and stored in the private {@code pistonDeltasGameTime}, which has no other use in vanilla. Unchanged in round
+ * one, without a stepper and on the client.
  */
 @Mixin(Entity.class)
 public abstract class EntityMixin {

@@ -12,10 +12,9 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Unit W7a, rule I2: hooks H1 and H2 in Iron's Spells' {@code MagicManager.tick(Level)}, which advances every player's
- * magic once per level tick. Applied only when Iron's Spells is loaded ({@code @Pseudo}, optional config). javap of
- * irons_spellbooks 3.16.3: the method has exactly one {@code Level.players()} and one
- * {@code MinecraftServer.getTickCount()}. The logic is in {@link IronsBridge}.
+ * Hooks Iron's Spells' {@code MagicManager.tick(Level)}, which advances every player's magic once per level tick, and
+ * lets the bridge call it per player. Applied only when Iron's Spells is loaded. In 3.16.3 the method has exactly one
+ * {@code Level.players()} and one {@code MinecraftServer.getTickCount()}. The logic is in {@link IronsBridge}.
  */
 @Pseudo
 @Mixin(targets = "io.redspace.ironsspellbooks.capabilities.magic.MagicManager", remap = false)
@@ -30,7 +29,7 @@ public abstract class MagicManagerMixin implements MagicTicker {
         tick(level);
     }
 
-    /** H1: the players this pass advances. */
+    /** The players this pass advances. */
     @ModifyExpressionValue(
             method = TICK,
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Level;players()Ljava/util/List;",
@@ -43,7 +42,7 @@ public abstract class MagicManagerMixin implements MagicTicker {
         return IronsBridge.playersForPass(level, original, this);
     }
 
-    /** H2: the clock of the mana pulse ({@code getTickCount() % 10 == 0}). */
+    /** The clock of the mana pulse ({@code getTickCount() % 10 == 0}). */
     @ModifyExpressionValue(
             method = TICK,
             at = @At(value = "INVOKE", target = "Lnet/minecraft/server/MinecraftServer;getTickCount()I",
