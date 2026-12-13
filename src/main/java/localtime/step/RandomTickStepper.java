@@ -25,8 +25,15 @@ import net.minecraft.world.level.material.FluidState;
  * ({@code "random"}) is the scheduler's first, before entities and block entities, as in vanilla's tick.
  *
  * <p><b>Steps.</b> A field earns this tick the steps of its field clock ({@link FieldClocks#steps}, the same number its
- * block entities use), so everything in one field steps on the same outer ticks. A block position is governed by
+ * block entities start from), so a field's random ticks and its block entities step on the same outer ticks, except
+ * for a block entity that kept its own phase across a change of governing owner. A block position is governed by
  * {@link FieldIndex#resolveBlock}.
+ *
+ * <p><b>This departs from page 4,</b> which rejects each ordinary draw in a slow field with probability
+ * {@code 1 - rate} (decision D35). Here a slow field takes all of its draws on its stepping ticks and none on the
+ * others, so "steps times vanilla's chance" holds as an average over complete phase cycles with stable coverage. A
+ * crop covered only during three zero-step ticks at 1/4x gets no chance in that window; one covered only on the
+ * stepping tick gets a full tick's chance.
  *
  * <p><b>Round one</b> is vanilla's own sampling in {@code ServerLevel.tickChunk}: same draw count, same position
  * generator. {@code ServerLevelRandomTickMixin} conditions vanilla's block and fluid callbacks on

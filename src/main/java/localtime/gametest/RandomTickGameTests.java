@@ -131,6 +131,9 @@ public final class RandomTickGameTests {
                 .thenWaitUntil(() -> w[0].assertDone())
                 .thenExecute(s.fx.step(() -> {
                     Window win = w[0];
+                    // A single zero-step tick can by chance draw no ice at all, so rejections are required over all
+                    // zero-step ticks together, not in each one.
+                    int rejectedOnZeroStepTicks = 0;
                     for (int i = 0; i < win.n; i++) {
                         int st = win.steps[i];
                         helper.assertTrue(st == 0 || st == 1, "steps at 1/4x must be 0 or 1, got " + st);
@@ -139,10 +142,11 @@ public final class RandomTickGameTests {
                         if (st == 1) {
                             helper.assertValueEqual(win.rejected[i], 0, "rejections on the stepping tick " + i);
                         } else {
-                            helper.assertTrue(win.rejected[i] > 0, "no rejection on the zero-step tick " + i);
+                            rejectedOnZeroStepTicks += win.rejected[i];
                         }
                         helper.assertValueEqual(win.accepted[i], 0, "extra draws at 1/4x in tick " + i);
                     }
+                    helper.assertTrue(rejectedOnZeroStepTicks > 0, "no rejection on any zero-step tick");
                     for (int i = 0; i + 4 <= win.n; i++) {
                         int sum = win.steps[i] + win.steps[i + 1] + win.steps[i + 2] + win.steps[i + 3];
                         helper.assertValueEqual(sum, 1, "steps in ticks " + i + " to " + (i + 3));
@@ -201,7 +205,8 @@ public final class RandomTickGameTests {
      * {@code randomTickSpeed} 64 over 20 ticks a block outside is hit with probability {@code 1 - (63/64)^20 = 0.27}
      * and one inside with {@code 1 - (63/64)^80 = 0.72}. The test requires the inside count to exceed the outside count
      * by a fifth of the blocks and the estimated hit rates ({@code -ln(1 - unlit/N)}) to differ by a factor of at least
-     * 2.5 (expected: 4); for N of about 300 both margins are more than five standard deviations from the expectation.
+     * 2 (expected: 4). This is a live smoke test, not a statistical fixture: vanilla's coordinate generator has
+     * correlations, so no exact margin is claimed. The seeded 99% opportunity checks of page 6 belong to W5.
      */
     @GameTest(template = "empty", batch = "localtime_random_ore", timeoutTicks = TIMEOUT)
     public static void litOreUnlightsFasterInsideAFourTimesField(GameTestHelper helper) {
@@ -239,7 +244,7 @@ public final class RandomTickGameTests {
                     helper.assertTrue(in - out >= n / 5, "unlit inside " + in + ", outside " + out + " of " + n);
                     double rateIn = -Math.log(1.0 - (double) in / n);
                     double rateOut = -Math.log(1.0 - (double) out / n);
-                    helper.assertTrue(rateIn >= 2.5 * rateOut,
+                    helper.assertTrue(rateIn >= 2.0 * rateOut,
                             "hit rates inside " + rateIn + ", outside " + rateOut + " (unlit " + in + "/" + out + ")");
                 }))
                 .thenExecute(s::cleanup)
