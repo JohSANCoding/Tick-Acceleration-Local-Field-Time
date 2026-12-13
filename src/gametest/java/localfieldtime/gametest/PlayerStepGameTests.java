@@ -79,8 +79,8 @@ public final class PlayerStepGameTests {
     private static final int DOUBLE = 8; // 2x
     private static final int FAST = 16; // 4x
     private static final int EIGHT = 32; // 8x
-    /** Ticks to wait after creating players so their 60-tick spawn invulnerability has run out at the normal rate. */
-    private static final int SPAWN_PROTECTION_WAIT = 70;
+    /** Ticks the players are left alone after they are created, before a comparison starts. */
+    private static final int SETTLE_WAIT = 70;
 
     private PlayerStepGameTests() {
     }
@@ -209,7 +209,7 @@ public final class PlayerStepGameTests {
     }
 
     // ------------------------------------------------------------------------------------------------------------
-    // 3. Hurt immunity and spawn invulnerability
+    // 3. Hurt immunity
 
     @GameTest(template = "empty", batch = "localfieldtime_player_immunity_fast", timeoutTicks = 600)
     public static void hurtImmunityRunsOnLocalTimeAtFourTimes(GameTestHelper helper) {
@@ -222,9 +222,9 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * Two fresh players (60 ticks of spawn invulnerability each), one created inside a field, try to take 1 damage at
-     * the start of every local step. Spawn invulnerability must end, and each later hit land or be refused, at the same
-     * local step for both; the hurt immunity timer has the same value after every step.
+     * Two fresh players, one created inside a field, try to take 1 damage at the start of every local step. Each hit
+     * must land or be refused at the same local step for both; the hurt immunity timer has the same value after every
+     * step. The fixture marks its players' clients as loaded, so no hit is refused for a client still loading.
      */
     private static void hurtImmunity(GameTestHelper helper, int rate) {
         Rig rig = new Rig(helper);
@@ -267,8 +267,8 @@ public final class PlayerStepGameTests {
                     }
                     helper.assertValueEqual(hitsSubject, hits, "local steps at which a hit landed (subject vs control)");
                     helper.assertTrue(hits.size() >= 3, "control: expected at least 3 hits, got " + hits);
-                    // Vanilla: 60 steps of spawn protection, then a hit every 10 (immunity 20, refused while > 10).
-                    helper.assertValueEqual(hits.get(0), 59, "control: first step a hit lands (0-based)");
+                    // Vanilla: the first hit lands at once, then one every 10 (immunity 20, refused while > 10).
+                    helper.assertValueEqual(hits.get(0), 0, "control: first step a hit lands (0-based)");
                     for (int i = 1; i < hits.size(); i++) {
                         helper.assertValueEqual(hits.get(i) - hits.get(i - 1), 10, "control: steps between hits");
                     }
@@ -312,7 +312,7 @@ public final class PlayerStepGameTests {
         PlayerProbe.Trace[] traces = new PlayerProbe.Trace[4];
         helper.startSequence()
                 .thenWaitUntil(() -> rig.assertReady(owner, p[0], p[1], p[2], p[3]))
-                .thenIdle(SPAWN_PROTECTION_WAIT)
+                .thenIdle(SETTLE_WAIT)
                 .thenExecute(rig.fx.step(() -> rig.fx.activate(owner, rate)))
                 .thenIdle(2)
                 .thenExecute(rig.fx.step(() -> {
@@ -1626,7 +1626,7 @@ public final class PlayerStepGameTests {
                     both[1] = rig.player("lt-control", false, rig.controlFeet(), Layout.FLOOR);
                 }))
                 .thenWaitUntil(() -> rig.fx.assertEntityTicking(both[0], both[1]))
-                .thenIdle(SPAWN_PROTECTION_WAIT)
+                .thenIdle(SETTLE_WAIT)
                 .thenExecute(rig.fx.step(() -> {
                     if (!attackerFirst) {
                         spawnPigs.run();
@@ -1740,7 +1740,7 @@ public final class PlayerStepGameTests {
     // Shared comparison
 
     /**
-     * Owner 4 blocks from the subject, control outside; waits out spawn invulnerability at the normal rate, turns the
+     * Owner 4 blocks from the subject, control outside; leaves the players alone for a while, turns the
      * field on, runs {@code prepare} on both players, waits 10 ticks, runs {@code setup} on both between two server
      * ticks and then traces {@code steps} local steps of each. The sample lists must be identical.
      */
@@ -1754,7 +1754,7 @@ public final class PlayerStepGameTests {
         PlayerProbe.Trace[] traces = new PlayerProbe.Trace[2];
         helper.startSequence()
                 .thenWaitUntil(() -> rig.assertReady(owner, subject, control))
-                .thenIdle(SPAWN_PROTECTION_WAIT)
+                .thenIdle(SETTLE_WAIT)
                 .thenExecute(rig.fx.step(() -> {
                     rig.fx.activate(owner, rate);
                     if (prepare != null) {
