@@ -13,6 +13,9 @@ import localfieldtime.field.EffectiveTick;
 import localfieldtime.field.Field;
 import localfieldtime.field.FieldIndex;
 import localfieldtime.field.FieldManager;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.net.FieldReply;
 import localfieldtime.net.FieldRequest;
 import localfieldtime.net.FieldRequests;
@@ -21,7 +24,6 @@ import localfieldtime.net.FieldSync;
 import localfieldtime.net.Payloads;
 import localfieldtime.net.RejectionReason;
 import localfieldtime.net.ServerSettings;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.network.FriendlyByteBuf;
@@ -32,8 +34,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers the server side of the protocol: request handling (the reply as a value), the change notification that
@@ -219,7 +219,7 @@ public final class SyncGameTests {
                 helper.assertValueEqual(FieldRequests.handle(p, FieldRequest.on(FAST, 1)).reason(), RejectionReason.NONE,
                         "filler activation");
             }
-            dead.kill();
+            dead.kill(dead.level());
             helper.assertFalse(dead.isAlive(), "the owner should be dead");
             helper.assertTrue(dead.isDeadOrDying(), "and dying");
             helper.assertTrue(FieldRequests.isLiveSession(dead), "a dead player is still connected");
@@ -281,7 +281,7 @@ public final class SyncGameTests {
         fx.step(() -> {
             helper.assertValueEqual(FieldRequests.handle(owner, FieldRequest.on(FAST, 1)).reason(),
                     RejectionReason.NONE, "activation");
-            fx.server.getPlayerList().deop(owner.getGameProfile());
+            fx.server.getPlayerList().deop(owner.nameAndId());
             helper.assertFalse(fx.manager.isAuthorised(owner), "owner should have lost authority");
             helper.assertTrue(fx.manager.activeField(owner.getUUID()) != null, "field still registered");
             FieldReply off = FieldRequests.handle(owner, FieldRequest.off(2));
@@ -338,7 +338,7 @@ public final class SyncGameTests {
             helper.assertValueEqual(fx.changes, List.of(dim), "activation notifies");
             helper.assertTrue(FieldSync.isPending(dim), "the dimension awaits a field-state message");
             FieldStates state = FieldSync.stateOf(helper.getLevel());
-            helper.assertValueEqual(state.dimension(), dim.location().toString(), "state dimension");
+            helper.assertValueEqual(state.dimension(), dim.identifier().toString(), "state dimension");
             FieldStates.Entry entry = state.fieldOf(owner.getUUID());
             helper.assertTrue(entry != null, "state lists the new field");
             helper.assertValueEqual(entry.entityId(), owner.getId(), "owner entity id");
@@ -360,7 +360,7 @@ public final class SyncGameTests {
                     helper.assertValueEqual(FieldRequests.handle(owner, FieldRequest.on(FAST, 4)).reason(),
                             RejectionReason.NONE, "re-activation");
                     helper.assertValueEqual(fx.changes.size(), 4, "re-activation notifies");
-                    fx.server.getPlayerList().deop(owner.getGameProfile()); // dropped by the next snapshot
+                    fx.server.getPlayerList().deop(owner.nameAndId()); // dropped by the next snapshot
                     helper.assertValueEqual(fx.changes.size(), 4, "de-op itself changes nothing yet");
                 }))
                 .thenWaitUntil(() -> helper.assertTrue(fx.manager.activeField(owner.getUUID()) == null,
@@ -386,7 +386,7 @@ public final class SyncGameTests {
             FieldRequests.handle(owner, FieldRequest.on(FAST, 1));
             FieldRequests.handle(bystander, FieldRequest.on(FASTER, 1));
             helper.assertValueEqual(FieldSync.stateOf(helper.getLevel()).fields().size(), 2, "two fields");
-            owner.kill();
+            owner.kill(owner.level());
             helper.assertFalse(owner.isAlive(), "owner should be dead");
             helper.assertValueEqual(fx.changes, List.of(dim, dim, dim), "two activations and the death notify");
             FieldStates state = FieldSync.stateOf(helper.getLevel());

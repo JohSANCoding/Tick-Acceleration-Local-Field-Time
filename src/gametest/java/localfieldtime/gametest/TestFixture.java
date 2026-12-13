@@ -22,6 +22,7 @@ import net.minecraft.gametest.framework.GameTestInfo;
 import net.minecraft.gametest.framework.GameTestListener;
 import net.minecraft.gametest.framework.GameTestRunner;
 import net.minecraft.network.Connection;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ServerTickRateManager;
@@ -31,8 +32,9 @@ import net.minecraft.server.network.CommonListenerCookie;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
 
@@ -109,16 +111,16 @@ final class TestFixture {
             e = ConnectionDriver.peekError();
         }
         if (e != null) {
-            throw new GameTestAssertException("probe task failed: " + e);
+            throw helper.assertionException(Component.literal("probe task failed: " + e));
         }
     }
 
-    @SuppressWarnings("removal") // the only mock ServerPlayer factory in 1.21.1's GameTestHelper
+    @SuppressWarnings("removal") // the only mock ServerPlayer factory in GameTestHelper
     ServerPlayer player(boolean operator) {
         ServerPlayer player = helper.makeMockServerPlayerInLevel();
         players.add(player);
         if (operator) {
-            server.getPlayerList().op(player.getGameProfile());
+            server.getPlayerList().op(player.nameAndId());
         }
         return player;
     }
@@ -127,7 +129,7 @@ final class TestFixture {
     <P extends ServerPlayer> P adopt(P player, boolean operator) {
         players.add(player);
         if (operator) {
-            server.getPlayerList().op(player.getGameProfile());
+            server.getPlayerList().op(player.nameAndId());
         }
         return player;
     }
@@ -167,9 +169,9 @@ final class TestFixture {
 
     /** A still, silent, invulnerable, persistent pig without AI or gravity at {@code at}, added as {@link #add}. */
     Pig stillPig(Vec3 at) {
-        Pig pig = EntityType.PIG.create(level());
+        Pig pig = EntityType.PIG.create(level(), EntitySpawnReason.COMMAND);
         helper.assertTrue(pig != null, "could not create a pig");
-        pig.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+        pig.snapTo(at.x, at.y, at.z, 0.0F, 0.0F);
         pig.setNoAi(true);
         pig.setNoGravity(true);
         pig.setInvulnerable(true);
@@ -248,7 +250,7 @@ final class TestFixture {
         }
         ServerLevel level = level();
         for (ChunkPos c : footprint) {
-            if (!level.shouldTickBlocksAt(c.toLong()) || !level.isPositionEntityTicking(c.getWorldPosition())) {
+            if (!level.shouldTickBlocksAt(c.pack()) || !level.isPositionEntityTicking(c.getWorldPosition())) {
                 helper.fail("waiting for chunk " + c + " of the test's footprint to tick");
             }
         }
@@ -313,7 +315,7 @@ final class TestFixture {
             } catch (RuntimeException e) {
                 cleanup();
                 LocalFieldTime.LOGGER.error("Unexpected exception in a GameTest step", e);
-                throw new GameTestAssertException("unexpected exception: " + e);
+                throw helper.assertionException(Component.literal("unexpected exception: " + e));
             } catch (Error e) {
                 cleanup();
                 throw e;
@@ -350,7 +352,7 @@ final class TestFixture {
                 manager.deactivate(p);
             }
             p.stopRiding();
-            list.deop(p.getGameProfile());
+            list.deop(p.nameAndId());
             if (list.getPlayer(p.getUUID()) == p) {
                 list.remove(p);
             }
@@ -363,7 +365,7 @@ final class TestFixture {
         }
         entities.clear();
         for (ChunkPos c : forcedChunks) {
-            level().setChunkForced(c.x, c.z, false);
+            level().setChunkForced(c.x(), c.z(), false);
         }
         forcedChunks.clear();
         footprint.clear();

@@ -7,13 +7,13 @@ import localfieldtime.config.ServerConfig;
 import localfieldtime.field.ActivationResult;
 import localfieldtime.field.FieldIndex;
 import localfieldtime.field.FieldManager;
-import net.minecraft.gametest.framework.GameTest;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers {@link FieldManager}: activation, the per-tick snapshot, the per-dimension limit and field lifetime. An
@@ -156,7 +156,7 @@ public final class FieldGameTests {
                 .thenExecute(fx.step(() -> {
                     Vec3 c = owner.position();
                     helper.assertValueEqual(fx.index().rateAt(c.x, c.y, c.z), FAST, "rate while authorised");
-                    fx.server.getPlayerList().deop(owner.getGameProfile());
+                    fx.server.getPlayerList().deop(owner.nameAndId());
                 }))
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {
@@ -181,11 +181,11 @@ public final class FieldGameTests {
         fx.step(() -> {
             helper.assertTrue(ServerConfig.REQUIRE_OPERATOR.get(), "test expects requireOperator = true");
             helper.assertFalse(list.isAllowCommandsForAllPlayers(), "test expects the flag to start false");
-            helper.assertTrue(list.getOps().get(player.getGameProfile()) == null, "mock player is not in the ops list");
+            helper.assertTrue(list.getOps().get(player.nameAndId()) == null, "mock player is not in the ops list");
             helper.assertValueEqual(fx.manager.activate(player, FAST), ActivationResult.REJECTED_NOT_AUTHORISED,
                     "activation without operator rights");
             list.setAllowCommandsForAllPlayers(true);
-            helper.assertTrue(list.getOps().get(player.getGameProfile()) == null, "still not in the ops list");
+            helper.assertTrue(list.getOps().get(player.nameAndId()) == null, "still not in the ops list");
             helper.assertValueEqual(fx.manager.activate(player, FAST), ActivationResult.ACTIVATED,
                     "activation with commands allowed for all players");
         }).run();
@@ -203,7 +203,7 @@ public final class FieldGameTests {
                     helper.assertValueEqual(fx.index().rateAt(c.x, c.y, c.z), NORMAL, "rate after the flag is cleared");
                 }))
                 .thenExecute(fx::cleanup)
-                .thenExecute(() -> helper.assertTrue(list.getOps().get(player.getGameProfile()) == null,
+                .thenExecute(() -> helper.assertTrue(list.getOps().get(player.nameAndId()) == null,
                         "no mock player is left in the ops list"))
                 .thenSucceed();
     }
@@ -241,7 +241,7 @@ public final class FieldGameTests {
                 .thenExecute(fx.step(() -> {
                     where[0] = owner.position();
                     helper.assertValueEqual(fx.index().rateAt(where[0].x, where[0].y, where[0].z), FAST, "rate before");
-                    owner.kill();
+                    owner.kill(owner.level());
                     helper.assertFalse(owner.isAlive(), "owner should be dead");
                     helper.assertTrue(fx.manager.activeField(owner.getUUID()) == null,
                             "field should be cleared on death");
@@ -264,7 +264,7 @@ public final class FieldGameTests {
                 .thenExecute(fx.step(() -> {
                     start[0] = owner.position();
                     helper.assertValueEqual(fx.index().rateAt(start[0].x, start[0].y, start[0].z), FAST, "rate at start");
-                    owner.moveTo(start[0].x + 40.0, start[0].y, start[0].z);
+                    owner.snapTo(start[0].x + 40.0, start[0].y, start[0].z);
                 }))
                 .thenIdle(2)
                 .thenExecute(fx.step(() -> {

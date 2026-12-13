@@ -7,12 +7,14 @@ import java.util.Map;
 import localfieldtime.LocalFieldTime;
 import localfieldtime.config.ServerConfig;
 import localfieldtime.field.FieldIndex;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.gametest.support.Reflect;
 import localfieldtime.step.player.PlayerStepper;
 import net.minecraft.core.BlockPos;
-import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -21,8 +23,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers an item entity near the end of its life in a field. Rig: an item in the field and a control outside, both set
@@ -162,7 +162,7 @@ public final class ItemDespawnGameTests {
         void assertDone() {
             TickProbe.assertNoError();
             if (n < ticks) {
-                throw new GameTestAssertException("recorded " + n + " of " + ticks + " ticks");
+                throw fx.helper.assertionException(Component.literal("recorded " + n + " of " + ticks + " ticks"));
             }
         }
 
@@ -178,9 +178,9 @@ public final class ItemDespawnGameTests {
         void assertAt(int tick, int i, int steps, String what) {
             int s = Math.min(steps, STEPS_LEFT);
             if (age(tick, i) != START_AGE + s || alive(tick, i) != (s < STEPS_LEFT)) {
-                throw new GameTestAssertException(what + " at the end of tick " + tick + ": age " + age(tick, i)
-                        + (alive(tick, i) ? " alive" : " removed") + ", expected age " + (START_AGE + s)
-                        + (s < STEPS_LEFT ? " alive" : " removed"));
+                throw fx.helper.assertionException(Component.literal(what + " at the end of tick " + tick + ": age "
+                        + age(tick, i) + (alive(tick, i) ? " alive" : " removed") + ", expected age "
+                        + (START_AGE + s) + (s < STEPS_LEFT ? " alive" : " removed")));
             }
         }
     }

@@ -109,7 +109,7 @@ final class ConnectionDriver {
         }
         for (Driven d : List.copyOf(DRIVEN)) {
             ServerPlayer p = d.player;
-            if (p.server.getPlayerList().getPlayer(p.getUUID()) != p) {
+            if (p.level().getServer().getPlayerList().getPlayer(p.getUUID()) != p) {
                 DRIVEN.remove(d); // removed by the test's clean-up (or disconnected)
                 continue;
             }

@@ -7,13 +7,15 @@ import localfieldtime.LocalFieldTime;
 import localfieldtime.config.ServerConfig;
 import localfieldtime.field.Field;
 import localfieldtime.field.FieldIndex;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.step.LevelStepper;
 import localfieldtime.step.block.BlockEntityStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.MoverType;
@@ -25,8 +27,6 @@ import net.minecraft.world.level.block.piston.PistonMovingBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers the piston push cap ({@code Entity.limitPistonMovement}) on round keys. Rig: the same machine in the field
@@ -330,7 +330,8 @@ public final class PistonPushGameTests {
                 }
             }
             if (in == null) {
-                throw new GameTestAssertException(name + ": no placement found for the machine in the field");
+                throw helper.assertionException(
+                        Component.literal(name + ": no placement found for the machine in the field"));
             }
             BlockPos out = in.offset(2 * r + 12, 0, 0);
             inside = new Machine("inside", in, layout);
@@ -491,7 +492,7 @@ public final class PistonPushGameTests {
         void assertDone() {
             TickProbe.assertNoError();
             if (!ended) {
-                throw new GameTestAssertException(name + ": machines not finished");
+                throw helper.assertionException(Component.literal(name + ": machines not finished"));
             }
         }
 

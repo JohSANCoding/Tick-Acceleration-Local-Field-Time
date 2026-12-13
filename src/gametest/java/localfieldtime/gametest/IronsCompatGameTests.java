@@ -2,10 +2,10 @@ package localfieldtime.gametest;
 
 import localfieldtime.compat.irons.IronsBridge;
 import localfieldtime.compat.irons.MagicTicker;
-import net.minecraft.gametest.framework.GameTest;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import net.minecraft.gametest.framework.GameTestHelper;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Checks the Iron's Spells bridge against the real mod, in its own namespace

@@ -2,28 +2,38 @@ package localfieldtime.gametest;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
+import com.mojang.datafixers.util.Pair;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import localfieldtime.LocalFieldTime;
 import localfieldtime.config.ServerConfig;
 import localfieldtime.field.Field;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.gametest.support.Reflect;
 import localfieldtime.time.OwnTime;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.util.Unit;
 import net.minecraft.world.entity.AgeableMob;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.behavior.AnimalMakeLove;
 import net.minecraft.world.entity.ai.behavior.Behavior;
+import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.entity.ai.behavior.GateBehavior;
 import net.minecraft.world.entity.ai.behavior.LongJumpToRandomPos;
 import net.minecraft.world.entity.ai.behavior.OneShot;
@@ -33,28 +43,27 @@ import net.minecraft.world.entity.ai.behavior.warden.SonicBoom;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities;
-import net.minecraft.world.entity.animal.IronGolem;
-import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.golem.IronGolem;
+import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.animal.goat.Goat;
 import net.minecraft.world.entity.animal.sniffer.Sniffer;
-import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.entity.monster.warden.Warden;
 import net.minecraft.world.entity.monster.warden.WardenAi;
-import net.minecraft.world.entity.npc.Villager;
-import net.minecraft.world.entity.npc.VillagerProfession;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.entity.npc.villager.VillagerProfession;
 import net.minecraft.world.entity.schedule.Activity;
-import net.minecraft.world.entity.schedule.Schedule;
-import net.minecraft.world.entity.vehicle.Minecart;
+import net.minecraft.world.entity.vehicle.minecart.Minecart;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers mob AI on the entity's own time ({@link OwnTime}). Rig: a mob in a field and an equal control outside every
@@ -217,7 +226,7 @@ public final class BrainTimeGameTests {
                 .thenExecute(fx.step(() -> {
                     for (int k = 0; k < 2; k++) {
                         b[k] = new CountingBehavior();
-                        v[k].getBrain().addActivity(Activity.CORE, 99, ImmutableList.of(b[k]));
+                        addCore(v[k].getBrain(), 99, List.of(b[k]));
                     }
                 }))
                 .thenWaitUntil(() -> helper.assertTrue(b[0].runs.size() >= 1 && b[1].runs.size() >= 1,
@@ -312,10 +321,25 @@ public final class BrainTimeGameTests {
         }
     }
 
+    /** Adds {@code behaviours} to the brain's CORE activity at priorities from {@code priority} on. */
+    private static <E extends LivingEntity> void addCore(Brain<E> brain, int priority,
+            List<? extends BehaviorControl<? super E>> behaviours) {
+        ImmutableList.Builder<Pair<Integer, BehaviorControl<? super E>>> pairs = ImmutableList.builder();
+        for (int i = 0; i < behaviours.size(); i++) {
+            pairs.add(Pair.of(priority + i, behaviours.get(i)));
+        }
+        brain.addActivity(Activity.CORE, pairs.build(), ImmutableSet.of(), ImmutableSet.of());
+    }
+
     /** A one-shot trigger that records whether each call received the world time. */
     static final class WorldTimeTrigger extends OneShot<LivingEntity> {
         int worldCalls;
         int otherCalls;
+
+        @Override
+        public Set<MemoryModuleType<?>> getRequiredMemories() {
+            return Set.of();
+        }
 
         @Override
         public boolean trigger(ServerLevel level, LivingEntity entity, long gameTime) {
@@ -356,7 +380,7 @@ public final class BrainTimeGameTests {
                     ((OwnTime) v[0]).localfieldtime$setTimeOffset(100_000L);
                     b[0] = new CountingBehavior();
                     t[0] = new WorldTimeTrigger();
-                    v[0].getBrain().addActivity(Activity.CORE, 99, ImmutableList.of(b[0], t[0]));
+                    addCore(v[0].getBrain(), 99, List.of(b[0], t[0]));
                 }))
                 // first run ends by time-out (stop through tickOrStop); then let the second run tick a little
                 .thenWaitUntil(() -> helper.assertTrue(b[0].runs.size() >= 1 && b[0].starts >= 2 && b[0].ticks
@@ -425,7 +449,7 @@ public final class BrainTimeGameTests {
                         vil.setPersistenceRequired();
                         vil.setSilent(true);
                         vil.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0);
-                        vil.moveTo(base[k].getX() + 0.5, base[k].getY() + 1, base[k].getZ() + 0.5, 0.0F, 0.0F);
+                        vil.snapTo(base[k].getX() + 0.5, base[k].getY() + 1, base[k].getZ() + 0.5, 0.0F, 0.0F);
                         v[k] = fx.add(vil);
                     }
                     helper.assertTrue(fx.index().resolve(v[0].getX(), v[0].getY(), v[0].getZ()) != null,
@@ -454,7 +478,7 @@ public final class BrainTimeGameTests {
                             }
                             if (got[k][1] < 0 && (v[k].getBrain().hasMemoryValue(MemoryModuleType.POTENTIAL_JOB_SITE)
                                     || v[k].getBrain().hasMemoryValue(MemoryModuleType.JOB_SITE)
-                                    || v[k].getVillagerData().getProfession() != VillagerProfession.NONE)) {
+                                    || !v[k].getVillagerData().profession().is(VillagerProfession.NONE))) {
                                 got[k][1] = now;
                             }
                             done &= got[k][0] >= 0 && got[k][1] >= 0;
@@ -552,20 +576,20 @@ public final class BrainTimeGameTests {
                 .thenWaitUntil(fx::assertFootprintTicking)
                 .thenExecute(fx.step(() -> {
                     Vec3 at = fx.fieldCentre(20).add(2, 3, 0);
-                    Minecart m = EntityType.MINECART.create(fx.level());
+                    Minecart m = EntityType.MINECART.create(fx.level(), EntitySpawnReason.COMMAND);
                     helper.assertTrue(m != null, "minecart created");
-                    m.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+                    m.snapTo(at.x, at.y, at.z, 0.0F, 0.0F);
                     m.setNoGravity(true);
                     m.setDeltaMovement(Vec3.ZERO);
                     cart[0] = fx.add(m);
                     v[0] = villager(fx, at);
-                    helper.assertTrue(v[0].startRiding(cart[0], true), "villager boards the minecart");
+                    helper.assertTrue(v[0].startRiding(cart[0], true, true), "villager boards the minecart");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(cart[0], v[0]))
                 .thenExecute(fx.step(() -> {
                     helper.assertTrue(v[0].getVehicle() == cart[0], "villager rides the minecart");
                     b[0] = new CountingBehavior();
-                    v[0].getBrain().addActivity(Activity.CORE, 99, ImmutableList.of(b[0]));
+                    addCore(v[0].getBrain(), 99, List.of(b[0]));
                     window(fx, 20, v, own, steps);
                 }))
                 .thenWaitUntil(() -> helper.assertTrue(own[0][1] != 0L, "window running"))
@@ -652,7 +676,7 @@ public final class BrainTimeGameTests {
         warden.getBrain().setMemoryWithExpiry(MemoryModuleType.DIG_COOLDOWN, Unit.INSTANCE, 1_000_000L);
         warden.increaseAngerAt(target, 150, false);
         warden.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, target);
-        WardenAi.updateActivity(warden);
+        WardenAi.updateActivity(warden.getBrain());
     }
 
     /** Per warden step: whether SonicBoom runs, and booms counted by the target's health loss (10 each). */
@@ -791,48 +815,60 @@ public final class BrainTimeGameTests {
         ServerLevel level = helper.getLevel();
         long[] values = {1234L, -987L};
         for (long value : values) {
-            Pig a = EntityType.PIG.create(level);
-            Pig b = EntityType.PIG.create(level);
+            Pig a = EntityType.PIG.create(level, EntitySpawnReason.COMMAND);
+            Pig b = EntityType.PIG.create(level, EntitySpawnReason.COMMAND);
             helper.assertTrue(a != null && b != null, "pigs created");
             ((OwnTime) a).localfieldtime$setTimeOffset(value);
-            CompoundTag tag = a.saveWithoutId(new CompoundTag());
+            CompoundTag tag = save(a);
             helper.assertTrue(tag.contains(OwnTime.NBT_KEY), "key written for offset " + value);
-            helper.assertValueEqual(tag.getLong(OwnTime.NBT_KEY), value, "saved offset");
-            b.load(tag);
+            helper.assertValueEqual(tag.getLongOr(OwnTime.NBT_KEY, 0L), value, "saved offset");
+            load(b, tag);
             helper.assertValueEqual(OwnTime.offsetOf(b), value, "loaded offset");
             a.discard();
             b.discard();
         }
-        Pig zero = EntityType.PIG.create(level);
-        Pig loaded = EntityType.PIG.create(level);
+        Pig zero = EntityType.PIG.create(level, EntitySpawnReason.COMMAND);
+        Pig loaded = EntityType.PIG.create(level, EntitySpawnReason.COMMAND);
         helper.assertTrue(zero != null && loaded != null, "pigs created");
-        CompoundTag tag = zero.saveWithoutId(new CompoundTag());
+        CompoundTag tag = save(zero);
         helper.assertFalse(tag.contains(OwnTime.NBT_KEY), "offset 0 writes no key");
         ((OwnTime) loaded).localfieldtime$setTimeOffset(55L);
-        loaded.load(tag);
+        load(loaded, tag);
         helper.assertValueEqual(OwnTime.offsetOf(loaded), 0L, "a tag without the key loads as offset 0");
         // A world saved before the rename: the old key is read, and the next save writes the new key only.
         tag.putLong(OwnTime.LEGACY_NBT_KEY, 321L);
-        loaded.load(tag);
+        load(loaded, tag);
         helper.assertValueEqual(OwnTime.offsetOf(loaded), 321L, "the old key is read");
-        CompoundTag resaved = loaded.saveWithoutId(new CompoundTag());
-        helper.assertValueEqual(resaved.getLong(OwnTime.NBT_KEY), 321L, "saved again under the new key");
+        CompoundTag resaved = save(loaded);
+        helper.assertValueEqual(resaved.getLongOr(OwnTime.NBT_KEY, 0L), 321L, "saved again under the new key");
         helper.assertFalse(resaved.contains(OwnTime.LEGACY_NBT_KEY), "the old key is not written");
         tag.putLong(OwnTime.NBT_KEY, 7L);
-        loaded.load(tag);
+        load(loaded, tag);
         helper.assertValueEqual(OwnTime.offsetOf(loaded), 7L, "the new key wins over the old one");
         // A villager's own save path (its readAdditionalSaveData also rebuilds the brain).
-        Villager v = EntityType.VILLAGER.create(level);
-        Villager v2 = EntityType.VILLAGER.create(level);
+        Villager v = EntityType.VILLAGER.create(level, EntitySpawnReason.COMMAND);
+        Villager v2 = EntityType.VILLAGER.create(level, EntitySpawnReason.COMMAND);
         helper.assertTrue(v != null && v2 != null, "villagers created");
         ((OwnTime) v).localfieldtime$setTimeOffset(42L);
-        v2.load(v.saveWithoutId(new CompoundTag()));
+        load(v2, save(v));
         helper.assertValueEqual(OwnTime.offsetOf(v2), 42L, "villager offset after save and load");
         zero.discard();
         loaded.discard();
         v.discard();
         v2.discard();
         helper.succeed();
+    }
+
+    /** Saves {@code entity} without its id, as a chunk save writes it. */
+    private static CompoundTag save(Entity entity) {
+        TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, entity.registryAccess());
+        entity.saveWithoutId(out);
+        return out.buildResult();
+    }
+
+    /** Loads {@code tag} into {@code entity}, as a chunk load does. */
+    private static void load(Entity entity, CompoundTag tag) {
+        entity.load(TagValueInput.create(ProblemReporter.DISCARDING, entity.registryAccess(), tag));
     }
 
     // ---------------------------------------------------------------------------------------------------------------
@@ -952,8 +988,8 @@ public final class BrainTimeGameTests {
                             vil.setSilent(true);
                             vil.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0);
                             vil.getInventory().addItem(new ItemStack(Items.BREAD, 3));
-                            vil.getBrain().setSchedule(Schedule.EMPTY);
-                            vil.moveTo(base[k].getX() + 0.5, base[k].getY() + 1, base[k].getZ() + 0.5 + j, 0.0F,
+                            vil.getBrain().setSchedule(null); // no schedule: always IDLE
+                            vil.snapTo(base[k].getX() + 0.5, base[k].getY() + 1, base[k].getZ() + 0.5 + j, 0.0F,
                                     0.0F);
                             v[k][j] = fx.add(vil);
                         }
@@ -1106,7 +1142,7 @@ public final class BrainTimeGameTests {
                         Sniffer sn = create(fx, EntityType.SNIFFER);
                         sn.setInvulnerable(true);
                         sn.setNoAi(true);
-                        sn.moveTo(base[k].getX() + 0.5, base[k].getY() + 1, base[k].getZ() + 0.5, 0.0F, 0.0F);
+                        sn.snapTo(base[k].getX() + 0.5, base[k].getY() + 1, base[k].getZ() + 0.5, 0.0F, 0.0F);
                         sn.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0);
                         sn.setPersistenceRequired();
                         sn.setSilent(true);
@@ -1228,7 +1264,7 @@ public final class BrainTimeGameTests {
                         goat.setPersistenceRequired();
                         goat.setSilent(true);
                         goat.getAttribute(Attributes.MOVEMENT_SPEED).setBaseValue(0.0);
-                        goat.moveTo(base[k].getX() + 0.5, base[k].getY() + 1, base[k].getZ() + 0.5, 0.0F, 0.0F);
+                        goat.snapTo(base[k].getX() + 0.5, base[k].getY() + 1, base[k].getZ() + 0.5, 0.0F, 0.0F);
                         g[k] = fx.add(goat);
                     }
                     helper.assertTrue(fx.index().resolve(g[0].getX(), g[0].getY(), g[0].getZ()) != null, "goat 0 inside");
@@ -1319,7 +1355,7 @@ public final class BrainTimeGameTests {
                             Villager other = v[k][1 - j];
                             self.getBrain().setMemory(MemoryModuleType.INTERACTION_TARGET, other);
                             self.getBrain().setMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES,
-                                    new NearestVisibleLivingEntities(self, List.of(other)));
+                                    new NearestVisibleLivingEntities(fx.level(), self, List.<LivingEntity>of(other)));
                             t[k][j] = new TradeWithVillager();
                             // A new villager's stamp is 0: before world tick 1200 every attempt would be rejected.
                             try {
@@ -1429,7 +1465,7 @@ public final class BrainTimeGameTests {
 
     /** Floats in place: no gravity, movement speed 0, persistent, silent. */
     private static <M extends Mob> M place(TestFixture fx, M mob, Vec3 at) {
-        mob.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+        mob.snapTo(at.x, at.y, at.z, 0.0F, 0.0F);
         mob.setNoGravity(true);
         mob.setPersistenceRequired();
         mob.setSilent(true);
@@ -1441,7 +1477,7 @@ public final class BrainTimeGameTests {
     }
 
     private static <M extends Mob> M create(TestFixture fx, EntityType<M> type) {
-        M mob = type.create(fx.level());
+        M mob = type.create(fx.level(), EntitySpawnReason.COMMAND);
         if (mob == null) {
             fx.helper.fail("could not create " + type);
             throw new IllegalStateException(); // unreachable: fail throws

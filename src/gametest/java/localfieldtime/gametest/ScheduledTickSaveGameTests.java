@@ -6,32 +6,32 @@ import localfieldtime.LocalFieldTime;
 import localfieldtime.config.ServerConfig;
 import localfieldtime.field.Field;
 import localfieldtime.field.FieldIndex;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.step.world.RandomTickStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.gametest.framework.GameTest;
-import net.minecraft.gametest.framework.GameTestAssertException;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.RedstoneLampBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.storage.ChunkSerializer;
+import net.minecraft.world.level.chunk.storage.SerializableChunkData;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.ticks.LevelChunkTicks;
+import net.minecraft.world.ticks.SavedTick;
 import net.minecraft.world.ticks.ScheduledTick;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers a pending scheduled block tick in a field through a save and reload. Rig: lit lamps placed without updates,
@@ -237,15 +237,15 @@ public final class ScheduledTickSaveGameTests {
                     liveBeforeSave[i] = live.triggerTick() - g;
                 }
                 LevelChunk chunk = level().getChunkAt(pos[i]);
-                CompoundTag tag = ChunkSerializer.write(level(), chunk);
-                ListTag ticks = tag.getList("block_ticks", Tag.TAG_COMPOUND);
+                CompoundTag tag = SerializableChunkData.copyOf(level(), chunk).write();
+                ListTag ticks = tag.getListOrEmpty("block_ticks");
                 saved[i] = ticks;
                 for (int j = 0; j < ticks.size(); j++) {
-                    CompoundTag t = ticks.getCompound(j);
-                    if (t.getInt("x") == pos[i].getX() && t.getInt("y") == pos[i].getY()
-                            && t.getInt("z") == pos[i].getZ() && LAMP_ID.equals(t.getString("i"))) {
+                    CompoundTag t = ticks.getCompoundOrEmpty(j);
+                    if (t.getIntOr("x", 0) == pos[i].getX() && t.getIntOr("y", 0) == pos[i].getY()
+                            && t.getIntOr("z", 0) == pos[i].getZ() && LAMP_ID.equals(t.getStringOr("i", ""))) {
                         savedCount[i]++;
-                        savedDelay[i] = t.getInt("t");
+                        savedDelay[i] = t.getIntOr("t", 0);
                     }
                 }
                 // What an unload does to the queue: the chunk's container leaves the level.
@@ -260,9 +260,12 @@ public final class ScheduledTickSaveGameTests {
             pigAtReload = pigSteps;
             long g = level().getGameTime();
             for (int i = 0; i < 2; i++) {
-                LevelChunkTicks<Block> container = LevelChunkTicks.load(saved[i],
-                        id -> BuiltInRegistries.BLOCK.getOptional(ResourceLocation.tryParse(id)), new ChunkPos(pos[i]));
-                container.unpack(g); // ServerLevel.startTickingChunk: chunk.unpackTicks(gameTime)
+                // As SerializableChunkData.parse reads the list and ServerLevel.startTickingChunk unpacks it.
+                List<SavedTick<Block>> read = SavedTick.codec(BuiltInRegistries.BLOCK.byNameCodec()).listOf()
+                        .parse(NbtOps.INSTANCE, saved[i]).getOrThrow();
+                LevelChunkTicks<Block> container =
+                        new LevelChunkTicks<>(SavedTick.filterTickListForChunk(read, ChunkPos.containing(pos[i])));
+                container.unpack(g);
                 BlockPos p = pos[i];
                 List<ScheduledTick<Block>> mine = container.getAll()
                         .filter(t -> t.pos().equals(p) && t.type() == Blocks.REDSTONE_LAMP).toList();
@@ -277,7 +280,7 @@ public final class ScheduledTickSaveGameTests {
         void assertDone() {
             TickProbe.assertNoError();
             if (!done) {
-                throw new GameTestAssertException("recorded " + n + " of " + END + " ticks");
+                throw fx.helper.assertionException(Component.literal("recorded " + n + " of " + END + " ticks"));
             }
         }
 

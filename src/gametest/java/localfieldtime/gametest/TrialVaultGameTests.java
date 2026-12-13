@@ -10,6 +10,9 @@ import java.util.function.Predicate;
 import localfieldtime.LocalFieldTime;
 import localfieldtime.config.ServerConfig;
 import localfieldtime.field.ActivationResult;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.gametest.support.Reflect;
 import localfieldtime.step.block.BlockEntityStepper;
 import localfieldtime.time.BlockOwnTime;
@@ -17,7 +20,6 @@ import localfieldtime.time.OwnClock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.HolderLookup;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.DoubleTag;
@@ -25,8 +27,9 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.ItemInteractionResult;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.decoration.ArmorStand;
@@ -41,7 +44,7 @@ import net.minecraft.world.level.block.VaultBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity;
 import net.minecraft.world.level.block.entity.trialspawner.PlayerDetector;
-import net.minecraft.world.level.block.entity.trialspawner.TrialSpawnerData;
+import net.minecraft.world.level.block.entity.trialspawner.TrialSpawnerStateData;
 import net.minecraft.world.level.block.entity.trialspawner.TrialSpawnerState;
 import net.minecraft.world.level.block.entity.vault.VaultBlockEntity;
 import net.minecraft.world.level.block.entity.vault.VaultConfig;
@@ -50,11 +53,10 @@ import net.minecraft.world.level.block.entity.vault.VaultState;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.entity.EntityTypeTest;
+import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers trial spawners and vaults following the field on their own time ({@link BlockOwnTime}). Rig: a real spawner
@@ -550,7 +552,7 @@ public final class TrialVaultGameTests {
                     offset, java.util.Arrays.toString(java.util.Arrays.stream(deadlines)
                             .map(d -> d - BlockOwnTime.ownTime(b)).toArray()));
             CompoundTag tag = b.saveWithFullMetadata(registries);
-            check(wrong, tag.contains(BlockOwnTime.TAG) && tag.getLong(BlockOwnTime.TAG) == offset,
+            check(wrong, tag.contains(BlockOwnTime.TAG) && tag.getLongOr(BlockOwnTime.TAG, 0L) == offset,
                     i + ": saved offset " + tag.get(BlockOwnTime.TAG) + ", expected " + offset);
             check(wrong, !b.getUpdateTag(registries).contains(BlockOwnTime.TAG), i + ": offset in the update tag");
             BlockEntity copy = BlockEntity.loadStatic(p[i], level.getBlockState(p[i]), tag, registries);
@@ -567,7 +569,7 @@ public final class TrialVaultGameTests {
             }
             // The live block entity, its offset cleared, loads it back.
             ((OwnClock.Holder) b).localfieldtime$setTimeOffset(0L);
-            b.loadWithComponents(tag, registries);
+            b.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, registries, tag));
             check(wrong, BlockOwnTime.offsetOf(b) == offset, i + ": offset loaded into the live block entity");
             long[] reloaded = deadlines(b);
             for (int k = 0; k < deadlines.length; k++) {
@@ -583,9 +585,9 @@ public final class TrialVaultGameTests {
     /** Trial spawner: next spawn, cooldown end. Vault: state updating resumes at. */
     private static long[] deadlines(BlockEntity b) {
         if (b instanceof TrialSpawnerBlockEntity t) {
-            TrialSpawnerData data = t.getTrialSpawner().getData();
-            return new long[] {Reflect.getLong(data, TrialSpawnerData.class, "nextMobSpawnsAt"),
-                    Reflect.getLong(data, TrialSpawnerData.class, "cooldownEndsAt")};
+            TrialSpawnerStateData data = t.getTrialSpawner().getStateData();
+            return new long[] {Reflect.getLong(data, TrialSpawnerStateData.class, "nextMobSpawnsAt"),
+                    Reflect.getLong(data, TrialSpawnerStateData.class, "cooldownEndsAt")};
         }
         VaultServerData data = serverData((VaultBlockEntity) b);
         return new long[] {Reflect.getLong(data, VaultServerData.class, "stateUpdatingResumesAt")};
@@ -624,13 +626,14 @@ public final class TrialVaultGameTests {
         tag.putInt("target_cooldown_length", COOLDOWN_LENGTH);
         tag.putInt("required_player_range", 3);
         tag.put("spawn_data", spawnData);
-        spawner.loadWithComponents(tag, level.registryAccess());
+        spawner.loadWithComponents(
+                TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), tag));
         spawner.getTrialSpawner().overridePeacefulAndMobSpawnRule();
     }
 
     /** Loot of a potted dandelion (a flower pot and a dandelion: two ejections), a trial key, only {@code gate}. */
     private static void configureVault(VaultBlockEntity vault, Gate gate) {
-        vault.setConfig(new VaultConfig(Blocks.POTTED_DANDELION.getLootTable(), 4.0, 4.5,
+        vault.setConfig(new VaultConfig(Blocks.POTTED_DANDELION.getLootTable().orElseThrow(), 4.0, 4.5,
                 new ItemStack(Items.TRIAL_KEY), Optional.empty(), PlayerDetector.INCLUDING_CREATIVE_PLAYERS, gate));
     }
 
@@ -640,10 +643,10 @@ public final class TrialVaultGameTests {
         player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.TRIAL_KEY, 2));
         BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.SOUTH, pos, false);
         long own = BlockOwnTime.ownTime(vault);
-        ItemInteractionResult result = level.getBlockState(pos)
+        InteractionResult result = level.getBlockState(pos)
                 .useItemOn(player.getMainHandItem(), level, player, InteractionHand.MAIN_HAND, hit);
         VaultServerData data = serverData(vault);
-        check(wrong, result == ItemInteractionResult.SUCCESS, pos + ": use result " + result);
+        check(wrong, result == InteractionResult.SUCCESS_SERVER, pos + ": use result " + result);
         check(wrong, player.getMainHandItem().getCount() == 1, pos + ": keys left " + player.getMainHandItem());
         check(wrong, vaultState(level, pos) == VaultState.UNLOCKING, pos + ": state " + vaultState(level, pos));
         check(wrong, itemsToEject(vault) == 2, pos + ": items to eject " + itemsToEject(vault));
@@ -662,7 +665,8 @@ public final class TrialVaultGameTests {
     @SuppressWarnings("unchecked")
     private static void removeMobs(TrialSpawnerBlockEntity spawner, ServerLevel level) {
         Set<UUID> mobs =
-                (Set<UUID>) Reflect.get(spawner.getTrialSpawner().getData(), TrialSpawnerData.class, "currentMobs");
+                (Set<UUID>) Reflect.get(spawner.getTrialSpawner().getStateData(), TrialSpawnerStateData.class,
+                        "currentMobs");
         for (UUID id : mobs) {
             Entity e = level.getEntity(id);
             if (e != null) {
@@ -674,13 +678,13 @@ public final class TrialVaultGameTests {
     /** The trial spawner just before a call: state, mobs spawned, players detected, next spawn and cooldown left. */
     private static Sample trialSample(BlockEntity b) {
         TrialSpawnerBlockEntity t = (TrialSpawnerBlockEntity) b;
-        TrialSpawnerData data = t.getTrialSpawner().getData();
+        TrialSpawnerStateData data = t.getTrialSpawner().getStateData();
         long own = BlockOwnTime.ownTime(b);
-        Set<?> detected = (Set<?>) Reflect.get(data, TrialSpawnerData.class, "detectedPlayers");
+        Set<?> detected = (Set<?>) Reflect.get(data, TrialSpawnerStateData.class, "detectedPlayers");
         return new Sample(t.getBlockState().getValue(BlockStateProperties.TRIAL_SPAWNER_STATE),
-                (int) Reflect.get(data, TrialSpawnerData.class, "totalMobsSpawned"), detected.size(),
-                Reflect.getLong(data, TrialSpawnerData.class, "nextMobSpawnsAt") - own,
-                Reflect.getLong(data, TrialSpawnerData.class, "cooldownEndsAt") - own, own);
+                (int) Reflect.get(data, TrialSpawnerStateData.class, "totalMobsSpawned"), detected.size(),
+                Reflect.getLong(data, TrialSpawnerStateData.class, "nextMobSpawnsAt") - own,
+                Reflect.getLong(data, TrialSpawnerStateData.class, "cooldownEndsAt") - own, own);
     }
 
     /** The vault just before a call: state, items left to eject, state updating resumes in. */
@@ -827,7 +831,7 @@ public final class TrialVaultGameTests {
             ServerPlayer keeper = fx.player(true);
             Vec3 at = centre.add(0, 0, 48);
             fx.forceChunksAround(at, 2);
-            keeper.moveTo(at.x, at.y, at.z, 0.0F, 0.0F);
+            keeper.snapTo(at.x, at.y, at.z, 0.0F, 0.0F);
             helper.assertValueEqual(fx.manager.activate(keeper, QUARTER), ActivationResult.ACTIVATED,
                     "keeper activation");
         }
@@ -873,7 +877,7 @@ public final class TrialVaultGameTests {
             fx.join(p, cookie, false);
             p.setGameMode(GameType.SURVIVAL);
             p.setInvulnerable(true);
-            p.moveTo(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5, 0.0F, 0.0F);
+            p.snapTo(feet.getX() + 0.5, feet.getY(), feet.getZ() + 0.5, 0.0F, 0.0F);
             return p;
         }
 

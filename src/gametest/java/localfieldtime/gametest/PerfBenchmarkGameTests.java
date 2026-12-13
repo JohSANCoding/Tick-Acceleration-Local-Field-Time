@@ -35,18 +35,22 @@ import localfieldtime.field.ActivationResult;
 import localfieldtime.field.FieldIndex;
 import localfieldtime.field.FieldManager;
 import localfieldtime.field.FieldRegistry;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.step.LevelStepper;
 import localfieldtime.step.world.RandomTickStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -54,11 +58,11 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
-import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.FarmlandBlock;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.RedStoneWireBlock;
 import net.minecraft.world.level.block.RepeaterBlock;
@@ -71,8 +75,6 @@ import net.minecraft.world.phys.Vec3;
 import net.neoforged.bus.api.EventPriority;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Performance benchmark, in its own GameTest namespace so the ordinary run skips it:
@@ -225,39 +227,36 @@ public final class PerfBenchmarkGameTests {
             this.measure = quick ? 40 : mode.equals("profile") ? 1200 : 600;
             this.rounds = quick || mode.equals("profile") ? 1 : 3;
             BlockPos base = helper.absolutePos(BlockPos.ZERO);
-            int y = Math.max(base.getY() + 12, level.getMinBuildHeight() + 12);
+            int y = Math.max(base.getY() + 12, level.getMinY() + 12);
             this.p1 = new BlockPos(base.getX() + 24, y, base.getZ() + 24);
             this.p2 = p1.offset(48, 0, 0);
             this.far = p1.offset(300, 0, 0);
 
-            GameRules.BooleanValue spawning = level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING);
-            boolean spawningBefore = spawning.get();
-            spawning.set(false, level.getServer());
-            GameRules.IntegerValue cramming = level.getGameRules().getRule(GameRules.RULE_MAX_ENTITY_CRAMMING);
-            int crammingBefore = cramming.get();
-            cramming.set(0, level.getServer()); // no cramming damage: the crowded pen keeps its mobs
+            GameRules rules = level.getGameRules();
+            MinecraftServer server = level.getServer();
+            boolean spawningBefore = rules.get(GameRules.SPAWN_MOBS);
+            rules.set(GameRules.SPAWN_MOBS, false, server);
+            int crammingBefore = rules.get(GameRules.MAX_ENTITY_CRAMMING);
+            rules.set(GameRules.MAX_ENTITY_CRAMMING, 0, server); // no cramming damage: the crowded pen keeps its mobs
             // A fixed time of day: villager schedules (and so the pen's cost) change with the time of day.
-            GameRules.BooleanValue daylight = level.getGameRules().getRule(GameRules.RULE_DAYLIGHT);
-            boolean daylightBefore = daylight.get();
-            daylight.set(false, level.getServer());
-            GameRules.BooleanValue weather = level.getGameRules().getRule(GameRules.RULE_WEATHER_CYCLE);
-            boolean weatherBefore = weather.get();
-            weather.set(false, level.getServer());
-            // The GameTest server sets randomTickSpeed to 0; the scenes need vanilla's default 3 (farmland, wheat).
-            GameRules.IntegerValue randomTicks = level.getGameRules().getRule(GameRules.RULE_RANDOMTICKING);
-            int randomTicksBefore = randomTicks.get();
-            randomTicks.set(3, level.getServer());
-            fx.onCleanup(() -> randomTicks.set(randomTicksBefore, level.getServer()));
-            level.setDayTime(6000L);
-            level.setWeatherParameters(12000, 0, false, false);
+            boolean daylightBefore = rules.get(GameRules.ADVANCE_TIME);
+            rules.set(GameRules.ADVANCE_TIME, false, server);
+            boolean weatherBefore = rules.get(GameRules.ADVANCE_WEATHER);
+            rules.set(GameRules.ADVANCE_WEATHER, false, server);
+            // The GameTest batches set randomTickSpeed to 0; the scenes need vanilla's default 3 (farmland, wheat).
+            int randomTicksBefore = rules.get(GameRules.RANDOM_TICK_SPEED);
+            rules.set(GameRules.RANDOM_TICK_SPEED, 3, server);
+            fx.onCleanup(() -> rules.set(GameRules.RANDOM_TICK_SPEED, randomTicksBefore, server));
+            helper.setTime(6000L);
+            server.setWeatherParameters(12000, 0, false, false);
             FieldManager.setOverloadBudgetForTests(0);
             fx.onCleanup(() -> {
                 current = null;
                 FieldManager.setOverloadBudgetForTests(-1);
-                spawning.set(spawningBefore, level.getServer());
-                cramming.set(crammingBefore, level.getServer());
-                daylight.set(daylightBefore, level.getServer());
-                weather.set(weatherBefore, level.getServer());
+                rules.set(GameRules.SPAWN_MOBS, spawningBefore, server);
+                rules.set(GameRules.MAX_ENTITY_CRAMMING, crammingBefore, server);
+                rules.set(GameRules.ADVANCE_TIME, daylightBefore, server);
+                rules.set(GameRules.ADVANCE_WEATHER, weatherBefore, server);
             });
             this.tripsAtStart = fx.manager.overloadTrips(level);
 
@@ -299,7 +298,7 @@ public final class PerfBenchmarkGameTests {
                     System.getProperty("java.version"), System.getProperty("java.vm.name"), rt.availableProcessors(),
                     rt.maxMemory() / (1024 * 1024), System.getProperty("os.name"), System.getProperty("os.version"));
             log("jvm args: {}", ManagementFactory.getRuntimeMXBean().getInputArguments());
-            log("randomTickSpeed {} (set for the run)", level.getGameRules().getInt(GameRules.RULE_RANDOMTICKING));
+            log("randomTickSpeed {} (set for the run)", level.getGameRules().get(GameRules.RANDOM_TICK_SPEED));
             log("scene positions: pen {} room {} far owner {}; warm-up {} measured {} rounds {}", p1, p2, far, warmup,
                     measure, rounds);
         }
@@ -308,7 +307,7 @@ public final class PerfBenchmarkGameTests {
             ServerPlayer p = fx.player(true);
             level.setBlock(feet.below(), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
             Vec3 at = Vec3.atBottomCenterOf(feet);
-            p.teleportTo(level, at.x, at.y, at.z, 0.0F, 0.0F);
+            p.teleportTo(level, at.x, at.y, at.z, Set.of(), 0.0F, 0.0F, true);
             p.setDeltaMovement(Vec3.ZERO);
             level.getChunkSource().move(p);
             return p;
@@ -535,7 +534,7 @@ public final class PerfBenchmarkGameTests {
         private <M extends Mob> void spawn(EntityType<M> type, int count, BlockPos c, int x0, int x1, int z0, int z1,
                 Random rnd) {
             for (int i = 0; i < count; i++) {
-                M m = type.create(level);
+                M m = type.create(level, EntitySpawnReason.COMMAND);
                 if (m == null) {
                     throw new IllegalStateException("could not create " + type);
                 }
@@ -546,7 +545,7 @@ public final class PerfBenchmarkGameTests {
                     z = z0 + rnd.nextInt(z1 - z0 + 1);
                 } while (x == -1 && z == 0); // the pillar
                 // At the cell's centre: a mob whose eyes overlap a wall at spawn suffocates.
-                m.moveTo(c.getX() + x + 0.45 + rnd.nextDouble() * 0.1, c.getY(), c.getZ() + z + 0.45
+                m.snapTo(c.getX() + x + 0.45 + rnd.nextDouble() * 0.1, c.getY(), c.getZ() + z + 0.45
                         + rnd.nextDouble() * 0.1, rnd.nextFloat() * 360.0F, 0.0F);
                 m.setPersistenceRequired();
                 fx.add(m);
@@ -567,7 +566,7 @@ public final class PerfBenchmarkGameTests {
             wheat.clear();
             clocks.clear();
             BlockState stone = Blocks.STONE.defaultBlockState();
-            BlockState farmland = Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, 7);
+            BlockState farmland = Blocks.FARMLAND.defaultBlockState().setValue(FarmlandBlock.MOISTURE, 7);
             for (int x = -5; x <= 4; x++) {
                 for (int z = -5; z <= 4; z++) {
                     set(c.offset(x, -2, z), stone);

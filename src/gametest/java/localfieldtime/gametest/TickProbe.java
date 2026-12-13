@@ -14,6 +14,7 @@ import localfieldtime.gametest.support.Cancellations;
 import localfieldtime.gametest.support.FirstError;
 import localfieldtime.step.LevelStepper;
 import net.minecraft.gametest.framework.GameTestAssertException;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.bus.api.EventPriority;
@@ -181,7 +182,7 @@ final class TickProbe {
     static void assertNoError() {
         Throwable e = takeError();
         if (e != null) {
-            throw new GameTestAssertException("probe failed: " + e);
+            throw new GameTestAssertException(Component.literal("probe failed: " + e), 0);
         }
     }
 

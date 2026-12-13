@@ -10,13 +10,15 @@ import localfieldtime.config.ServerConfig;
 import localfieldtime.field.ActivationResult;
 import localfieldtime.field.Field;
 import localfieldtime.field.FieldIndex;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.gametest.support.Reflect;
 import localfieldtime.step.LevelStepper;
 import localfieldtime.step.block.BlockEntityStepper;
 import localfieldtime.step.block.TickerViews;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -44,8 +46,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers server-side stepping of block entities in a field. Rig: machines three blocks above the owner's feet and
@@ -754,7 +754,7 @@ public final class BlockEntityStepGameTests {
                     s.fx.freeze();
                     // Still inside the force-loaded chunks; the furnace ends up radius + 6 from the new centre.
                     Vec3 home = s.owner.position();
-                    s.owner.moveTo(home.x + ServerConfig.radius() + 8, home.y, home.z);
+                    s.owner.snapTo(home.x + ServerConfig.radius() + 8, home.y, home.z);
                     TickProbe.everyLevelTick(s.level(), true, () -> {
                         frozenTicks[0]++;
                         if (frozenTicks[0] < 4) {
@@ -2071,7 +2071,8 @@ public final class BlockEntityStepGameTests {
 
         static FurnaceState of(AbstractFurnaceBlockEntity f) {
             CompoundTag tag = f.saveWithoutMetadata(f.getLevel().registryAccess());
-            return new FurnaceState(tag.getInt("BurnTime"), tag.getInt("CookTime"), tag.getInt("CookTimeTotal"),
+            return new FurnaceState(tag.getInt("lit_time_remaining").orElseThrow(),
+                    tag.getInt("cooking_time_spent").orElseThrow(), tag.getInt("cooking_total_time").orElseThrow(),
                     f.getItem(0).getCount(), f.getItem(1).getCount(), f.getItem(2).getCount());
         }
 
@@ -2117,7 +2118,7 @@ public final class BlockEntityStepGameTests {
 
         private static int cooldown(Container hopper) {
             HopperBlockEntity h = (HopperBlockEntity) hopper;
-            return h.saveWithoutMetadata(h.getLevel().registryAccess()).getInt("TransferCooldown");
+            return h.saveWithoutMetadata(h.getLevel().registryAccess()).getInt("TransferCooldown").orElseThrow();
         }
 
         int total() {

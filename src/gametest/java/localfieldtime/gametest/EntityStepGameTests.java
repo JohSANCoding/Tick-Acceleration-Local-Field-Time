@@ -15,19 +15,22 @@ import localfieldtime.config.ServerConfig;
 import localfieldtime.field.ActivationResult;
 import localfieldtime.field.Field;
 import localfieldtime.field.FieldIndex;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.rate.StepClock;
 import localfieldtime.step.LevelStepper;
 import localfieldtime.step.StepLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.item.PrimedTnt;
 import net.minecraft.world.item.Item;
@@ -35,8 +38,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers server-side stepping of non-player entities in a field. Rig: still pigs or items floating above the owner's
@@ -294,7 +295,7 @@ public final class EntityStepGameTests {
                         }
                         phaseWhenLeaving[0] = phase;
                         Vec3 away = c[0].add(-(ServerConfig.radius() + 6), 3, 0);
-                        e[1].moveTo(away.x, away.y, away.z);
+                        e[1].snapTo(away.x, away.y, away.z);
                         return true;
                     });
                 }))
@@ -308,7 +309,7 @@ public final class EntityStepGameTests {
                     helper.assertValueEqual(s[1].total(1), 10, "B after leaving the field");
                     helper.assertValueEqual(LevelStepper.phaseOf(fx.level(), e[1]), 0, "B's phase after leaving");
                     Vec3 back = c[0].add(-2, 3, 0);
-                    e[1].moveTo(back.x, back.y, back.z);
+                    e[1].snapTo(back.x, back.y, back.z);
                     s[2] = Samples.startNow(fx, 2, null, e);
                 }))
                 .thenWaitUntil(() -> Samples.assertDone(helper, s[2]))
@@ -347,7 +348,7 @@ public final class EntityStepGameTests {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(3, 3, 0));
                     e[1] = fx.stillPig(c.add(3, 5, 0));
-                    helper.assertTrue(e[1].startRiding(e[0], true), "passenger should mount");
+                    helper.assertTrue(e[1].startRiding(e[0], true, true), "passenger should mount");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> s[0] = Samples.start(fx, 10, e)))
@@ -386,8 +387,8 @@ public final class EntityStepGameTests {
                     Vec3 c = fx.fieldCentre(10);
                     Pig bottom = fx.stillPig(c.add(3, 3, 0));
                     Pig middle = fx.stillPig(c.add(3, 5, 0));
-                    helper.assertTrue(middle.startRiding(bottom, true), "middle pig should mount");
-                    helper.assertTrue(rider.startRiding(middle, true), "player should mount");
+                    helper.assertTrue(middle.startRiding(bottom, true, true), "middle pig should mount");
+                    helper.assertTrue(rider.startRiding(middle, true, true), "player should mount");
                     Pig control = fx.stillPig(c.add(-3, 3, 0));
                     e[0] = owner;
                     e[1] = bottom;
@@ -570,15 +571,15 @@ public final class EntityStepGameTests {
                         seen[0] = e[1].tickCount - b1;
                         seen[1] = e[2].tickCount - cc;
                         Vec3 out = c[0].add(-(r + 1), 3, 0);
-                        e[1].moveTo(out.x, out.y, out.z);
+                        e[1].snapTo(out.x, out.y, out.z);
                         Vec3 in = c[0].add(-3, 3, -3);
-                        e[2].moveTo(in.x, in.y, in.z);
+                        e[2].snapTo(in.x, in.y, in.z);
                         return true;
                     });
                     TickProbe.everyEntityTick(e[4], false, () -> {
                         seen[2] = e[3].tickCount - b2;
                         Vec3 out = c[0].add(0, 3, r + 1);
-                        e[3].moveTo(out.x, out.y, out.z);
+                        e[3].snapTo(out.x, out.y, out.z);
                         return true;
                     });
                 }, e)))
@@ -653,7 +654,7 @@ public final class EntityStepGameTests {
                                 return false;
                             }
                             seen[0] = e[0].tickCount - p0; // V's second tick of the window: round 2
-                            mounted[0] = e[0].startRiding(e[1], true);
+                            mounted[0] = e[0].startRiding(e[1], true, true);
                             return true;
                         });
                         int[] v2Ticks = {0};
@@ -662,7 +663,7 @@ public final class EntityStepGameTests {
                                 return false;
                             }
                             seen[1] = e[3] == null ? -1 : e[3].tickCount;
-                            mounted[1] = e[3] != null && e[3].startRiding(e[2], true);
+                            mounted[1] = e[3] != null && e[3].startRiding(e[2], true, true);
                             return true;
                         });
                     } else if (e[3] != null) {
@@ -724,7 +725,7 @@ public final class EntityStepGameTests {
                     }
                     // End of a tick that left E at a non-zero phase: mount E on V and take the group outside.
                     phaseBefore[0] = phase;
-                    ok[0] = e[0].startRiding(e[1], true);
+                    ok[0] = e[0].startRiding(e[1], true, true);
                     Vec3 away = c[0].add(-(ServerConfig.radius() + 6), 3, 0);
                     e[1].teleportTo(away.x, away.y, away.z);
                     TickProbe.everyLevelTick(fx.level(), true, () -> {
@@ -737,7 +738,7 @@ public final class EntityStepGameTests {
                         e[1].teleportTo(back.x, back.y, back.z);
                         e[0].stopRiding();
                         Vec3 own = c[0].add(2, 3, 0);
-                        e[0].moveTo(own.x, own.y, own.z);
+                        e[0].snapTo(own.x, own.y, own.z);
                         ok[2] = !e[0].isPassenger()
                                 && index.resolve(e[0].getX(), e[0].getY(), e[0].getZ()) != null;
                         phaseBack[0] = LevelStepper.phaseOf(fx.level(), e[0]);
@@ -783,13 +784,13 @@ public final class EntityStepGameTests {
                 .thenExecute(fx.step(() -> {
                     Vec3 c = fx.fieldCentre(10);
                     e[0] = fx.stillPig(c.add(2, 3, 0));
-                    Pig root = EntityType.PIG.create(fx.level());
+                    Pig root = EntityType.PIG.create(fx.level(), EntitySpawnReason.COMMAND);
                     helper.assertTrue(root != null, "could not create a pig");
-                    root.moveTo(c.x + 2, c.y + 3, c.z, 0.0F, 0.0F);
+                    root.snapTo(c.x + 2, c.y + 3, c.z, 0.0F, 0.0F);
                     root.setNoAi(true);
                     root.setNoGravity(true);
                     e[1] = fx.track(root);
-                    helper.assertTrue(e[0].startRiding(e[1], true), "P should mount R");
+                    helper.assertTrue(e[0].startRiding(e[1], true, true), "P should mount R");
                     helper.assertTrue(fx.index().resolve(root.getX(), root.getY(), root.getZ()) != null,
                             "R is covered by the field");
                 }))
@@ -848,7 +849,7 @@ public final class EntityStepGameTests {
                     }
                     phase[0] = p;
                     int base = e[0].tickCount;
-                    e[0].moveTo(far[1].x, far[1].y, far[1].z);
+                    e[0].snapTo(far[1].x, far[1].y, far[1].z);
                     parked[0] = !((StepLevel) fx.level()).localfieldtime$isInTickList(e[0])
                             && !fx.level().isPositionEntityTicking(e[0].blockPosition())
                             && fx.level().getEntity(e[0].getId()) == e[0];
@@ -866,7 +867,7 @@ public final class EntityStepGameTests {
                         away[0] = e[0].tickCount - base;
                         phase[2] = LevelStepper.phaseOf(fx.level(), e[0]);
                         Vec3 back = c[0].add(2, 3, 0);
-                        e[0].moveTo(back.x, back.y, back.z);
+                        e[0].snapTo(back.x, back.y, back.z);
                         s[0] = Samples.startNow(fx, 4, null, e);
                         return true;
                     });
@@ -926,8 +927,8 @@ public final class EntityStepGameTests {
                     }
                     phase[0] = p;
                     int base = e[0].tickCount;
-                    e[0].moveTo(far[1].x, far[1].y, far[1].z);
-                    owner.moveTo(far[1].x + 2, far[1].y - 3, far[1].z);
+                    e[0].snapTo(far[1].x, far[1].y, far[1].z);
+                    owner.snapTo(far[1].x + 2, far[1].y - 3, far[1].z);
                     int[] ticks = {0};
                     boolean[] covered = {true};
                     TickProbe.everyLevelTick(fx.level(), true, () -> {
@@ -944,8 +945,8 @@ public final class EntityStepGameTests {
                         away[0] = e[0].tickCount - base;
                         phase[1] = LevelStepper.phaseOf(fx.level(), e[0]);
                         Vec3 back = c[0].add(2, 3, 0);
-                        e[0].moveTo(back.x, back.y, back.z);
-                        owner.moveTo(home[0].x, home[0].y, home[0].z);
+                        e[0].snapTo(back.x, back.y, back.z);
+                        owner.snapTo(home[0].x, home[0].y, home[0].z);
                         s[0] = Samples.startNow(fx, 4, null, e);
                         return true;
                     });
@@ -999,7 +1000,7 @@ public final class EntityStepGameTests {
                     int base = e[0].tickCount;
                     // Next tick, after its snapshot assigned the pig a rate: the player mounts.
                     TickProbe.everyLevelTick(fx.level(), false, () -> {
-                        mounted[0] = rider.startRiding(e[0], true);
+                        mounted[0] = rider.startRiding(e[0], true, true);
                         return true;
                     });
                     TickProbe.everyLevelTick(fx.level(), true, () -> {
@@ -1067,16 +1068,16 @@ public final class EntityStepGameTests {
                         // Both V spend one tick outside the field, so their clocks lag the P's by one quarter.
                         Vec3 out1 = c[0].add(-(r + 4), 3, 2);
                         Vec3 out2 = c[0].add(-(r + 4), 3, -2);
-                        e[2].moveTo(out1.x, out1.y, out1.z);
-                        e[3].moveTo(out2.x, out2.y, out2.z);
+                        e[2].snapTo(out1.x, out1.y, out1.z);
+                        e[3].snapTo(out2.x, out2.y, out2.z);
                         stage[0] = 1;
                         return false;
                     }
                     if (stage[0] == 1) {
                         Vec3 in1 = c[0].add(-2, 3, 0);
                         Vec3 in2 = c[0].add(0, 3, 2);
-                        e[2].moveTo(in1.x, in1.y, in1.z);
-                        e[3].moveTo(in2.x, in2.y, in2.z);
+                        e[2].snapTo(in1.x, in1.y, in1.z);
+                        e[3].snapTo(in2.x, in2.y, in2.z);
                         stage[0] = 2;
                         return false;
                     }
@@ -1095,12 +1096,12 @@ public final class EntityStepGameTests {
                     TickProbe.everyEntityTick(e[1], true, () -> {
                         seen[0] = e[0].tickCount - p1;
                         seen[1] = e[2].tickCount - v1; // 0: V1 has not been visited yet
-                        mounted[0] = e[0].startRiding(e[2], true);
+                        mounted[0] = e[0].startRiding(e[2], true, true);
                         return true;
                     });
                     TickProbe.everyEntityTick(e[3], true, () -> {
                         seen[2] = e[4].tickCount - p2;
-                        mounted[1] = e[4].startRiding(e[3], true);
+                        mounted[1] = e[4].startRiding(e[3], true, true);
                         return true;
                     });
                     s[0] = Samples.startNow(fx, 1, null, e);
@@ -1160,8 +1161,8 @@ public final class EntityStepGameTests {
                     e[3] = fx.stillPig(c[0].add(-2, 5, 0)); // P2
                     e[4] = fx.stillPig(c[0].add(r + 4, 3, 3)); // A2
                     e[5] = fx.stillPig(c[0].add(-2, 3, 0)); // V2
-                    helper.assertTrue(e[0].startRiding(e[2], true), "P1 should mount V1");
-                    helper.assertTrue(e[3].startRiding(e[5], true), "P2 should mount V2");
+                    helper.assertTrue(e[0].startRiding(e[2], true, true), "P1 should mount V1");
+                    helper.assertTrue(e[3].startRiding(e[5], true, true), "P2 should mount V2");
                     loadFarChunks(fx, c[0], far);
                 }))
                 .thenWaitUntil(() -> {
@@ -1181,12 +1182,12 @@ public final class EntityStepGameTests {
                     int v2 = e[5].tickCount;
                     TickProbe.everyEntityTick(e[1], true, () -> {
                         seen[0] = e[2].tickCount - v1; // 0: V1 not visited yet
-                        done[0] = rider.startRiding(e[2], true);
+                        done[0] = rider.startRiding(e[2], true, true);
                         return true;
                     });
                     TickProbe.everyEntityTick(e[4], true, () -> {
                         seen[1] = e[5].tickCount - v2;
-                        e[5].moveTo(far[1].x, far[1].y, far[1].z);
+                        e[5].snapTo(far[1].x, far[1].y, far[1].z);
                         done[1] = !((StepLevel) fx.level()).localfieldtime$isInTickList(e[5])
                                 && !fx.level().isPositionEntityTicking(e[5].blockPosition());
                         return true;
@@ -1265,7 +1266,7 @@ public final class EntityStepGameTests {
                             ++vTicks[0];
                             if (vTicks[0] == 2) { // V's round-2 tick
                                 p[0] = e[2].tickCount - base;
-                                ok[0] = e[2].startRiding(e[0], true);
+                                ok[0] = e[2].startRiding(e[0], true, true);
                                 return false;
                             }
                             if (vTicks[0] == 3) { // V's round-3 tick, before P's round-3 slot
@@ -1281,7 +1282,7 @@ public final class EntityStepGameTests {
                             }
                             p[1] = e[2].tickCount - base; // A's round-2 tick
                             e[2].stopRiding();
-                            e[2].moveTo(spot[0].x, spot[0].y, spot[0].z);
+                            e[2].snapTo(spot[0].x, spot[0].y, spot[0].z);
                             ok[1] = !e[2].isPassenger();
                             return true;
                         });
@@ -1330,7 +1331,7 @@ public final class EntityStepGameTests {
                     e[0] = fx.stillPig(c.add(-2, 3, 0)); // V
                     spot[0] = c.add(2, 3, 0);
                     e[1] = fx.stillPig(c.add(-2, 5, 0)); // P
-                    helper.assertTrue(e[1].startRiding(e[0], true), "P should mount V");
+                    helper.assertTrue(e[1].startRiding(e[0], true, true), "P should mount V");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> {
@@ -1347,7 +1348,7 @@ public final class EntityStepGameTests {
                             }
                             p[0] = e[1].tickCount - base; // V's round-2 tick, before it ticks its passengers
                             e[1].stopRiding();
-                            e[1].moveTo(spot[0].x, spot[0].y, spot[0].z);
+                            e[1].snapTo(spot[0].x, spot[0].y, spot[0].z);
                             ok[0] = !e[1].isPassenger();
                             return true;
                         });
@@ -1396,8 +1397,8 @@ public final class EntityStepGameTests {
                     e[3] = fx.stillPig(c.add(2, 5, 0)); // P2
                     spot[0] = c.add(-2, 3, 3);
                     spot[1] = c.add(2, 3, 3);
-                    helper.assertTrue(e[1].startRiding(e[0], true), "P1 should mount V1");
-                    helper.assertTrue(e[3].startRiding(e[2], true), "P2 should mount V2");
+                    helper.assertTrue(e[1].startRiding(e[0], true, true), "P1 should mount V1");
+                    helper.assertTrue(e[3].startRiding(e[2], true, true), "P2 should mount V2");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> {
@@ -1422,7 +1423,7 @@ public final class EntityStepGameTests {
                                 }
                                 before[gg] = p.tickCount - base;
                                 p.stopRiding();
-                                p.moveTo(to.x, to.y, to.z);
+                                p.snapTo(to.x, to.y, to.z);
                                 ok[gg] = !p.isPassenger();
                                 return true;
                             });
@@ -1505,7 +1506,7 @@ public final class EntityStepGameTests {
                                     return false;
                                 }
                                 before[gg] = r.tickCount - base;
-                                ok[gg] = r.startRiding(w, true);
+                                ok[gg] = r.startRiding(w, true, true);
                                 return true;
                             });
                         }
@@ -1561,8 +1562,8 @@ public final class EntityStepGameTests {
                     e[2] = fx.stillPig(c[0].add(2, 5, 0)); // P1
                     e[3] = fx.stillPig(c[0].add(-2, 5, 0)); // P2
                     e[4] = fx.stillPig(c[0].add(-2, 3, 0)); // V2
-                    helper.assertTrue(e[2].startRiding(e[1], true), "P1 should mount V1");
-                    helper.assertTrue(e[3].startRiding(e[4], true), "P2 should mount V2");
+                    helper.assertTrue(e[2].startRiding(e[1], true, true), "P1 should mount V1");
+                    helper.assertTrue(e[3].startRiding(e[4], true, true), "P2 should mount V2");
                     loadFarChunks(fx, c[0], far);
                 }))
                 .thenWaitUntil(() -> {
@@ -1578,11 +1579,11 @@ public final class EntityStepGameTests {
                         Vec3 p1 = c[0].add(2, 3, 3);
                         Vec3 p2 = c[0].add(-2, 3, 3);
                         e[2].stopRiding();
-                        e[2].moveTo(p1.x, p1.y, p1.z);
+                        e[2].snapTo(p1.x, p1.y, p1.z);
                         e[3].stopRiding();
-                        e[3].moveTo(p2.x, p2.y, p2.z);
-                        e[1].moveTo(far[1].x, far[1].y, far[1].z);
-                        e[4].moveTo(far[1].x, far[1].y, far[1].z + 3);
+                        e[3].snapTo(p2.x, p2.y, p2.z);
+                        e[1].snapTo(far[1].x, far[1].y, far[1].z);
+                        e[4].snapTo(far[1].x, far[1].y, far[1].z + 3);
                         StepLevel sl = (StepLevel) fx.level();
                         done[0] = !e[2].isPassenger() && !e[3].isPassenger()
                                 && sl.localfieldtime$isInTickList(e[2]) && sl.localfieldtime$isInTickList(e[3])
@@ -1657,8 +1658,8 @@ public final class EntityStepGameTests {
                     e[1] = fx.stillPig(c[0].add(2, 3, 0)); // V
                     e[2] = fx.stillPig(c[0].add(2, 5, 0)); // Q
                     e[3] = fx.stillPig(c[0].add(2, 6, 0)); // P
-                    helper.assertTrue(e[2].startRiding(e[1], true), "Q should mount V");
-                    helper.assertTrue(e[3].startRiding(e[1], true), "P should mount V");
+                    helper.assertTrue(e[2].startRiding(e[1], true, true), "Q should mount V");
+                    helper.assertTrue(e[3].startRiding(e[1], true, true), "P should mount V");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> TickProbe.everyLevelTick(fx.level(), true, () -> {
@@ -1669,10 +1670,10 @@ public final class EntityStepGameTests {
                     TickProbe.everyEntityTick(e[0], true, () -> {
                         Vec3 to = c[0].add(-2, 3, 0);
                         e[3].stopRiding();
-                        e[3].moveTo(to.x, to.y, to.z);
+                        e[3].snapTo(to.x, to.y, to.z);
                         done[0] = !e[3].isPassenger()
                                 && fx.index().resolve(e[3].getX(), e[3].getY(), e[3].getZ()) != null;
-                        done[1] = rider.startRiding(e[1], true) && e[2].getVehicle() == e[1];
+                        done[1] = rider.startRiding(e[1], true, true) && e[2].getVehicle() == e[1];
                         return true;
                     });
                     log[0] = TickProbe.dispatches(e);
@@ -1760,7 +1761,7 @@ public final class EntityStepGameTests {
                     e[1] = fx.stillPig(c.add(-2, 3, 0)); // V
                     spot[0] = c.add(2, 3, 0);
                     e[2] = fx.stillPig(spot[0]); // P
-                    helper.assertTrue(rider.startRiding(e[1], true), "the player should ride V");
+                    helper.assertTrue(rider.startRiding(e[1], true, true), "the player should ride V");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> TickProbe.everyLevelTick(fx.level(), true, () -> {
@@ -1783,7 +1784,7 @@ public final class EntityStepGameTests {
                         ok[0] = true;
                     }
                     TickProbe.everyEntityTick(v, true, () -> {
-                        ok[1] = p.startRiding(v, true) && p.getVehicle() == v;
+                        ok[1] = p.startRiding(v, true, true) && p.getVehicle() == v;
                         return true;
                     });
                     log[0] = TickProbe.dispatches(p);
@@ -1793,7 +1794,7 @@ public final class EntityStepGameTests {
                         frozen[2] = fx.level().tickRateManager().runsNormally() ? 1 : 0;
                         log[0].stop();
                         p.stopRiding();
-                        p.moveTo(spot[0].x, spot[0].y, spot[0].z);
+                        p.snapTo(spot[0].x, spot[0].y, spot[0].z);
                         ok[2] = !p.isPassenger();
                         fx.unfreezeNow();
                         s[0] = Samples.startNow(fx, next.length, null, p);
@@ -1849,7 +1850,7 @@ public final class EntityStepGameTests {
                     e[0] = fx.stillPig(c.add(-2, 3, 0)); // V
                     e[1] = fx.stillPig(c.add(-2, 5, 0)); // P
                     spot[0] = c.add(2, 3, 0);
-                    helper.assertTrue(e[1].startRiding(e[0], true), "P should mount V");
+                    helper.assertTrue(e[1].startRiding(e[0], true, true), "P should mount V");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> {
@@ -1865,7 +1866,7 @@ public final class EntityStepGameTests {
                         int base = p.tickCount;
                         TickProbe.everyEntityTick(p, true, () -> {
                             p.stopRiding();
-                            p.moveTo(spot[0].x, spot[0].y, spot[0].z);
+                            p.snapTo(spot[0].x, spot[0].y, spot[0].z);
                             detached[0] = !p.isPassenger();
                             return true;
                         });
@@ -1874,7 +1875,7 @@ public final class EntityStepGameTests {
                                 return false; // a round-one despawn check while still riding V
                             }
                             atBoarding[0] = p.tickCount - base;
-                            boarded[0] = rider.startRiding(p, true);
+                            boarded[0] = rider.startRiding(p, true, true);
                             return true;
                         });
                     }, e);
@@ -1921,7 +1922,7 @@ public final class EntityStepGameTests {
                     e[0] = fx.stillPig(c[0].add(ServerConfig.radius() + 4, 3, 0)); // A
                     e[1] = fx.stillPig(c[0].add(2, 3, 0)); // V
                     e[2] = fx.stillPig(c[0].add(2, 5, 0)); // P
-                    helper.assertTrue(e[2].startRiding(e[1], true), "P should mount V");
+                    helper.assertTrue(e[2].startRiding(e[1], true, true), "P should mount V");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> TickProbe.everyLevelTick(fx.level(), true, () -> {
@@ -1932,10 +1933,10 @@ public final class EntityStepGameTests {
                     TickProbe.everyEntityTick(e[0], true, () -> {
                         Vec3 to = c[0].add(-2, 3, 0);
                         e[2].stopRiding();
-                        e[2].moveTo(to.x, to.y, to.z);
+                        e[2].snapTo(to.x, to.y, to.z);
                         done[0] = !e[2].isPassenger()
                                 && fx.index().resolve(e[2].getX(), e[2].getY(), e[2].getZ()) != null;
-                        done[1] = rider.startRiding(e[2], true);
+                        done[1] = rider.startRiding(e[2], true, true);
                         return true;
                     });
                     log[0] = TickProbe.dispatches(e);
@@ -1991,7 +1992,7 @@ public final class EntityStepGameTests {
                     e[0] = fx.stillPig(c[0].add(ServerConfig.radius() + 4, 3, 0)); // A
                     e[1] = fx.stillPig(c[0].add(2, 3, 0)); // V
                     e[2] = fx.stillPig(c[0].add(2, 5, 0)); // P
-                    helper.assertTrue(e[2].startRiding(e[1], true), "P should mount V");
+                    helper.assertTrue(e[2].startRiding(e[1], true, true), "P should mount V");
                 }))
                 .thenWaitUntil(() -> fx.assertEntityTicking(e))
                 .thenExecute(fx.step(() -> {
@@ -2007,13 +2008,13 @@ public final class EntityStepGameTests {
                         TickProbe.everyEntityTick(e[0], true, () -> {
                             Vec3 to = c[0].add(-2, 3, 0);
                             e[2].stopRiding();
-                            e[2].moveTo(to.x, to.y, to.z);
+                            e[2].snapTo(to.x, to.y, to.z);
                             done[0] = !e[2].isPassenger()
                                     && fx.index().resolve(e[2].getX(), e[2].getY(), e[2].getZ()) != null;
                             return true;
                         });
                         TickProbe.everyDespawnCheck(e[2], () -> {
-                            done[1] = e[2].tickCount == s[0].counts[0][2] && rider.startRiding(e[2], true);
+                            done[1] = e[2].tickCount == s[0].counts[0][2] && rider.startRiding(e[2], true, true);
                             return true;
                         });
                     }, e);
@@ -2078,7 +2079,7 @@ public final class EntityStepGameTests {
                     spots[2] = c.add(1.5 * r, 0, -1.5 * r);
                     fx.forceChunksAround(c2, (int) r + 10);
                     fx.forceChunksAround(spots[2], 10);
-                    slow.moveTo(c2.x, c2.y, c2.z);
+                    slow.snapTo(c2.x, c2.y, c2.z);
                 }))
                 .thenIdle(1)
                 .thenExecute(fx.step(() -> helper.assertValueEqual(fx.manager.activate(slow, QUARTER),
@@ -2228,12 +2229,12 @@ public final class EntityStepGameTests {
         Entity other = all[otherIndex];
         int done = 0;
         if (roll < 2) {
-            if (other != self && self.startRiding(other, true)) {
+            if (other != self && self.startRiding(other, true, true)) {
                 actions[0]++;
                 done = 1;
             }
         } else if (roll < 4) {
-            if (other != self && other.startRiding(self, true)) {
+            if (other != self && other.startRiding(self, true, true)) {
                 actions[1]++;
                 done = 2;
             }
@@ -2248,7 +2249,7 @@ public final class EntityStepGameTests {
                 done = 4;
             }
         } else if (roll < 8 && !self.isPassenger()) {
-            self.moveTo(to.x, to.y, to.z);
+            self.snapTo(to.x, to.y, to.z);
             actions[3]++;
             done = 5;
         }
@@ -2302,7 +2303,7 @@ public final class EntityStepGameTests {
     private static void assertFarChunksReady(TestFixture fx, Vec3[] far) {
         fx.assertPositionsTicking(far[0]);
         BlockPos n = BlockPos.containing(far[1]);
-        fx.helper.assertTrue(fx.level().areEntitiesLoaded(ChunkPos.asLong(n)), "neighbour not loaded");
+        fx.helper.assertTrue(fx.level().areEntitiesLoaded(ChunkPos.pack(n)), "neighbour not loaded");
         fx.helper.assertFalse(fx.level().isPositionEntityTicking(n), "neighbour is entity-ticking");
     }
 
@@ -2335,7 +2336,7 @@ public final class EntityStepGameTests {
 
     private static PrimedTnt tnt(TestFixture fx, Vec3 at, int fuse) {
         PrimedTnt t = new PrimedTnt(EntityType.TNT, fx.level());
-        t.moveTo(at.x, at.y, at.z);
+        t.snapTo(at.x, at.y, at.z);
         t.setFuse(fuse);
         t.setNoGravity(true);
         t.setDeltaMovement(Vec3.ZERO);

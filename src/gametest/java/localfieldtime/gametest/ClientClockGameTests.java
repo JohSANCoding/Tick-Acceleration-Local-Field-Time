@@ -4,12 +4,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import localfieldtime.LocalFieldTime;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
 import localfieldtime.step.player.MiningProgress;
 import localfieldtime.step.player.PlayerStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.server.level.ServerLevel;
@@ -25,8 +28,6 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers the server's mining checks for a client on a fast clock, which may START and STOP a quick block between two
@@ -653,7 +654,7 @@ public final class ClientClockGameTests {
     }
 
     private static void action(ServerPlayer p, BlockPos pos, ServerboundPlayerActionPacket.Action action) {
-        p.gameMode.handleBlockBreakAction(pos, action, Direction.UP, p.level().getMaxBuildHeight(), 0);
+        p.gameMode.handleBlockBreakAction(pos, action, Direction.UP, p.level().getMaxY(), 0);
     }
 
     private static void set(ServerLevel level, Map<BlockPos, BlockState> saved, BlockPos pos, BlockState state) {
@@ -671,7 +672,7 @@ public final class ClientClockGameTests {
                 operator);
         player.setGameMode(GameType.SURVIVAL);
         Vec3 at = Vec3.atBottomCenterOf(feet);
-        player.teleportTo(level, at.x, at.y, at.z, 0.0F, 0.0F);
+        player.teleportTo(level, at.x, at.y, at.z, Set.of(), 0.0F, 0.0F, true);
         player.setDeltaMovement(Vec3.ZERO);
         return player;
     }

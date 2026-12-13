@@ -1,5 +1,6 @@
 package localfieldtime.gametest;
 
+import com.mojang.serialization.MapCodec;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -12,6 +13,10 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import localfieldtime.LocalFieldTime;
 import localfieldtime.config.ServerConfig;
+import localfieldtime.gametest.support.GameTest;
+import localfieldtime.gametest.support.GameTestHolder;
+import localfieldtime.gametest.support.PrefixGameTestTemplate;
+import localfieldtime.gametest.support.Reflect;
 import localfieldtime.rate.StepClock;
 import localfieldtime.step.player.PlayerStepper;
 import localfieldtime.step.player.StepPlayer;
@@ -19,16 +24,15 @@ import localfieldtime.step.world.TickQueueView;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.CriteriaTriggers;
 import net.minecraft.advancements.CriterionTrigger;
-import net.minecraft.advancements.critereon.ContextAwarePredicate;
-import net.minecraft.advancements.critereon.PlayerTrigger;
+import net.minecraft.advancements.criterion.ContextAwarePredicate;
+import net.minecraft.advancements.criterion.PlayerTrigger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.gametest.framework.GameTest;
 import net.minecraft.gametest.framework.GameTestHelper;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
@@ -38,8 +42,9 @@ import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attributes;
-import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.pig.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.food.FoodData;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.Enchantments;
@@ -51,14 +56,11 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
-import net.minecraft.world.level.storage.loot.predicates.LootItemConditionType;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.entity.living.LivingDeathEvent;
 import net.neoforged.neoforge.event.tick.EntityTickEvent;
-import net.neoforged.neoforge.gametest.GameTestHolder;
-import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 
 /**
  * Covers a player's server-side simulation on the local clock. Rig: a survival subject in a field and a control 48
@@ -178,15 +180,15 @@ public final class PlayerStepGameTests {
         Consumer<ServerPlayer> setup = p -> {
             p.getFoodData().setFoodLevel(17);
             p.getFoodData().setSaturation(0.0F);
-            p.getFoodData().setExhaustion(0.0F);
+            Reflect.setFloat(p.getFoodData(), FoodData.class, "exhaustionLevel", 0.0F);
             p.setHealth(respiration ? 20.0F : 5.0F);
             p.setAirSupply(respiration ? -10 : 10);
             p.getRandom().setSeed(20261213L);
         };
         Consumer<ServerPlayer> prepare = respiration ? p -> {
             ItemStack helmet = new ItemStack(Items.LEATHER_HELMET);
-            helmet.enchant(p.level().registryAccess().registryOrThrow(Registries.ENCHANTMENT)
-                    .getHolderOrThrow(Enchantments.RESPIRATION), 3);
+            helmet.enchant(p.level().registryAccess().lookupOrThrow(Registries.ENCHANTMENT)
+                    .getOrThrow(Enchantments.RESPIRATION), 3);
             p.setItemSlot(EquipmentSlot.HEAD, helmet);
         } : null;
         Function<ServerPlayer, String> sampler = p -> "air=" + p.getAirSupply() + " hp=" + p.getHealth()
@@ -243,7 +245,8 @@ public final class PlayerStepGameTests {
                         int k = i;
                         traces[i] = PlayerProbe.trace(pair[i], steps,
                                 p -> "hp=" + p.getHealth() + " inv=" + p.invulnerableTime + " hit=" + p.hurtTime,
-                                (p, step) -> landed[k][step] = p.hurt(p.damageSources().generic(), 1.0F));
+                                (p, step) -> landed[k][step] =
+                                        p.hurtServer(p.level(), p.damageSources().generic(), 1.0F));
                     }
                 }))
                 .thenWaitUntil(() -> rig.assertTracesDone(traces))
@@ -300,7 +303,8 @@ public final class PlayerStepGameTests {
                 rig.player("lt-starve-ctl", false, rig.controlOf(second), Layout.FLOOR)};
         int steps = 100;
         Function<ServerPlayer, String> sampler = x -> "food=" + x.getFoodData().getFoodLevel()
-                + " sat=" + x.getFoodData().getSaturationLevel() + " exh=" + x.getFoodData().getExhaustionLevel()
+                + " sat=" + x.getFoodData().getSaturationLevel() + " exh="
+                + Reflect.getFloat(x.getFoodData(), FoodData.class, "exhaustionLevel")
                 + " hp=" + x.getHealth();
         PlayerProbe.Trace[] traces = new PlayerProbe.Trace[4];
         helper.startSequence()
@@ -314,7 +318,7 @@ public final class PlayerStepGameTests {
                         boolean regen = i < 2;
                         x.getFoodData().setFoodLevel(regen ? 20 : 0);
                         x.getFoodData().setSaturation(regen ? 5.0F : 0.0F);
-                        x.getFoodData().setExhaustion(0.0F);
+                        Reflect.setFloat(x.getFoodData(), FoodData.class, "exhaustionLevel", 0.0F);
                         x.setHealth(regen ? 10.0F : 20.0F);
                         traces[i] = PlayerProbe.trace(x, steps, sampler, null);
                     }
@@ -433,19 +437,20 @@ public final class PlayerStepGameTests {
             p.getFoodData().setSaturation(0.0F);
             p.startUsingItem(InteractionHand.MAIN_HAND);
             p.resetAttackStrengthTicker();
-            p.getCooldowns().addCooldown(Items.ENDER_PEARL, 20);
+            p.getCooldowns().addCooldown(new ItemStack(Items.ENDER_PEARL), 20);
         };
         Function<ServerPlayer, String> sampler = p -> "use=" + p.getUseItemRemainingTicks() + " food="
                 + p.getFoodData().getFoodLevel() + " bread=" + p.getMainHandItem().getCount()
                 + " attack=" + p.getAttackStrengthScale(0.0F)
-                + " cooldown=" + p.getCooldowns().getCooldownPercent(Items.ENDER_PEARL, 0.0F);
+                + " cooldown=" + p.getCooldowns().getCooldownPercent(new ItemStack(Items.ENDER_PEARL), 0.0F);
         compare(helper, rate, Layout.FLOOR, 45, null, setup, sampler, null, control -> {
             List<String> s = control.samples;
             helper.assertTrue(s.get(0).startsWith("use=31 food=10 bread=4"), "control: first sample " + s.get(0));
             helper.assertTrue(control.player.getFoodData().getFoodLevel() == 15 && !control.player.isUsingItem(),
                     "control: did not finish eating: " + s.get(s.size() - 1));
             helper.assertTrue(control.player.getAttackStrengthScale(0.0F) == 1.0F, "control: attack not recovered");
-            helper.assertFalse(control.player.getCooldowns().isOnCooldown(Items.ENDER_PEARL), "control: cooldown");
+            helper.assertFalse(control.player.getCooldowns().isOnCooldown(new ItemStack(Items.ENDER_PEARL)),
+                    "control: cooldown");
         });
     }
 
@@ -554,7 +559,7 @@ public final class PlayerStepGameTests {
     }
 
     private static void action(ServerPlayer p, BlockPos pos, ServerboundPlayerActionPacket.Action action) {
-        p.gameMode.handleBlockBreakAction(pos, action, Direction.UP, p.level().getMaxBuildHeight(), 0);
+        p.gameMode.handleBlockBreakAction(pos, action, Direction.UP, p.level().getMaxY(), 0);
     }
 
     private static int pumpkins(Rig rig, ServerPlayer p) {
@@ -742,7 +747,7 @@ public final class PlayerStepGameTests {
                 .thenWaitUntil(() -> rig.assertReady(owner, rider, spectator))
                 .thenExecute(rig.fx.step(() -> {
                     pig[0] = rig.pig(rig.subjectFeet());
-                    helper.assertTrue(rider.startRiding(pig[0], true), "rider should mount");
+                    helper.assertTrue(rider.startRiding(pig[0], true, true), "rider should mount");
                     spectator.setGameMode(GameType.SPECTATOR);
                     rig.fx.activate(owner, FAST);
                 }))
@@ -905,14 +910,14 @@ public final class PlayerStepGameTests {
             List<Integer> fired, List<Integer> counters, boolean[] recording) {
         LootItemCondition probe = new LootItemCondition() {
             @Override
-            public LootItemConditionType getType() {
+            public MapCodec<? extends LootItemCondition> codec() {
                 return null; // never serialised
             }
 
             @Override
             public boolean test(LootContext context) {
-                if (recording[0] && context.getParamOrNull(LootContextParams.THIS_ENTITY) == subject) {
-                    fired.add(subject.server.getTickCount());
+                if (recording[0] && context.getOptionalParameter(LootContextParams.THIS_ENTITY) == subject) {
+                    fired.add(subject.level().getServer().getTickCount());
                     if (counters != null) {
                         counters.add(subject.tickCount);
                     }
@@ -923,7 +928,8 @@ public final class PlayerStepGameTests {
         PlayerTrigger.TriggerInstance instance =
                 new PlayerTrigger.TriggerInstance(Optional.of(ContextAwarePredicate.create(probe)));
         AdvancementHolder holder =
-                new AdvancementHolder(ResourceLocation.fromNamespaceAndPath(LocalFieldTime.MODID, "test/location_probe"), null);
+                new AdvancementHolder(Identifier.fromNamespaceAndPath(LocalFieldTime.MODID, "test/location_probe"),
+                        null);
         return new CriterionTrigger.Listener<>(instance, holder, "probe");
     }
 
@@ -979,7 +985,7 @@ public final class PlayerStepGameTests {
                     }
                     ConnectionDriver.afterEachServerTick(() -> {
                         if (ticks[0] < 0) {
-                            subject.tickCount = subject.server.getTickCount() + 7;
+                            subject.tickCount = subject.level().getServer().getTickCount() + 7;
                             ticks[0] = 0;
                             recording[0] = true;
                             return false;
@@ -1041,7 +1047,7 @@ public final class PlayerStepGameTests {
                     PlayerProbe.trace(owner, 1, p -> "", (p, step) -> {
                         rec[0] = PlayerStepper.stepsThisTick(p);
                         rec[1] = PlayerProbe.steps(p) - start[0];
-                        p.kill();
+                        p.kill(p.level());
                     });
                     ConnectionDriver.afterEachServerTick(() -> {
                         rec[2] = PlayerProbe.steps(owner) - start[0];
@@ -1085,7 +1091,7 @@ public final class PlayerStepGameTests {
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
                     helper.assertValueEqual(PlayerStepper.stepsThisTick(victim), 4, "the victim's steps before death");
-                    victim.kill();
+                    victim.kill(victim.level());
                     helper.assertTrue(victim.isDeadOrDying(), "the victim should be dead");
                     rec[0] = PerTick.start(rig, ticks, victim, living);
                 }))
@@ -1157,7 +1163,7 @@ public final class PlayerStepGameTests {
                         rec[2] = subject.tickCount;
                         TickProbe.everyLevelTick(nether, true, () -> {
                             Vec3 at = subject.position();
-                            subject.teleportTo(nether, at.x, 100.0, at.z, 0.0F, 0.0F);
+                            subject.teleportTo(nether, at.x, 100.0, at.z, Set.of(), 0.0F, 0.0F, true);
                             ConnectionDriver.afterEachServerTick(() -> {
                                 rec[3] = PlayerProbe.steps(subject) - rec[1];
                                 rec[4] = subject.tickCount - rec[2];
@@ -1285,7 +1291,8 @@ public final class PlayerStepGameTests {
                     rig.fx.activate(owner, rate);
                 }))
                 .thenIdle(4)
-                .thenExecute(rig.fx.step(() -> armRecheck(rig, subject, res, 0, s -> s.startRiding(pig[0], true))))
+                .thenExecute(rig.fx.step(() -> armRecheck(rig, subject, res, 0,
+                        s -> s.startRiding(pig[0], true, true))))
                 .thenWaitUntil(() -> helper.assertTrue(res[0] != null, "waiting for the mounted tick"))
                 .thenExecute(rig.fx.step(() -> {
                     helper.assertTrue(subject.getVehicle() == pig[0], "the subject rode the pig");
@@ -1523,7 +1530,7 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * A shield raised between ticks at 8x: a pig in the field checks {@code isDamageSourceBlocked} in each of the next
+     * A shield raised between ticks at 8x: a pig in the field checks {@code getItemBlockingWith} in each of the next
      * tick's 8 rounds (vanilla blocks after 5 use ticks). Round 4 is not blocked, round 6 is, matching the control's
      * answers over 8 server ticks.
      */
@@ -1558,7 +1565,7 @@ public final class PlayerStepGameTests {
                         List<String> out = seen.get(i);
                         TickProbe.everyDispatch(pig, round -> {
                             out.add(p.getTicksUsingItem() + ":"
-                                    + p.isDamageSourceBlocked(p.damageSources().mobAttack(pig)));
+                                    + (p.getItemBlockingWith() != null));
                             return out.size() >= 8;
                         });
                     }
@@ -1637,7 +1644,7 @@ public final class PlayerStepGameTests {
                         TickProbe.everyDispatch(pigs[i], round -> {
                             String entry = "inv=" + p.invulnerableTime;
                             if (out.size() == 2) {
-                                p.hurt(p.damageSources().generic(), 1.0F);
+                                p.hurtServer(p.level(), p.damageSources().generic(), 1.0F);
                                 entry += " hit: inv=" + p.invulnerableTime + " hp=" + p.getHealth();
                             }
                             out.add(entry);
@@ -1716,7 +1723,7 @@ public final class PlayerStepGameTests {
         localfieldtime.step.world.TickQueueView<Block> queue =
                 (localfieldtime.step.world.TickQueueView<Block>) (Object) level.getBlockTicks();
         net.minecraft.world.ticks.LevelChunkTicks<Block> container =
-                queue.localfieldtime$containers().get(net.minecraft.world.level.ChunkPos.asLong(pos));
+                queue.localfieldtime$containers().get(net.minecraft.world.level.ChunkPos.pack(pos));
         if (container == null) {
             throw new IllegalStateException("no tick container at " + pos);
         }
@@ -1924,7 +1931,7 @@ public final class PlayerStepGameTests {
 
         void place(ServerPlayer p, BlockPos feet) {
             Vec3 at = Vec3.atBottomCenterOf(feet);
-            p.teleportTo(level(), at.x, at.y, at.z, 0.0F, 0.0F);
+            p.teleportTo(level(), at.x, at.y, at.z, Set.of(), 0.0F, 0.0F, true);
             p.setDeltaMovement(Vec3.ZERO);
         }
 
