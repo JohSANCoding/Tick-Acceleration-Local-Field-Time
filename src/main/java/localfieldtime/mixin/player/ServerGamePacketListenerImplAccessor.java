@@ -6,8 +6,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.gen.Accessor;
 
 /**
- * Read access to the position {@code ServerGamePacketListenerImpl.tick} restores right after {@code doTick}
- * ({@code absMoveTo(firstGoodX, firstGoodY, firstGoodZ, ...)}), for {@link FirstGoodPosition}: each extra local step
+ * Read access to the position {@code ServerGamePacketListenerImpl.tickPlayer} restores right after {@code doTick}
+ * ({@code absSnapTo(firstGoodX, firstGoodY, firstGoodZ, ...)}), for {@link FirstGoodPosition}: each extra local step
  * of a player starts from there. A missing private field fails at startup.
  */
 @Mixin(ServerGamePacketListenerImpl.class)

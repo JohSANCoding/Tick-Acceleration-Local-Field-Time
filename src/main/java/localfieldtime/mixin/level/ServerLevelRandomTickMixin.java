@@ -6,7 +6,6 @@ import localfieldtime.step.world.RandomTickStepper;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.FluidState;
@@ -37,11 +36,11 @@ public abstract class ServerLevelRandomTickMixin {
     @WrapWithCondition(
             method = "tickChunk(Lnet/minecraft/world/level/chunk/LevelChunk;I)V",
             at = @At(value = "INVOKE",
-                    target = "Lnet/minecraft/world/level/material/FluidState;randomTick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/util/RandomSource;)V"),
+                    target = "Lnet/minecraft/world/level/material/FluidState;randomTick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;Lnet/minecraft/util/RandomSource;)V"),
             require = 1,
             allow = 1)
-    private boolean localfieldtime$ordinaryFluidDraw(FluidState fluid, Level level, BlockPos pos, RandomSource random,
-            @Local BlockState blockState) {
+    private boolean localfieldtime$ordinaryFluidDraw(FluidState fluid, ServerLevel level, BlockPos pos,
+            RandomSource random, @Local BlockState blockState) {
         RandomTickStepper stepper = RandomTickStepper.forLevel((ServerLevel) (Object) this);
         // A draw whose block callback was also due has already been counted by the block wrapper.
         return stepper == null || stepper.ordinaryDraw(pos, !blockState.isRandomlyTicking());
