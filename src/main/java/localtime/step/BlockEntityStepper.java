@@ -81,16 +81,37 @@ import net.minecraft.world.level.chunk.LevelChunk;
  * changed. Modded block entities that keep a private clock (a network manager, wall-clock time) are out of scope:
  * they step at their local rate but read their own clocks unchanged.
  *
- * <p><b>Other mods: two interactions that were not checked against a real mod</b> (finding F6).
+ * <p><b>Other mods: an interaction that was not checked against a real mod</b> (finding F6).
  * <ul>
  * <li>Another mod's condition or redirect on the same {@code ticker.tick()} call in {@code Level.tickBlockEntities}
  * (for example a lag limiter) can skip vanilla's call after {@link #roundOne} has already advanced the ticker's clock
  * and queued its extra steps; the extra steps then still run, so the clock advances on a tick where vanilla did not
  * tick the block entity.</li>
- * <li>A mod that puts tickers to sleep by rebinding the chunk's wrapper to a ticker of its own (Lithium-style sleeping
- * block entities) makes {@link TickerViews#blockEntityOf} answer {@code null}: the clock is swept and the phase lost on
- * every sleep, and on waking the rebind marks the wrapper as new, so it takes one ordinary step that tick.</li>
  * </ul>
+ *
+ * <p><b>Sleeping block entities (Lithium 0.15.4, checked against its bytecode).</b> Lithium puts idle furnaces,
+ * hoppers, brewing stands, campfires, crafters and shulker boxes to sleep by rebinding the chunk's wrapper to a
+ * stand-in ticker ({@code SleepingBlockEntity}: a no-op ticker whose position is {@code null}, which its own wrap of
+ * {@code shouldTickBlocksAt} in {@code tickBlockEntities} filters out, so vanilla never calls it; and
+ * {@code SleepUntilTimeBlockEntityTickInvoker}, which rebinds back and ticks the block entity once the game time
+ * reaches the next tick). While asleep {@link TickerViews#blockEntityOf} answers {@code null}: the block entity takes
+ * no steps (it is idle; a sleeping hopper is never on cooldown), and its clock is swept at the next tick's start.
+ * Waking (a rebind from the stand-in back to the block entity the wrapper last had, see
+ * {@link TickerViews.Wrapper#localtime$lastBlockEntity}) is handled so the block entity follows its field from the
+ * wake on:
+ * <ul>
+ * <li>Woken between ticks (a player's action): nothing special; it is planned from the next tick with a clock at the
+ * field's phase, like any ticker entering a field.</li>
+ * <li>Woken during the tick: it joins like a new ticker, except that on a tick its slow field does not step it takes
+ * no call ({@link #roundOne}), and woken during extra round {@code r} it steps from round {@code r} (in the late
+ * group), not {@code r + 1}. Woken during round one after vanilla's loop has passed it, it takes rounds 2 and up
+ * only (one step short at a fast rate; such a ticker cannot be told from one not yet visited).</li>
+ * <li>A stand-in ticker in a field that earns no step this tick is not called ({@link #standInWaits}), so Lithium's
+ * "sleep until the next tick" wakes on the field's next step, not on the next game tick.</li>
+ * <li>Lithium marks a sleeping hopper's {@code tickedGameTime} as {@code Long.MAX_VALUE}; the hopper cooldown keys
+ * treat it as a mark, not a time ({@link HopperClock#marked}).</li>
+ * </ul>
+ * The same holds for any mod that rebinds wrappers to stand-in tickers in the same way; none other was checked.
  *
  * <p><b>Cost.</b> With no field in the level there is no stepper and none of this runs. With a field: per level tick,
  * one hash lookup per field for the field clocks and one index lookup per clock for the sweep; per ticker that a field
@@ -138,6 +159,8 @@ public final class BlockEntityStepper {
     private final Reference2ObjectOpenHashMap<TickingBlockEntity, Slot> slots = new Reference2ObjectOpenHashMap<>();
     /** Wrappers added or rebound to another block entity during this tick. Cleared every tick. */
     private final ReferenceOpenHashSet<TickingBlockEntity> joined = new ReferenceOpenHashSet<>();
+    /** Wrappers of {@link #joined} that are a block entity waking up from another mod's stand-in ticker. */
+    private final ReferenceOpenHashSet<TickingBlockEntity> woken = new ReferenceOpenHashSet<>();
     /** The phase of each field of this level, by owner. Never saved. */
     private final FieldClocks fieldClocks = new FieldClocks();
     private FieldIndex index = FieldIndex.EMPTY;
@@ -192,6 +215,7 @@ public final class BlockEntityStepper {
     void begin(FieldIndex index) {
         this.index = index;
         joined.clear();
+        woken.clear();
         clearContext();
         // Field clocks advance once per level tick while the level runs normally (a frozen tick advances nothing).
         boolean running = level.tickRateManager().runsNormally();
@@ -240,15 +264,20 @@ public final class BlockEntityStepper {
         }
         BlockEntity blockEntity = TickerViews.blockEntityOf(ticker);
         if (blockEntity == null) {
-            return true; // not a chunk's live wrapper (or bound to nothing): vanilla, no clock
+            // Not a chunk's live wrapper, or a wrapper bound to another mod's stand-in ticker: vanilla, no clock; a
+            // stand-in in a slow field waits for a tick on which the field steps.
+            return !(ticker instanceof TickerViews.Wrapper wrapper) || !standInWaits(wrapper, ticker);
         }
         if (exemptFromFields(blockEntity)) {
             notifyObserver(blockEntity);
             return true; // exactly vanilla at every rate: one ordinary call, no clock, no local time
         }
         if (joined.contains(ticker)) {
+            if (woken.contains(ticker) && stepsAt(ticker.getPos()) == 0 && isTickingNow(ticker.getPos())) {
+                return false; // woken on a tick its slow field does not step: no step, planned from the next tick
+            }
             notifyObserver(blockEntity);
-            return true; // new this tick: one ordinary call, clock untouched, planned from the next tick
+            return true; // new (or woken) this tick: one ordinary call, clock untouched, planned from the next tick
         }
         BlockPos pos = ticker.getPos();
         Field field = index.resolve(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
@@ -286,6 +315,26 @@ public final class BlockEntityStepper {
     }
 
     /**
+     * Whether vanilla's call to {@code ticker}, a live wrapper bound to another mod's stand-in ticker (not a vanilla
+     * bound ticker), is withheld this tick: its position is in a field that earns no step this tick and its chunk
+     * would tick it. Lithium's "sleep until the next tick" ticker is such a stand-in; it wakes the block entity and
+     * ticks it in the same call, which would be a step the slow field did not grant. On a tick the field steps (or
+     * outside every field) the stand-in gets vanilla's one call. A stand-in for an exempt block entity is never
+     * withheld.
+     */
+    private boolean standInWaits(TickerViews.Wrapper wrapper, TickingBlockEntity ticker) {
+        BlockPos pos = ticker.getPos();
+        if (pos == null) {
+            return false;
+        }
+        BlockEntity standingFor = wrapper.localtime$lastBlockEntity();
+        if (standingFor != null && exemptFromFields(standingFor)) {
+            return false;
+        }
+        return stepsAt(pos) == 0 && isTickingNow(pos);
+    }
+
+    /**
      * Whether {@code blockEntity} is never stepped by a field: it takes exactly vanilla's one call per server tick at
      * every rate, with no clock, no extra steps and no local time. Trial spawners and vaults keep several deadlines as
      * absolute game times, saved with the block and partly written outside their ticker (player detection, mob spawns,
@@ -315,21 +364,60 @@ public final class BlockEntityStepper {
         BlockEntityStepper stepper = forLevel(level);
         if (stepper != null) {
             stepper.joined.add(ticker);
-            stepper.lateCandidate(ticker, TickerViews.blockEntityOf(ticker));
+            stepper.lateCandidate(ticker, TickerViews.blockEntityOf(ticker), false);
         }
     }
 
-    /** Called when a chunk's live wrapper is about to be rebound from {@code previous} to {@code next}. */
+    /**
+     * Called when a chunk's live wrapper is about to be rebound from {@code previous} to {@code next}. A rebind from
+     * a ticker that is not a vanilla bound ticker (another mod's stand-in, such as Lithium's sleeping ticker) back to
+     * the block entity the wrapper had before is a wake ({@link #lateCandidate}, {@link #roundOne}); a rebind to a
+     * different block entity makes the wrapper new this tick.
+     */
     public static void onRebind(TickingBlockEntity wrapper, TickingBlockEntity previous, TickingBlockEntity next) {
-        BlockEntity nextEntity = TickerViews.boundBlockEntity(next);
-        if (nextEntity == null || TickerViews.boundBlockEntity(previous) == nextEntity) {
-            return; // unbound (removal: the wrapper is dead), or the same block entity (a state change such as lit)
+        BlockEntity previousEntity = TickerViews.boundBlockEntity(previous);
+        TickerViews.Wrapper view = wrapper instanceof TickerViews.Wrapper w ? w : null;
+        if (previousEntity != null && view != null) {
+            view.localtime$setLastBlockEntity(previousEntity); // kept while a stand-in ticker replaces it
         }
+        BlockEntity nextEntity = TickerViews.boundBlockEntity(next);
+        if (nextEntity == null || previousEntity == nextEntity) {
+            return; // unbound (removal or a stand-in), or the same block entity (a state change such as lit)
+        }
+        boolean wake = previousEntity == null && view != null && view.localtime$lastBlockEntity() == nextEntity;
         BlockEntityStepper stepper = forLevel(nextEntity.getLevel());
         if (stepper != null) {
-            stepper.joined.add(wrapper); // a different block entity took over this wrapper: it is new this tick
-            stepper.lateCandidate(wrapper, nextEntity);
+            stepper.joined.add(wrapper); // it has no plan for this tick: vanilla's one call, or none (a wake)
+            if (wake) {
+                stepper.woken.add(wrapper);
+            }
+            stepper.lateCandidate(wrapper, nextEntity, wake);
         }
+    }
+
+    /**
+     * Steps the position of {@code blockEntity} earns in the current tick of its level: its governing field's steps
+     * ({@link FieldClocks#steps}), or 1 if no field covers it, the level has no stepper, or the block entity is exempt.
+     * For the hopper cooldown adapters ({@link HopperClock#markedDestinationKey}). Never loads a chunk.
+     */
+    public static int stepsThisTick(BlockEntity blockEntity) {
+        Level level = blockEntity.getLevel();
+        BlockEntityStepper stepper = level == null ? null : forLevel(level);
+        if (stepper == null || exemptFromFields(blockEntity)) {
+            return 1;
+        }
+        return stepper.stepsAt(blockEntity.getBlockPos());
+    }
+
+    /** As {@link #stepsThisTick(BlockEntity)} for a block position of {@code level}. For tests and diagnostics. */
+    public static int stepsThisTick(ServerLevel level, BlockPos pos) {
+        BlockEntityStepper stepper = forLevel(level);
+        return stepper == null ? 1 : stepper.stepsAt(pos);
+    }
+
+    private int stepsAt(BlockPos pos) {
+        Field field = index.resolve(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        return field == null ? 1 : fieldClocks.steps(field);
     }
 
     /** Called by {@link LevelStepper#runExtraRounds()} after the last round: tickers added from now on wait (S10). */
@@ -349,7 +437,7 @@ public final class BlockEntityStepper {
      * now at the field's phase before this tick's advance, so it ends the tick in phase with the field and is planned
      * as an ordinary ticker from the next tick on. This replaces "new tickers wait" for such positions.
      */
-    private void lateCandidate(TickingBlockEntity ticker, BlockEntity blockEntity) {
+    private void lateCandidate(TickingBlockEntity ticker, BlockEntity blockEntity, boolean wake) {
         if (!lateOpen || blockEntity == null || exemptFromFields(blockEntity) || blockEntity.getLevel() != level) {
             return;
         }
@@ -363,7 +451,9 @@ public final class BlockEntityStepper {
             return;
         }
         int round = scheduler.isRunning() ? scheduler.currentRound() : 1;
-        int first = ScheduledTickRule.lateFirstRound(round, groupRoundStarted >= round);
+        // A woken ticker is an existing member of vanilla's list that took no step while asleep: in an extra round it
+        // also takes this round's step, in the late group after the block-entity group (a new ticker waits a round).
+        int first = wake && round >= 2 ? round : ScheduledTickRule.lateFirstRound(round, groupRoundStarted >= round);
         if (first > n) {
             return; // nothing left this tick; planned as usual from the next tick
         }
