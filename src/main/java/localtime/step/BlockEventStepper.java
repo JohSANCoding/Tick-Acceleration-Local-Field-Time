@@ -20,6 +20,13 @@ import net.minecraft.world.level.BlockEventData;
  * and in-field events in a chunk that is not block-ticking (vanilla would requeue them), stay queued for vanilla's
  * next {@code runBlockEvents}. {@code handlingTick} is true for the duration, as in vanilla's phase.
  *
+ * <p><b>Round one.</b> Vanilla's own {@code runBlockEvents} is round one. An event whose position is covered by a field
+ * earning zero steps this tick ({@link ScheduledTickStepper#zeroStepsAt}) is put back by vanilla's own deferral branch,
+ * as for a chunk that is not block-ticking ({@code ServerLevelScheduledTickMixin}): it stays queued in order, keeps
+ * vanilla's de-duplication, and runs on the first later tick on which its position earns a step. Events queued by
+ * callbacks during the drain pass the same test. Positions outside every field, and positions earning a step, are
+ * untouched.
+ *
  * <p>Server thread only.
  */
 final class BlockEventStepper {

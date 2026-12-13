@@ -75,6 +75,21 @@ import net.minecraft.world.ticks.ScheduledTick;
  * pass over the entries of the eligible containers in chunks touched by the fields concerned, with one
  * {@link FieldIndex#resolveBlock} per entry.
  *
+ * <p><b>Known limits</b> (accepted, not handled):
+ * <ul>
+ * <li>Two overlapping fields at the same slow rate with opposite phases, where the nearest owner of a position
+ * alternates every tick, can hold a pending tick there indefinitely or let it run at normal speed; a single change of
+ * owner can lose or gain up to one step. The fractional phase is kept per field, not per pending entry.</li>
+ * <li>When vanilla's per-tick cap on scheduled ticks is reached, the entries spilled into an extra round run in
+ * vanilla's intra-tick order without regard to their deadlines, so a spilled entry can run after a higher-priority entry
+ * that was due one tick later. The tie order of entries in one chunk is not kept across a save and reload (vanilla's
+ * serialisation does not keep it either).</li>
+ * <li>Redstone torch burnout counts toggles per field on that field's local step counter; a torch that changes owner
+ * field, or whose field is switched off, starts a fresh count.</li>
+ * <li>A command that copies scheduled ticks ({@code /clone}) while an extra round is running applies the S4 scheduling
+ * shift to a trigger that is already shifted.</li>
+ * </ul>
+ *
  * <p>Server thread only.
  */
 public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
@@ -243,6 +258,21 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
     int stepsAt(BlockPos pos) {
         Field f = index.resolveBlock(pos.getX(), pos.getY(), pos.getZ());
         return f == null ? ScheduledTickRule.NOT_COVERED : clocks.fieldSteps(f);
+    }
+
+    /**
+     * S6 in vanilla's drain: whether block {@code pos} is covered by a field that earns zero steps this tick, so that
+     * vanilla's {@code runBlockEvents} puts an event there back in the queue instead of running it
+     * ({@code ServerLevelScheduledTickMixin}). False while the level does not run normally this tick (S7), when no field
+     * earns zero steps this tick, and for a position outside every field ({@link #stepsAt} answers
+     * {@link ScheduledTickRule#NOT_COVERED} there, which is never zero).
+     */
+    public boolean zeroStepsAt(BlockPos pos) {
+        if (!running || zeroChunks.isEmpty() || !zeroChunks.contains(
+                ChunkPos.asLong(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ())))) {
+            return false; // zeroChunks holds every chunk a zero-step field can govern (S1)
+        }
+        return ScheduledTickRule.held(stepsAt(pos));
     }
 
     // ---------------------------------------------------------------------------------------------------------------

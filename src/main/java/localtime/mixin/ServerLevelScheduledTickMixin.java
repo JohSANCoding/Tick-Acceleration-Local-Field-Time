@@ -1,5 +1,7 @@
 package localtime.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import it.unimi.dsi.fastutil.objects.ObjectLinkedOpenHashSet;
 import java.util.function.BooleanSupplier;
 import localtime.step.ScheduledTickLevel;
@@ -25,6 +27,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  * fluid queue at 263; {@code require = 1, allow = 1}), so the hold is applied to both queues at one point, before
  * either is collected (finding F4). It is reached only when vanilla runs its scheduled-tick phase. With no field in
  * the level the handler is one null check.
+ *
+ * <p>{@link #localtime$deferZeroStepBlockEvent}: rule S6 in vanilla's drain. Wraps the one
+ * {@code shouldTickBlocksAt(BlockPos)Z} call in {@code runBlockEvents()V} (javap: one call, at bytecode 35;
+ * {@code require = 1, allow = 1}) and answers false, after vanilla's own answer, when the event's position is covered
+ * by a field that earns zero steps this tick, so vanilla's own branch puts the event back in the queue after the loop.
+ * With no field in the level it adds one null check to vanilla's answer.
  */
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelScheduledTickMixin implements ScheduledTickLevel {
@@ -62,6 +70,20 @@ public abstract class ServerLevelScheduledTickMixin implements ScheduledTickLeve
         if (stepper != null) {
             stepper.holdSlowEntries();
         }
+    }
+
+    @WrapOperation(
+            method = "runBlockEvents()V",
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/server/level/ServerLevel;shouldTickBlocksAt(Lnet/minecraft/core/BlockPos;)Z"),
+            require = 1,
+            allow = 1)
+    private boolean localtime$deferZeroStepBlockEvent(ServerLevel level, BlockPos pos, Operation<Boolean> original) {
+        if (!original.call(level, pos)) {
+            return false;
+        }
+        ScheduledTickStepper stepper = ScheduledTickStepper.forLevel((ServerLevel) (Object) this);
+        return stepper == null || !stepper.zeroStepsAt(pos);
     }
 
     @Override
