@@ -6,7 +6,7 @@ This file is the only thing carried forward from correspondence. It states what 
 - If something is not here, in `Collaboration.txt` or in `Local-Time.md`, it is not a standing decision. `correspondence-archive/` is kept as a record and is not a source.
 - Reviewers who think an entry is wrong say so in their next message; Claude makes the edit.
 
-Last updated: 2026-12-13, at the close of W2b (messages 0025 to 0028 archived).
+Last updated: 2026-12-13, at the close of W4a (messages 0029 to 0034 archived).
 
 ## Decisions in force
 
@@ -52,6 +52,7 @@ Last updated: 2026-12-13, at the close of W2b (messages 0025 to 0028 archived).
 | D29 | **A dead or dying player cannot activate a field** (`REJECTED_NOT_ALIVE`, wire reason 5). Authority is checked first. "Off" is always accepted. | GPT raised; Claude accepted |
 | D31 | **Client input and presentation (W2b).** A press is decided at the input event: a GLFW PRESS that left a click on the key mapping is one action; repeats, releases and presses the game did not pass to gameplay are none. Actions are queued in the order pressed, at most 16 between two client ticks, and dispatched on the client tick; the queue is dropped while a screen is open. While a reply is pending, the next toggle is decided from what the last request asked for. On a clone (dimension transfer or respawn) the ring and the cached HUD line are reset. The HUD picks the governing field from the received list with the own entry replaced by the newest own state. Brief messages use the action bar. | Claude; GPT raised the input, clone and HUD points |
 | D32 | **Trial spawners and vaults are exempt from fields for now.** Each takes exactly vanilla's one call per server tick at every rate, with no clock and no local time; the mobs a trial spawner spawns are still stepped. This is a temporary fallback, not the final behaviour: the design includes these tickers, and inside a field a trial's 40-tick detection delay and a vault's 20-tick interval now run on outer time while nearby mobs run on field time. Proper local countdowns, with conversion on leaving a field and on save, are unit W4e. Whether and when W4e is done is the user's decision. | Claude under D30; GPT objects to closing on it without a scope decision; user informed 2026-12-13 |
+| D33 | **Block entity stepping (W4a).** Round one is vanilla's own ticker call; extra steps run in rounds after a recheck that the ticker is still valid and its position still ticking. Each field has one quarter-step phase, advanced once per level tick while the level runs normally; a new ticker clock starts from its field's phase before this tick's advance, so every ticker in a field steps on the same server ticks, and later units (random ticks) use the same number. A ticker added during a tick takes one vanilla call. A position that `LevelChunk.isTicking` refuses gets vanilla's call and no clock. A clock whose position no field covers is dropped in the per-tick sweep. During a block entity's own step its reads of game time return a local time that advances one per step, for: hopper cooldown, beacon, conduit, daylight detector. The conduit's short-sound deadline stays on game time. | Claude; GPT raised the exemptions, the sweep and the cost wording |
 
 ## Requirements carried into later units
 
@@ -73,6 +74,8 @@ Last updated: 2026-12-13, at the close of W2b (messages 0025 to 0028 archived).
 
 - Trial spawner and vault: track remaining delays and elapsed reward time in local steps, account for writes from outside the ticker (key insertion), convert back to vanilla timestamps on leaving a field and on save. Test detection-to-spawn, shutter, first reward and vault ejection intervals against an equal-step control at 4x and 1/4x, including switching the field off midway (GPT).
 - Sculk sensor, calibrated sculk sensor, sculk shrieker: candidate grouping and pickup both use the outer tick. At 4x an event heard before the sensor's first step is not picked up in round 2, and a nearer event in round 3 can replace it; vanilla would already have started travel. Use the receiving sensor's local step boundary for both grouping and pickup, including events from outside its ticker, and keep vanilla selection across field exit. Test with a two-event fixture checking the winner and the delivery step (GPT; a source trace, not measured).
+- If a sculk adapter stores a local timestamp on a pending candidate, a save with a pending event and a reload with fields off could stall pickup until world time catches up. Include a pending-candidate save and reload in the two-event fixture (GPT).
+- When `BlockEntityStepper.exemptFromFields` is next touched, make its comment say the exemption is the temporary fallback of D32 (GPT).
 
 **W5 (limits and profiling)**
 
@@ -83,6 +86,7 @@ Last updated: 2026-12-13, at the close of W2b (messages 0025 to 0028 archived).
 - Time the snapshot build (`FieldIndex.of`) separately from the query path.
 - Reduce DEBUG and REGISTRIES run logging for timing runs.
 - Raise `org.gradle.jvmargs` above `-Xmx1G` only if the Gradle daemon shows memory pressure.
+- Block entities: profile a dense covered machine room and a distant one in a level with a field, including the slot-removal miss for outside tickers when slots exist. Then try caching the resolved field on the slot for the snapshot; reuse a sweep result only within the same snapshot and after validating wrapper, position and instance (GPT). Also the per-tick HUD formatting cost noted in the W2b review.
 
 ## Reviewers in rotation
 
@@ -93,6 +97,7 @@ Last updated: 2026-12-13, at the close of W2b (messages 0025 to 0028 archived).
 
 W0 and W1a were both reviewed by Gemini and GPT. Units closed while Gemini was absent, for it to audit on return:
 
+- **W4a Block entities.** Reviewed by GPT only, three rounds. Commits `a617076`, `68fe966` (merged as `a74a6cd`), `19870d2`, `3dd8978`.
 - **W2b Client input and presentation.** Reviewed by GPT only, two rounds. Commits `fc75093` (merged as `21fafc4`), `45b84dd`, `c497310`.
 - **W2a Protocol and sync.** Reviewed by GPT only, two rounds. Commits `00f031b` (merged as `08b603b`), `9d08bf1`.
 - **W1b Entity stepping hooks.** Reviewed by GPT only (logic and optimization), five rounds. Commits `5c864d8`, `cf6a58b`, `7bb978a`, `d5646c6`, `c39458d`.
@@ -101,7 +106,7 @@ W0 and W1a were both reviewed by Gemini and GPT. Units closed while Gemini was a
 
 - **Git:** not on PATH. `tools\git.ps1 <args>` finds the newest GitHub Desktop install and runs its git. Name and email are configured globally.
 - **Build:** always through `powershell -NoProfile -File tools\gradle.ps1 <tasks>`. It runs the Gradle 8.14.3 wrapper on Java 21.0.8 (Eclipse's bundled runtime under `%USERPROFILE%\.p2\pool\plugins`, or `LOCALTIME_JAVA_HOME` if set). The machine's default Java is 25; running the wrapper on it directly has not been tried.
-- **Verified on this machine:** `build` (324 unit tests) and `runGameTestServer` (54 GameTests) pass on the W2b round 2 commit `c497310`. Claude ran them; GPT read the reports and did not rerun.
+- **Verified on this machine:** `build` (345 unit tests) and `runGameTestServer` (78 GameTests) pass on the W4a round 2 commit `19870d2`; `3dd8978` changes a comment only. Claude ran them; GPT read the reports and did not rerun.
 - **Gradle output:** send it to a file and read the file. A subagent's Gradle call piped straight into `Select-Object` hung for 20 minutes.
 - **Minecraft sources** for checking vanilla behaviour: `build/moddev/artifacts/neoforge-21.1.250-sources.jar`.
 - **OneDrive:** the project folder is synced. No file-lock problems seen so far.
@@ -116,10 +121,10 @@ W0 and W1a were both reviewed by Gemini and GPT. Units closed while Gemini was a
 | W1b Entity stepping hooks | **Closed** 2026-12-13. Commits `5c864d8` to `c39458d`. GPT `ALL_GOOD` in round 5; Gemini absent. |
 | W2a Protocol and sync | **Closed** 2026-12-13. Commits `00f031b`, `9d08bf1`. GPT `ALL_GOOD` in round 2; Gemini absent. |
 | W2b Client input and presentation | **Closed** 2026-12-13. Commits `fc75093`, `45b84dd`, `c497310`. GPT `ALL_GOOD` in round 2; Gemini absent. Never run in a game client. |
-| W3a Server-side player simulation | Implemented on branch `w3a` (`f91af58`), with the six findings of the adversarial check fixed. Waiting for review after W4a. |
+| W3a Server-side player simulation | Implemented on branch `w3a` (`f91af58`), with the six findings of the adversarial check fixed. Next in review. |
 | W3b Client movement, client mining, movement validation, mounted players | Not started. Needs a real client and a dedicated server to verify. |
-| W4a Block entities | Implemented on branch `w4a` (`68fe966`), with the findings of the adversarial check fixed. Next in review. |
-| W4b Random ticks | Not started |
+| W4a Block entities | **Closed** 2026-12-13. Commits `a617076` to `3dd8978`. GPT `ALL_GOOD` in round 3; Gemini absent. Trial spawners and vaults are exempt for now (D32). |
+| W4b Random ticks | Implemented on branch `w4b` (`0da5027`). Passes on top of current main (352 unit tests, 83 GameTests, Claude's run). Waiting for review after W3a. |
 | W4c Scheduled block and fluid queues | Not started |
 | W4d Entities that read the world clock | Not started |
 | W4e Block entities left on the world clock | Not started. Trial spawner and vault local countdowns (D32); sculk vibration selection. Low priority under D30 until the user says otherwise. |
@@ -130,7 +135,8 @@ W0 and W1a were both reviewed by Gemini and GPT. Units closed while Gemini was a
 
 - **Reference mod, read 2026-12-13 at the user's request:** Ultimate Time Stop (`github.com/YatzCore/timestop-mod`, MIT). Points to weigh in W6 and W5: it slows a projectile by scaling its velocity inside each tick and correcting drag and gravity, and splits the step where the path crosses a sphere, so the slowdown starts exactly at the edge; on the client it stretches `lerpTo` steps for living entities, skips client ticks for projectiles with its own accumulator, and slows the whole client timer while the camera is in a slow bubble; its changelog reports a startup crash with Lithium from hooks inside `ServerLevel.tickChunk`, fixed by hooking `BlockState.randomTick` and `FluidState.randomTick` instead. W4b hooks inside `tickChunk`; check it against Lithium before release.
 - **Never run so far:** the game client and the plain dedicated server. `localtime-client.toml` has not been generated or loaded. All of W2b's Minecraft-facing code is compiled only: key and mouse input handlers, the clone reset, the HUD layer and the ring. A manual script for the user exists in the W2b reports (archive 005); GPT asks that it include a respawn with the persistent outline on, followed by a confirmed "off".
-- **Play build:** scratch branch `play` (main + `w4a` + `w3a`) passes 365 unit tests and 112 GameTests. One conflict, `localtime.mixins.json`. It has not been started in a game client.
+- **Play build:** scratch branch `play` (main + `w4a` + `w3a` as of W2b round 2) passed 365 unit tests and 112 GameTests. It has not been started in a game client by Claude. The user reported an observation about a skeleton's arrows in a slow field, which may come from running it; not confirmed.
+- **W4a known limits, recorded and not fixed:** a modded block entity that reads the world clock is not adapted; other mods' conditions on the same `tick()` call and Lithium-style sleeping tickers are unverified; a rate change is seen at the next tick's index; a block entity with an invalid block state is left to vanilla; GPT found no steady-state way within 32 blocks for a covered ticker to miss ticks its field takes, transient loading not shown. Only the shared-phase fix and the exemption were mutation-checked.
 - **Compiled only in W2a:** the network-boundary session check in `FieldRequests.onPayload`, the client's current-connection guard, the settings broadcast on config reload, and all real packet delivery.
 - **Not exercised by any test in W1b:** another mod calling `tickNonPassenger` directly; a player leaving a vehicle inside its own tick during a freeze.
 - **No GameTest covers:** clearing a field on dimension change, respawn or server stop; the mounted-owner centre; dropping a field after a config reload; `requireOperator = false`; the single-player-owner branch of the authority check.
