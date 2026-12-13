@@ -2,7 +2,6 @@ package localtime.step;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.List;
 import java.util.Objects;
 
 /**
@@ -31,18 +30,28 @@ import java.util.Objects;
  * <p><b>Dropping.</b> {@link Stepper#stillEligible} is asked immediately before every extra step. The first time it
  * answers false, the target is dropped for the rest of the outer tick and is never asked again.
  *
+ * <p><b>Slots, not steps.</b> Each kept target has one slot per round. {@link Stepper#step} may decline to run a step in
+ * a round while keeping the target (for example an entity riding a vehicle, whose step comes from the vehicle), so the
+ * counts here ({@link #runExtraRounds()}'s result) are slots run, not simulation steps.
+ *
  * <p><b>New targets wait.</b> While rounds run, {@link Group#add} refuses every target, so anything created by a step
  * takes no extra steps in this outer tick.
  *
  * <p><b>Re-entrancy.</b> {@link #runExtraRounds()} called from inside a step is refused (returns {@link #REFUSED}) and
  * runs nothing; so is {@link #clear()}.
  *
+ * <p><b>Current round.</b> While rounds run, {@link #currentRound()} is the round being run (2 or more), so a caller can
+ * guard dispatches that happen inside a step (for example a vehicle ticking its passengers) by round.
+ *
  * <p>No Minecraft or NeoForge types, so this is testable on a plain JVM. Not thread-safe; single (server) thread only.
- * Running rounds does not allocate.
+ * Running rounds does not allocate: every loop is indexed, no iterator is created.
  */
 public final class RoundScheduler {
     /** Returned by {@link #runExtraRounds()} when called while rounds are already running. */
     public static final int REFUSED = -1;
+
+    /** Returned by {@link #currentRound()} while no rounds are running. */
+    public static final int NOT_RUNNING = 0;
 
     /** Runs one simulation step of a target of one phase group. */
     public interface Stepper<T> {
@@ -52,12 +61,17 @@ public final class RoundScheduler {
          */
         boolean stillEligible(T target);
 
-        /** Runs exactly one simulation step of {@code target}. */
+        /**
+         * Runs the slot of {@code target} in the current round. Normally that is one simulation step, but a bridge may
+         * decline (run nothing) in a given round without dropping the target; the scheduler cannot tell the
+         * difference, so its counts are counts of slots run, not of simulation steps.
+         */
         void step(T target);
     }
 
-    private final List<Group<?>> groups = new ArrayList<>();
+    private final ArrayList<Group<?>> groups = new ArrayList<>();
     private boolean running;
+    private int round = NOT_RUNNING;
 
     /**
      * Adds a phase group after all existing ones. Call in mapped vanilla order, before the first tick.
@@ -78,11 +92,20 @@ public final class RoundScheduler {
         return running;
     }
 
+    /**
+     * The round being run (2 or more) while {@link #runExtraRounds()} is running steps, including from inside a step;
+     * {@link #NOT_RUNNING} otherwise.
+     */
+    public int currentRound() {
+        return round;
+    }
+
     /** Number of targets waiting for extra rounds, over all groups. */
     public int pending() {
         int n = 0;
-        for (Group<?> g : groups) {
-            n += g.size;
+        ArrayList<Group<?>> gs = groups;
+        for (int i = 0, size = gs.size(); i < size; i++) {
+            n += gs.get(i).size;
         }
         return n;
     }
@@ -90,28 +113,33 @@ public final class RoundScheduler {
     /**
      * Runs rounds 2, 3, ... until no target is due, then forgets every target (whether or not the rounds completed).
      *
-     * @return the number of extra steps run, or {@link #REFUSED} if called while rounds are already running (nothing
-     *         is run and nothing is forgotten in that case)
+     * @return the number of slots run ({@link Stepper#step} calls), or {@link #REFUSED} if called while rounds are
+     *         already running (nothing is run and nothing is forgotten in that case). A slot may decline, so this is an
+     *         upper bound on the extra simulation steps, not their count; the bridge keeps the real count.
      */
     public int runExtraRounds() {
         if (running) {
             return REFUSED;
         }
         running = true;
+        ArrayList<Group<?>> gs = groups; // addGroup refuses while running, so the list is fixed for this call
         try {
             int total = 0;
-            for (int round = 2; pending() > 0; round++) {
-                for (Group<?> g : groups) {
+            for (int r = 2; pending() > 0; r++) {
+                round = r;
+                for (int i = 0, size = gs.size(); i < size; i++) {
+                    Group<?> g = gs.get(i);
                     if (g.size > 0) {
-                        total += g.runRound(round);
+                        total += g.runRound(r);
                     }
                 }
             }
             return total;
         } finally {
-            for (Group<?> g : groups) {
-                g.forget();
+            for (int i = 0, size = gs.size(); i < size; i++) {
+                gs.get(i).forget();
             }
+            round = NOT_RUNNING;
             running = false;
         }
     }
@@ -125,8 +153,9 @@ public final class RoundScheduler {
         if (running) {
             return false;
         }
-        for (Group<?> g : groups) {
-            g.forget();
+        ArrayList<Group<?>> gs = groups;
+        for (int i = 0, size = gs.size(); i < size; i++) {
+            gs.get(i).forget();
         }
         return true;
     }
