@@ -161,8 +161,9 @@ time and ambient block animation are kept at 20 per second. Other entities get r
   `shouldRender` at its own position, which equals `!isAttachedToEntity()` in 1.21.1.
 - **Keys.** Presses of the mod's keys are taken at NeoForge's input event, right after vanilla counts the mapping's
   clicks (in 1.21.1 for PRESS and REPEAT alike, only with no screen open and no debug chord), and are acted on once
-  per rendered frame, so they do not wait for a slow client tick. Jump and sneak taps that fall between two slow
-  client ticks are latched until the next one.
+  per rendered frame, so they do not wait for a slow client tick. The cycle key goes to the previous preset when the
+  press carries the Shift modifier, read from the input event itself; the queued action carries the direction. Jump
+  and sneak taps that fall between two slow client ticks are latched until the next one.
 
 ## 3. Time bases
 
