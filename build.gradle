@@ -89,6 +89,12 @@ dependencies {
     testImplementation platform("org.junit:junit-bom:${junit_version}")
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // Optional compatibility run: -PpackMods=<folder> also loads every mod jar in that folder (copies of mods from a
+    // real pack) in the run configurations. Not set in normal builds; nothing from that folder goes into the jar.
+    if (project.hasProperty('packMods')) {
+        localRuntime fileTree(dir: project.property('packMods'), include: '*.jar')
+    }
 }
 
 tasks.named('test', Test).configure {
