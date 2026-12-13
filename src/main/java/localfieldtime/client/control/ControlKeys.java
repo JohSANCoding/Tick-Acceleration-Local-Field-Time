@@ -8,10 +8,10 @@ import net.neoforged.neoforge.client.event.RegisterKeyMappingsEvent;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 
 /**
- * The two key mappings (G toggle, V cycle) and their input handling. Each press is taken at its input event, right
- * after vanilla has counted the mapping's clicks, queued in a {@link PressQueue}, and run once per frame, so it does
- * not wait for a slow client tick (5 a second at 1/4x). Going through the mappings follows rebinding, mouse bindings,
- * menus and debug chords as vanilla decides them.
+ * The two key mappings (G toggle, V cycle, Shift+V back) and their input handling. Each press is taken at its input
+ * event, right after vanilla has counted the mapping's clicks, queued in a {@link PressQueue}, and run once per frame,
+ * so it does not wait for a slow client tick (5 a second at 1/4x). Going through the mappings follows rebinding, mouse
+ * bindings, menus and debug chords as vanilla decides them.
  */
 public final class ControlKeys {
     public static final String CATEGORY = "key.categories.localfieldtime";
@@ -33,12 +33,12 @@ public final class ControlKeys {
 
     /** A keyboard key was pressed, repeated or released; vanilla has already handled it. */
     public static void onKeyInput(InputEvent.Key event) {
-        take(event.getAction());
+        take(event.getAction(), event.getModifiers());
     }
 
     /** A mouse button was pressed or released; vanilla has already handled it. */
     public static void onMouseButton(InputEvent.MouseButton.Post event) {
-        take(event.getAction());
+        take(event.getAction(), event.getModifiers());
     }
 
     /**
@@ -52,6 +52,7 @@ public final class ControlKeys {
             switch (action) {
                 case TOGGLE -> controls.toggle();
                 case CYCLE -> controls.cycle();
+                case CYCLE_BACK -> controls.cycleBack();
             }
         });
         drain(TOGGLE);
@@ -63,10 +64,13 @@ public final class ControlKeys {
         QUEUE.clear();
     }
 
-    /** Takes the clicks this input event added to each mapping and queues at most one action per mapping. */
-    private static void take(int glfwAction) {
+    /**
+     * Takes the clicks this input event added to each mapping and queues at most one action per mapping; Shift in
+     * the event's own modifiers makes the cycle go backwards.
+     */
+    private static void take(int glfwAction, int glfwModifiers) {
         QUEUE.onInput(PressQueue.Action.TOGGLE, glfwAction, drain(TOGGLE));
-        QUEUE.onInput(PressQueue.Action.CYCLE, glfwAction, drain(CYCLE));
+        QUEUE.onInput(PressQueue.cycleAction(glfwModifiers), glfwAction, drain(CYCLE));
     }
 
     private static int drain(KeyMapping key) {
