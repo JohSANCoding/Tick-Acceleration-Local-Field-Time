@@ -22,5 +22,21 @@
   "localtime.rejected.stale": "Request ignored: a newer one was already handled",
   "localtime.rejected.not_alive": "You cannot start a time field while dead",
 
-  "localtime.overload.switched_off": "Local Time: fields in this dimension were switched off. Their extra steps took %1$s ms per tick on average (limit %2$s ms)."
+  "localtime.overload.switched_off": "Local Time: fields in this dimension were switched off. Their extra steps took %1$s ms per tick on average (limit %2$s ms).",
+
+  "localtime.configuration.title": "Local Time settings",
+  "localtime.configuration.section.localtime.server.toml": "World rules",
+  "localtime.configuration.section.localtime.server.toml.title": "Local Time: world rules",
+  "localtime.configuration.section.localtime.client.toml": "Display",
+  "localtime.configuration.section.localtime.client.toml.title": "Local Time: display",
+  "localtime.configuration.radius": "Field radius (blocks)",
+  "localtime.configuration.presets": "Speed presets",
+  "localtime.configuration.maxRate": "Highest speed",
+  "localtime.configuration.experimentalRates": "Allow speeds above 8x",
+  "localtime.configuration.maxFieldsPerDimension": "Fields per dimension",
+  "localtime.configuration.requireOperator": "Operators only",
+  "localtime.configuration.overloadBudgetMs": "Overload limit (ms/tick)",
+  "localtime.configuration.showHud": "Show status above hotbar",
+  "localtime.configuration.persistentOutline": "Keep radius ring visible",
+  "localtime.configuration.selectedPreset": "Selected preset"
 }
