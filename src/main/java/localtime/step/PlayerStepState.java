@@ -36,9 +36,11 @@ import localtime.clock.StepClock;
  * <p><b>Items run in a tick (unit W3d).</b> A step k is two items: {@code L_k} (the level-path part: counter, mining
  * clock, immunity timers) and {@code P_k} (the living step, {@code Player.tick()}); vanilla's order is
  * {@code L_1, P_1, L_2, P_2, ...}. This class records how many of each have run in the current tick and whether a stop
- * ended them, and sequences them: {@link #runRound} (round r of the level's extra rounds: {@code P_(r-1)}, then
- * {@code L_r}) and {@link #runConnection} (whatever is left, on the connection path, where the last living step is
- * vanilla's own call). The Minecraft side supplies the items ({@link Items}).
+ * ended them, and sequences them: in round r of the level's extra rounds {@link #runLiving} ({@code P_(r-1)}, at the
+ * start of the round) and {@link #runLevel} ({@code L_r}, later in the same round, at the player's place among the
+ * entities), each only after everything before it in vanilla's order; and {@link #runConnection} (whatever is left, on
+ * the connection path, where the last living step is vanilla's own call). The Minecraft side supplies the items
+ * ({@link Items}).
  *
  * <p>Ticks are {@code MinecraftServer.getTickCount()} values. {@link Integer#MIN_VALUE} means "never"; a real tick of
  * that value (after about 3.4 years of uptime) would be mistaken for "never" once, which costs at most one step.
@@ -262,23 +264,36 @@ public final class PlayerStepState {
         stopped = true;
     }
 
-    /**
-     * Whether round {@code round} (2 or more) of tick {@code tick} is due for this player: the tick's final decision
-     * has at least {@code round} steps, the level path ran, every earlier round ran ({@code L_1} to
-     * {@code L_(round-1)} and {@code P_1} to {@code P_(round-2)} are done) and there was no stop.
-     */
-    public boolean roundDue(int tick, int round) {
+    /** Whether round {@code round} (2 or more) of tick {@code tick} can still run items for this player at all. */
+    private boolean roundOpen(int tick, int round) {
         return round >= 2 && decidedTick == tick && !pending && round <= steps && levelPathTick == tick
-                && progressTick == tick && !stopped && levelDone == round - 1 && livingDone == round - 2;
+                && progressTick == tick && !stopped && levelDone == round - 1;
     }
 
     /**
-     * Rule P1: the player's slot in round {@code round} of tick {@code tick}: {@code P_(round-1)}, then
-     * {@code L_round}, each only if {@link Items#canContinue} still holds; otherwise a stop is recorded. Returns false
-     * (running nothing) if the round is not due, or if the player stopped.
+     * Whether {@code P_(round-1)}, the living step at the start of round {@code round} (2 or more) of tick
+     * {@code tick}, is due: the tick's final decision has at least {@code round} steps, the level path ran, every
+     * earlier item ran ({@code L_1} to {@code L_(round-1)}, {@code P_1} to {@code P_(round-2)}) and there was no stop.
      */
-    public boolean runRound(int tick, int round, Items items) {
-        if (!roundDue(tick, round)) {
+    public boolean livingDue(int tick, int round) {
+        return roundOpen(tick, round) && livingDone == round - 2;
+    }
+
+    /**
+     * Whether {@code L_round}, the level-path item of round {@code round} (2 or more) of tick {@code tick}, is due: as
+     * {@link #livingDue}, and {@code P_(round-1)} has run.
+     */
+    public boolean levelDue(int tick, int round) {
+        return roundOpen(tick, round) && livingDone == round - 1;
+    }
+
+    /**
+     * Rule P1: {@code P_(round-1)}, run by the players' group at the start of round {@code round}, only if
+     * {@link Items#canContinue} holds before it; a stop is recorded if it does not hold before or after. Returns false
+     * (running nothing) if it is not due, or if the player stopped.
+     */
+    public boolean runLiving(int tick, int round, Items items) {
+        if (!livingDue(tick, round)) {
             return false;
         }
         if (!items.canContinue()) {
@@ -287,6 +302,21 @@ public final class PlayerStepState {
         }
         items.livingStep(round - 1, false);
         livingDone = round - 1;
+        if (!items.canContinue()) {
+            stopped = true;
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Rule P1: {@code L_round}, run from the player's slot in the entities' group of round {@code round} (its place in
+     * the level's entity order), with the same checks as {@link #runLiving}.
+     */
+    public boolean runLevel(int tick, int round, Items items) {
+        if (!levelDue(tick, round)) {
+            return false;
+        }
         if (!items.canContinue()) {
             stopped = true;
             return false;

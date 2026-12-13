@@ -1503,48 +1503,79 @@ public final class PlayerStepGameTests {
     // Unit W3d: living steps interleaved with the level's rounds
 
     /**
-     * Rule P1: at 4x, a server tick's sequence of the subject's living steps ({@code P}, from
-     * {@code PlayerTickEvent.Pre}) and of a pig's steps in the same field ({@code E<round>}, from the dispatch
-     * observer) is {@code E1 P E2 P E3 P E4 P}: living step k runs before the entities' round k + 1 (before W3d it was
-     * {@code E1 E2 E3 E4 P P P P}). The control outside every field, with its own pig: {@code E1 P}, as vanilla.
+     * Rule P1 and review fix A: at 4x, one server tick's sequence of the subject's living steps ({@code P}, from
+     * {@code PlayerTickEvent.Pre}), its level-path items ({@code L}: vanilla's entity tick of the player for
+     * {@code L_1}, the test observer for the rounds' {@code L_k}) and the steps of two pigs in the same field, pig A
+     * joined before the player and pig B after it ({@code A<round>}, {@code B<round>}, from the dispatch rule), is
+     * {@code A1 L B1 P A2 L B2 P A3 L B3 P A4 L B4 P}: living step k before everything of round k + 1, and the level-path
+     * item of each round at the player's own place among the entities. The control outside every field, with its own two
+     * pigs, gives {@code A1 L B1 P}, vanilla's order of one tick; its first three entries also show that round one keeps
+     * the player's place.
      */
     @GameTest(template = "empty", batch = "localtime_w3d_order", timeoutTicks = 400)
     public static void livingStepsInterleaveWithEntityRounds(GameTestHelper helper) {
         Rig rig = new Rig(helper);
-        ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
-        ServerPlayer control = rig.player("lt-control", false, rig.controlFeet(), Layout.FLOOR);
-        Pig[] pigs = new Pig[2];
+        ServerPlayer[] both = new ServerPlayer[2];
+        Pig[] before = new Pig[2];
+        Pig[] after = new Pig[2];
         List<List<String>> seq = List.of(new ArrayList<>(), new ArrayList<>());
         boolean[] recording = {false, false};
+        rig.fx.onCleanup(() -> PlayerStepper.setLevelItemObserver(null));
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenWaitUntil(() -> rig.fx.assertPositionsTicking(Vec3.atBottomCenterOf(rig.subjectFeet()),
+                        Vec3.atBottomCenterOf(rig.controlFeet())))
                 .thenExecute(rig.fx.step(() -> {
-                    pigs[0] = rig.pig(rig.subjectFeet().south(2));
-                    pigs[1] = rig.pig(rig.controlFeet().south(2));
-                    rig.activate(subject, FAST);
+                    // Pig A joins the level before the player, so vanilla's entity loop visits it first.
+                    before[0] = rig.pig(rig.subjectFeet().south(2));
+                    before[1] = rig.pig(rig.controlFeet().south(2));
+                }))
+                .thenIdle(1)
+                .thenExecute(rig.fx.step(() -> {
+                    both[0] = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
+                    both[1] = rig.player("lt-control", false, rig.controlFeet(), Layout.FLOOR);
+                }))
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(both[0], both[1], before[0], before[1]))
+                .thenExecute(rig.fx.step(() -> {
+                    after[0] = rig.pig(rig.subjectFeet().north(2)); // pig B: after the player
+                    after[1] = rig.pig(rig.controlFeet().north(2));
+                    rig.activate(both[0], FAST);
                 }))
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
-                    helper.assertValueEqual(PlayerStepper.stepsThisTick(subject), 4, "subject's steps");
+                    helper.assertValueEqual(PlayerStepper.stepsThisTick(both[0]), 4, "subject's steps");
                     recording[0] = true;
                     for (int i = 0; i < 2; i++) {
                         List<String> out = seq.get(i);
-                        TickProbe.everyDispatch(pigs[i], round -> {
+                        TickProbe.everyDispatch(before[i], round -> {
                             if (recording[0]) {
-                                out.add("E" + round);
+                                out.add("A" + round);
                             }
                             return recording[1];
                         });
-                    }
-                    ServerPlayer[] both = {subject, control};
-                    for (int i = 0; i < 2; i++) {
-                        List<String> out = seq.get(i);
+                        TickProbe.everyDispatch(after[i], round -> {
+                            if (recording[0]) {
+                                out.add("B" + round);
+                            }
+                            return recording[1];
+                        });
+                        // L_1: vanilla's level path (its entity tick); L_k, k >= 2: the rounds' level-path items.
+                        TickProbe.everyEntityTick(both[i], false, () -> {
+                            if (recording[0]) {
+                                out.add("L");
+                            }
+                            return recording[1];
+                        });
                         PlayerProbe.trace(both[i], i == 0 ? 4 : 1, p -> "", (p, step) -> {
                             if (recording[0]) {
                                 out.add("P");
                             }
                         });
                     }
+                    PlayerStepper.setLevelItemObserver((p, k) -> {
+                        if (recording[0] && p == both[0]) {
+                            seq.get(0).add("L");
+                        }
+                    });
                     ConnectionDriver.afterEachServerTick(() -> {
                         recording[0] = false;
                         recording[1] = true;
@@ -1553,10 +1584,13 @@ public final class PlayerStepGameTests {
                 }))
                 .thenWaitUntil(() -> helper.assertTrue(recording[1], "waiting for the recorded tick"))
                 .thenExecute(rig.fx.step(() -> {
+                    PlayerStepper.setLevelItemObserver(null);
                     rig.assertNoErrors();
-                    helper.assertValueEqual(seq.get(0), List.of("E1", "P", "E2", "P", "E3", "P", "E4", "P"),
-                            "subject at 4x: living steps and the pig's rounds in one server tick");
-                    helper.assertValueEqual(seq.get(1), List.of("E1", "P"), "control outside every field");
+                    helper.assertValueEqual(seq.get(1), List.of("A1", "L", "B1", "P"),
+                            "control outside every field (vanilla's order: pig A, the player, pig B, the living step)");
+                    helper.assertValueEqual(seq.get(0), List.of("A1", "L", "B1", "P", "A2", "L", "B2", "P", "A3", "L",
+                            "B3", "P", "A4", "L", "B4", "P"),
+                            "subject at 4x: each round's level-path item at the player's place among the entities");
                 }))
                 .thenExecute(rig.fx::cleanup)
                 .thenSucceed();
@@ -1619,30 +1653,61 @@ public final class PlayerStepGameTests {
     }
 
     /**
-     * Hurt immunity seen from a later round of the same tick (the reviewer's sequence): between two ticks both players'
-     * immunity timer is set to 13, which three level-path items bring to 10. In the next 4x tick the pig in the
-     * subject's field hits the subject in round 3: the hit must land as a full hit (timer back to 20), as the control's
-     * pig's hit does in the control's third tick. The timer seen in rounds 1 to 3 must match the control's ticks 1 to 3.
+     * Hurt immunity seen from a later round of the same tick (the reviewer's sequence), attacker after the player in
+     * the entity order: between two ticks both players' immunity timer is set to 13. In the next 4x tick the pig in the
+     * subject's field sees 12, 11, 10 in rounds 1 to 3 (each round's level-path item has already run) and hits the
+     * subject in round 3: a full hit (timer back to 20), as the control's pig's hit in the control's third tick.
      */
     @GameTest(template = "empty", batch = "localtime_w3d_immunity", timeoutTicks = 600)
     public static void hurtImmunityRunsOutWithinTheTickAtFourTimes(GameTestHelper helper) {
+        immunity(helper, false, List.of("inv=12", "inv=11", "inv=10 hit: inv=20 hp=19.0"));
+    }
+
+    /**
+     * Review fix A: the same with the attacker before the player in the entity order (the pig joins the level first).
+     * Its rounds 1 to 3 come before the player's level-path item of the round, so it sees 13, 12, 11, and its hit in
+     * round 3 is a partial one (timer above 10: only the damage above the last hurt, 1, is taken; timer unchanged), as
+     * the control's pig in the control's ticks 1 to 3. The old order (every level-path item before the entities) gave
+     * 13, 11, 10 and a full hit one step early.
+     */
+    @GameTest(template = "empty", batch = "localtime_w3d_immunity_first", timeoutTicks = 600)
+    public static void hurtImmunityFromAnAttackerBeforeThePlayer(GameTestHelper helper) {
+        immunity(helper, true, List.of("inv=13", "inv=12", "inv=11 hit: inv=11 hp=19.0"));
+    }
+
+    private static void immunity(GameTestHelper helper, boolean attackerFirst, List<String> expected) {
         Rig rig = new Rig(helper);
-        ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
-        ServerPlayer control = rig.player("lt-control", false, rig.controlFeet(), Layout.FLOOR);
-        ServerPlayer[] both = {subject, control};
+        ServerPlayer[] both = new ServerPlayer[2];
         Pig[] pigs = new Pig[2];
         List<List<String>> seen = List.of(new ArrayList<>(), new ArrayList<>());
+        Runnable spawnPigs = () -> {
+            pigs[0] = rig.pig(rig.subjectFeet().south(2));
+            pigs[1] = rig.pig(rig.controlFeet().south(2));
+        };
         helper.startSequence()
-                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenWaitUntil(() -> rig.fx.assertPositionsTicking(Vec3.atBottomCenterOf(rig.subjectFeet()),
+                        Vec3.atBottomCenterOf(rig.controlFeet())))
+                .thenExecute(rig.fx.step(() -> {
+                    if (attackerFirst) {
+                        spawnPigs.run(); // joins the level, and the entity tick list, before the players
+                    }
+                }))
+                .thenIdle(1)
+                .thenExecute(rig.fx.step(() -> {
+                    both[0] = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
+                    both[1] = rig.player("lt-control", false, rig.controlFeet(), Layout.FLOOR);
+                }))
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(both[0], both[1]))
                 .thenIdle(SPAWN_PROTECTION_WAIT)
                 .thenExecute(rig.fx.step(() -> {
-                    pigs[0] = rig.pig(rig.subjectFeet().south(2));
-                    pigs[1] = rig.pig(rig.controlFeet().south(2));
-                    rig.activate(subject, FAST);
+                    if (!attackerFirst) {
+                        spawnPigs.run();
+                    }
+                    rig.activate(both[0], FAST);
                 }))
                 .thenIdle(3)
                 .thenExecute(rig.fx.step(() -> {
-                    helper.assertValueEqual(PlayerStepper.stepsThisTick(subject), 4, "subject's steps");
+                    helper.assertValueEqual(PlayerStepper.stepsThisTick(both[0]), 4, "subject's steps");
                     for (ServerPlayer p : both) {
                         p.invulnerableTime = 13;
                         p.setHealth(20.0F);
@@ -1664,13 +1729,86 @@ public final class PlayerStepGameTests {
                 .thenWaitUntil(() -> helper.assertTrue(seen.get(1).size() >= 3, "waiting for 3 control ticks"))
                 .thenExecute(rig.fx.step(() -> {
                     rig.assertNoErrors();
+                    helper.assertValueEqual(seen.get(1), expected, "control: immunity seen by its pig in ticks 1-3"
+                            + (attackerFirst ? " (pig before the player)" : " (pig after the player)"));
                     helper.assertValueEqual(seen.get(0), seen.get(1),
-                            "immunity seen by the pig: subject's rounds 1-3 vs control's ticks 1-3");
-                    helper.assertValueEqual(seen.get(0).get(2), "inv=10 hit: inv=20 hp=19.0",
-                            "the hit in round three lands in full");
+                            "immunity and health seen by the pig: subject's rounds 1-3 vs control's ticks 1-3");
                 }))
                 .thenExecute(rig.fx::cleanup)
                 .thenSucceed();
+    }
+
+    /**
+     * Review fix C: a tick scheduled from inside the subject's first living step of a 4x tick ({@code P_1}, run at the
+     * start of round 2) belongs to local step 1. Both players schedule a tick 10 steps ahead, two blocks above their
+     * feet, at the start of their first traced living step. At the end of that server tick (after the rebase) the
+     * subject's entry must be 7 steps away, as the control's is after its steps 2 to 4 (10 - 3); shifted as round 2 it
+     * would be 8.
+     */
+    @GameTest(template = "empty", batch = "localtime_w3d_living_schedule", timeoutTicks = 400)
+    public static void tickScheduledInALivingStepBelongsToItsStep(GameTestHelper helper) {
+        Rig rig = new Rig(helper);
+        ServerPlayer subject = rig.player("lt-subject", true, rig.subjectFeet(), Layout.FLOOR);
+        ServerPlayer control = rig.player("lt-control", false, rig.controlFeet(), Layout.FLOOR);
+        ServerPlayer[] both = {subject, control};
+        BlockPos[] at = {rig.subjectFeet().above(2), rig.controlFeet().above(2)};
+        long[] scheduledAt = {Long.MIN_VALUE, Long.MIN_VALUE};
+        long[] remaining = {Long.MIN_VALUE, Long.MIN_VALUE};
+        boolean[] done = {false};
+        helper.startSequence()
+                .thenWaitUntil(() -> rig.fx.assertEntityTicking(subject, control))
+                .thenExecute(rig.fx.step(() -> rig.activate(subject, FAST)))
+                .thenIdle(3)
+                .thenExecute(rig.fx.step(() -> {
+                    helper.assertValueEqual(PlayerStepper.stepsThisTick(subject), 4, "subject's steps");
+                    helper.assertTrue(rig.fx.index().resolveBlock(at[0].getX(), at[0].getY(), at[0].getZ()) != null,
+                            "the subject's entry must be inside the field");
+                    for (int i = 0; i < 2; i++) {
+                        int side = i;
+                        PlayerProbe.trace(both[i], 1, p -> "", (p, step) -> {
+                            scheduledAt[side] = p.level().getGameTime();
+                            p.level().scheduleTick(at[side], Blocks.STONE, 10); // air there: the tick does nothing
+                        });
+                    }
+                    ConnectionDriver.afterEachServerTick(() -> {
+                        // The end of the server tick of both first steps: the subject's level tick has rebased.
+                        for (int i = 0; i < 2; i++) {
+                            long trigger = triggerOf(rig.level(), at[i]);
+                            remaining[i] = trigger - rig.level().getGameTime();
+                        }
+                        done[0] = true;
+                        return true;
+                    });
+                }))
+                .thenWaitUntil(() -> helper.assertTrue(done[0], "waiting for the tick"))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    helper.assertTrue(scheduledAt[0] != Long.MIN_VALUE && scheduledAt[1] != Long.MIN_VALUE,
+                            "both scheduled in the recorded tick");
+                    helper.assertValueEqual(remaining[1], 10L, "control: 10 ticks after its step 1");
+                    long controlAfterStep4 = remaining[1] - 3; // its steps 2, 3 and 4 are the next three ticks
+                    helper.assertValueEqual(remaining[0], controlAfterStep4,
+                            "subject after its 4-step tick vs control after its step 4");
+                }))
+                .thenExecute(rig.fx::cleanup)
+                .thenSucceed();
+    }
+
+    /** The trigger tick of the stone tick scheduled at {@code pos}; fails the test if there is none. */
+    @SuppressWarnings("unchecked")
+    private static long triggerOf(ServerLevel level, BlockPos pos) {
+        localtime.step.TickQueueView<Block> queue =
+                (localtime.step.TickQueueView<Block>) (Object) level.getBlockTicks();
+        net.minecraft.world.ticks.LevelChunkTicks<Block> container =
+                queue.localtime$containers().get(net.minecraft.world.level.ChunkPos.asLong(pos));
+        if (container == null) {
+            throw new IllegalStateException("no tick container at " + pos);
+        }
+        return container.getAll()
+                .filter(t -> t.pos().equals(pos) && t.type() == Blocks.STONE)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("no scheduled tick at " + pos))
+                .triggerTick();
     }
 
     // ------------------------------------------------------------------------------------------------------------

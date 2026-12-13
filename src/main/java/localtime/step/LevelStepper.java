@@ -126,6 +126,10 @@ import net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent;
  * mounts it first, vanilla returns at the vehicle check and its new vehicle can still dispatch it); a root that is not
  * eligible now does nothing. In every case it keeps its slot. Because slots can decline, the scheduler's count of slots
  * run is not a count of simulation steps; {@link #extraDispatches} is.
+ * Unit W3d: a covered player with N >= 2 steps also gets a slot in the entity group, at its level path during round
+ * one ({@link #addPlayer}), so at its place in vanilla's visiting order. In round r that slot runs the player's
+ * level-path item {@code L_r} (counter, mining clock, immunity timers) if its decision is due for it
+ * ({@code PlayerStepper.itemDue}); it is not a dispatch, records nothing here and has no plan.
  *
  * <p><b>F. Phases at the snapshot.</b> A phase belongs to the clock of a root group. A stored phase is kept only if, at
  * this snapshot, the entity is a root, has no player in its group, is not removed, is in this level and a field covers
@@ -175,6 +179,11 @@ public final class LevelStepper {
         int lastRound;
         /** Whether it has its slot in the scheduler's entity group this tick. */
         boolean queued;
+        /**
+         * Unit W3d: non-null for a stepped player's slot in the entity group (its level-path item {@code L_r} of each
+         * round, at its place in the entity order). Such a record has no plan and is not in {@link #members}.
+         */
+        ServerPlayer player;
     }
 
     private final ServerLevel level;
@@ -211,15 +220,18 @@ public final class LevelStepper {
     private int plannedRoundOneDispatches;
     /** Steps allowed in rounds 2 and up, this tick (reset when the next tick begins). */
     private int extraDispatches;
+    /** Unit W3d, fix C: whether a player's living step {@code P_(r-1)} is running from the players' group. */
+    private boolean livingStep;
 
     private LevelStepper(ServerLevel level) {
         this.level = level;
         this.access = (StepLevel) level;
         // Phase groups in vanilla's order (W4c, rule S9): scheduled blocks, scheduled fluids, random ticks, block
         // events, entities, block entities (then the late block-entity tickers of rule S10). W3d, rule P2: the
-        // players' group comes first: a player's living step of the previous round, then its level-path work of this
-        // round, before anything else of the round (vanilla runs a player's living step after the level tick).
-        this.players = new PlayerRounds(level, scheduler);
+        // players' group comes first: a player's living step of the previous round, before anything else of the round
+        // (vanilla runs a player's living step after the level tick). The player's level-path item of the round runs
+        // from its slot in the entities' group, at its place in the entity order.
+        this.players = new PlayerRounds(level, scheduler, this);
         this.scheduledTicks = new ScheduledTickStepper(level, scheduler);
         this.randomTicks = new RandomTickStepper(level, scheduler);
         this.blockEvents = new BlockEventStepper(level, scheduler, scheduledTicks);
@@ -260,13 +272,47 @@ public final class LevelStepper {
 
     /**
      * Unit W3d, rule P7: gives {@code player}, whose final decision this tick is {@code steps} (2 or more) steps, its
-     * slot in the players' group of the level it is in, for this tick's extra rounds. Called once per tick from the
-     * player's level path, during the entity loop (before the rounds start). False if the level has no stepper or the
-     * scheduler refuses (rounds running): the player's remaining steps then all run on the connection path.
+     * slots for this tick's extra rounds in the level it is in: one in the players' group (its living steps, at the
+     * start of each round) and one in the entities' group, added now, so at the player's place in vanilla's entity
+     * order relative to the other stepped entities (its level-path items). Called once per tick from the player's level
+     * path, during the entity loop (before the rounds start). False if the level has no stepper or the scheduler
+     * refuses (rounds running): the player's remaining items then all run on the connection path.
      */
     public static boolean addPlayer(ServerPlayer player, int steps) {
         LevelStepper stepper = ((StepLevel) player.serverLevel()).localtime$stepper();
-        return stepper != null && stepper.players.add(player, steps);
+        if (stepper == null || stepper.scheduler.isRunning() || steps < 2) {
+            return false;
+        }
+        Member slot = stepper.newRecord();
+        slot.entity = player;
+        slot.plan = null;
+        slot.lastRound = 0;
+        slot.queued = true;
+        slot.player = player;
+        return stepper.players.add(player, steps) && stepper.entities.add(slot, steps);
+    }
+
+    /**
+     * Unit W3d, fix C: the round a tick scheduled now in {@code level} belongs to (rule S4): the running extra round,
+     * except while a player's living step {@code P_(r-1)} runs from the players' group, which belongs to step r - 1;
+     * {@link RoundScheduler#NOT_RUNNING} while no extra round runs or without a stepper.
+     */
+    public static int schedulingRound(ServerLevel level) {
+        LevelStepper stepper = ((StepLevel) level).localtime$stepper();
+        if (stepper == null) {
+            return RoundScheduler.NOT_RUNNING;
+        }
+        int r = stepper.scheduler.currentRound();
+        return r != RoundScheduler.NOT_RUNNING && stepper.livingStep ? r - 1 : r;
+    }
+
+    /** Called by the players' group around a living step (fix C). */
+    void beginLivingStep() {
+        livingStep = true;
+    }
+
+    void endLivingStep() {
+        livingStep = false;
     }
 
     /** Registers the game-bus listeners. Called once from the mod constructor. */
@@ -379,6 +425,7 @@ public final class LevelStepper {
             Member m = memberPool.get(i);
             m.plan = null;
             m.entity = null;
+            m.player = null;
         }
         memberCount = 0;
     }
@@ -415,7 +462,8 @@ public final class LevelStepper {
         return p;
     }
 
-    private void addMember(Entity entity, Plan plan) {
+    /** A pooled per-tick record, cleared by {@link #resetTick}. */
+    private Member newRecord() {
         Member m;
         if (memberCount < memberPool.size()) {
             m = memberPool.get(memberCount);
@@ -424,6 +472,12 @@ public final class LevelStepper {
             memberPool.add(m);
         }
         memberCount++;
+        return m;
+    }
+
+    private void addMember(Entity entity, Plan plan) {
+        Member m = newRecord();
+        m.player = null;
         m.entity = entity;
         m.plan = plan;
         m.lastRound = 0;
@@ -720,6 +774,10 @@ public final class LevelStepper {
      * finally, by the dispatch rule.
      */
     private boolean stillEligible(Member m) {
+        if (m.player != null) {
+            // W3d: a stepped player's level-path item of this round, checked against its committed decision.
+            return PlayerStepper.itemDue(m.player, level, currentRound(), false);
+        }
         Entity entity = m.entity;
         return entity != null
                 && m.plan.steps >= currentRound()
@@ -729,6 +787,10 @@ public final class LevelStepper {
 
     /** One entity's slot in an extra round (rule E). Records nothing; may do nothing; the slot is kept either way. */
     private void extraStep(Member m) {
+        if (m.player != null) {
+            PlayerStepper.runItem(m.player, level, currentRound(), false); // W3d: L_r at the player's place
+            return;
+        }
         Entity entity = m.entity;
         if (!level.tickRateManager().runsNormally() || carriesPlayer(entity.getRootVehicle())) {
             return; // frozen after the snapshot, or its group carries a player: no step in rounds 2 and up

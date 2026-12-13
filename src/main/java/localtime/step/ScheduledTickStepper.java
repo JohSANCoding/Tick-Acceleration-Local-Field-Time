@@ -456,7 +456,7 @@ public final class ScheduledTickStepper implements TickQueueView.ScheduleHook {
         if (!driverAdded) {
             return tick;
         }
-        int round = scheduler.currentRound();
+        int round = LevelStepper.schedulingRound(level); // W3d: r - 1 during a player's living step P_(r-1)
         if (round < 2) {
             return tick;
         }
