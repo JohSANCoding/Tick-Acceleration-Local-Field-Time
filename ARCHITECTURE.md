@@ -1,4 +1,4 @@
-# LocalTime architecture
+# Tick Acceleration: Local Field Time — architecture
 
 Minecraft Java 1.21.1, NeoForge 21.1.250, Java 21. Read this first if you contribute to the mod or port it to
 another Minecraft version. The design reasoning lives here; comments in the code are short and say only what a
@@ -196,7 +196,7 @@ These are the rules this code follows. They are written so they apply to Java Mi
    named class. One mixin class per target class and side, named `<Target>Mixin` or `<Target>Accessor`, in a
    `mixin.<area>` package. Where one target serves unrelated subsystems the hooks stay in separate classes named
    `<Target><Subsystem>Mixin` (`ServerLevel` has three, `LivingEntity` two). Fields added to vanilla classes and
-   their duck interfaces carry the mod-id prefix (`localtime$`). *Reason: a port then rewrites only the hooks, and
+   their duck interfaces carry the mod-id prefix (`localfieldtime$`). *Reason: a port then rewrites only the hooks, and
    a crash report names the target directly.*
 3. **Hooks stack.** Use only injector kinds that coexist with other mods' hooks: `@Inject`, `@ModifyVariable`,
    `@ModifyArg` and MixinExtras `@ModifyExpressionValue`, `@WrapOperation`, `@WrapWithCondition`,
@@ -210,20 +210,21 @@ These are the rules this code follows. They are written so they apply to Java Mi
 4. **One owner per tick phase.** Each kind of work has exactly one stepper (entities, players, block entities,
    scheduled ticks, block events, random ticks), and all of them are driven by the level's one `RoundScheduler`, in
    vanilla's phase order. *Reason: one place decides who steps in which round, so nothing is stepped twice.*
-5. **Sides are separate.** Code that touches client-only classes lives under `localtime.client` and
-   `localtime.mixin.client`; nothing on the server references those packages. State a common hook must read is plain
-   Java in a common package (`ClientRate`). *Reason: a dedicated server never loads a client class.*
+5. **Sides are separate.** Code that touches client-only classes lives under `localfieldtime.client` and
+   `localfieldtime.mixin.client`; nothing on the server references those packages. State a common hook must read is
+   plain Java in a common package (`ClientRate`). *Reason: a dedicated server never loads a client class.*
 6. **Nothing runs without a field.** Per-level state exists only while the level's index is non-empty; a hook first
    checks for it and returns vanilla's value. Per-target state is created on first coverage and dropped when it ends.
    This covers extra steps and planning; a saved own-time offset is read wherever its mob or block entity is, field
    or not. *Reason: installing the mod must cost nothing where it is not used.*
-7. **Saved data is minimal and survives removal.** The mod writes one NBT key, `localtime:time_offset` (a long), on
-   non-player living entities and on trial spawner and vault block entities, only when it is not 0. Fields, phases
-   and clocks are never saved; scheduled ticks stay ordinary vanilla entries. Configs are
-   `localtime-server.toml` (a world's `serverconfig/` copy overrides it) and `localtime-client.toml`. If the mod is
-   removed, the key is ignored; mobs are unaffected; a trial spawner or vault that was in a field reads its saved
-   deadlines as world time and may wait too long or fire at once. *Reason: a world must stay loadable and sane
-   without the mod.*
+7. **Saved data is minimal and survives removal.** The mod writes one NBT key, `localfieldtime:time_offset` (a
+   long), on non-player living entities and on trial spawner and vault block entities, only when it is not 0. A
+   world saved by a build from before the rename has the key `localtime:time_offset`: it is read when the new key
+   is absent and never written (`OwnTime.read`). Fields, phases and clocks are never saved; scheduled ticks stay
+   ordinary vanilla entries. Configs are `localfieldtime-server.toml` (a world's `serverconfig/` copy overrides it)
+   and `localfieldtime-client.toml`. If the mod is removed, the key is ignored; mobs are unaffected; a trial spawner
+   or vault that was in a field reads its saved deadlines as world time and may wait too long or fire at once.
+   *Reason: a world must stay loadable and sane without the mod.*
 8. **Every departure from vanilla is a listed known limit** (section 7), in plain words. *Reason: a reader must be
    able to tell a bug from a decision.*
 9. **Tests.** A unit test (`src/test`) exercises a pure class on a plain JVM; it must not load Minecraft or NeoForge
@@ -248,33 +249,34 @@ These are the rules this code follows. They are written so they apply to Java Mi
 
 ## 5. Package map
 
-Each package line says what it owns. `localtime.field` does not import `localtime.step` (it calls the steppers
-through `field.TickDriver`), and `localtime.step` does not import `localtime.mixin` (hooks call the steppers, and a
-stepper that needs a vanilla private field reads it through a view interface such as `FirstGoodPosition`).
-`localtime.time` and `localtime.step` use each other: what an adapted read returns depends on which round is running.
+Each package line says what it owns. `localfieldtime.field` does not import `localfieldtime.step` (it calls the
+steppers through `field.TickDriver`), and `localfieldtime.step` does not import `localfieldtime.mixin` (hooks call
+the steppers, and a stepper that needs a vanilla private field reads it through a view interface such as
+`FirstGoodPosition`). `localfieldtime.time` and `localfieldtime.step` use each other: what an adapted read returns
+depends on which round is running.
 
 | Package | Contents |
 |---|---|
-| `localtime` | Mod entry point: registers configs, listeners and the network. |
-| `localtime.config` | Server and client config specs and their validation. |
-| `localtime.rate` | Rate arithmetic in quarter-steps: parsing, usable presets, `StepClock`. Pure. |
-| `localtime.field` | Fields and their index (pure: `Field`, `FieldIndex`, `FieldRegistry`, `FieldOverlap`) and `FieldManager` (lifecycle, activation, authority, snapshot). |
-| `localtime.net` | The wire protocol: payload codecs and validation (pure) and the NeoForge glue (registration, request handling, sync). |
-| `localtime.step` | The level tick driver (`StepTickDriver`), the per-level coordinator (`LevelStepper`: lifecycle, the one `RoundScheduler`, the extra rounds), field clocks, overload protection. |
-| `localtime.step.entity` | `EntityStepper`: entity plans, ride groups and player-led groups, the dispatch rule, own-time bookkeeping. One class on purpose: all plans share the same pooled records. |
-| `localtime.step.player` | Player decisions (`PlayerDecisions`), round items and the connection step (`PlayerItems`), the per-player step state, movement allowances, mining progress. |
-| `localtime.step.block` | Block-entity stepping: the coordinator (`BlockEntityStepper`), ticker slots and clocks, late tickers, the join and wake sets for sleeping tickers, the step context (`BlockStepContext`), ticker views. |
-| `localtime.step.world` | Scheduled ticks, block events, random ticks, redstone torch burnout. |
-| `localtime.time` | What an adapted game-time read returns: own-time offsets (entities, trial spawners, vaults), round keys (hoppers, piston pushes), the client rate and relative clocks. |
-| `localtime.compat.irons` | The Iron's Spells bridge. |
-| `localtime.client` and sub-packages | Client only: input, HUD, ring, entity presentation, the local player's clock, config screens. |
-| `localtime.mixin.level` | Hooks in the level tick loops: `ServerLevel`, `Level`, `LevelChunk` and its ticker wrappers, `LevelTicks`. |
-| `localtime.mixin.entity` | `Entity`, `LivingEntity`, `Behavior`, `DoNothing`, `MeleeAttackGoal`, `TradeWithVillager`. |
-| `localtime.mixin.player` | `ServerPlayer`, `ServerPlayerGameMode`, `ServerGamePacketListenerImpl`. |
-| `localtime.mixin.block` | Hoppers, beacon, conduit, daylight detector, redstone torch, trial spawner, vault. |
-| `localtime.mixin.client` | Client hooks (listed under `"client"`). |
-| `localtime.mixin.compat.irons` | `@Pseudo` hooks into Iron's Spells (optional config). |
-| `localtime.gametest` | GameTests and their support classes, in the `gametest` source set (`src/gametest`, development only, never in the jar). |
+| `localfieldtime` | Mod entry point: registers configs, listeners and the network. |
+| `localfieldtime.config` | Server and client config specs and their validation. |
+| `localfieldtime.rate` | Rate arithmetic in quarter-steps: parsing, usable presets, `StepClock`. Pure. |
+| `localfieldtime.field` | Fields and their index (pure: `Field`, `FieldIndex`, `FieldRegistry`, `FieldOverlap`) and `FieldManager` (lifecycle, activation, authority, snapshot). |
+| `localfieldtime.net` | The wire protocol: payload codecs and validation (pure) and the NeoForge glue (registration, request handling, sync). |
+| `localfieldtime.step` | The level tick driver (`StepTickDriver`), the per-level coordinator (`LevelStepper`: lifecycle, the one `RoundScheduler`, the extra rounds), field clocks, overload protection. |
+| `localfieldtime.step.entity` | `EntityStepper`: entity plans, ride groups and player-led groups, the dispatch rule, own-time bookkeeping. One class on purpose: all plans share the same pooled records. |
+| `localfieldtime.step.player` | Player decisions (`PlayerDecisions`), round items and the connection step (`PlayerItems`), the per-player step state, movement allowances, mining progress. |
+| `localfieldtime.step.block` | Block-entity stepping: the coordinator (`BlockEntityStepper`), ticker slots and clocks, late tickers, the join and wake sets for sleeping tickers, the step context (`BlockStepContext`), ticker views. |
+| `localfieldtime.step.world` | Scheduled ticks, block events, random ticks, redstone torch burnout. |
+| `localfieldtime.time` | What an adapted game-time read returns: own-time offsets (entities, trial spawners, vaults), round keys (hoppers, piston pushes), the client rate and relative clocks. |
+| `localfieldtime.compat.irons` | The Iron's Spells bridge. |
+| `localfieldtime.client` and sub-packages | Client only: input, HUD, ring, entity presentation, the local player's clock, config screens. |
+| `localfieldtime.mixin.level` | Hooks in the level tick loops: `ServerLevel`, `Level`, `LevelChunk` and its ticker wrappers, `LevelTicks`. |
+| `localfieldtime.mixin.entity` | `Entity`, `LivingEntity`, `Behavior`, `DoNothing`, `MeleeAttackGoal`, `TradeWithVillager`. |
+| `localfieldtime.mixin.player` | `ServerPlayer`, `ServerPlayerGameMode`, `ServerGamePacketListenerImpl`. |
+| `localfieldtime.mixin.block` | Hoppers, beacon, conduit, daylight detector, redstone torch, trial spawner, vault. |
+| `localfieldtime.mixin.client` | Client hooks (listed under `"client"`). |
+| `localfieldtime.mixin.compat.irons` | `@Pseudo` hooks into Iron's Spells (optional config). |
+| `localfieldtime.gametest` | GameTests and their support classes, in the `gametest` source set (`src/gametest`, development only, never in the jar). |
 
 ## 6. Hooks into vanilla
 

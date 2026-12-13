@@ -1,0 +1,43 @@
+{
+  "key.categories.localfieldtime": "Local Field Time",
+  "key.localfieldtime.toggle": "Toggle field",
+  "key.localfieldtime.cycle": "Cycle preset",
+
+  "localfieldtime.hud.own.fast": "FAST %1$s · %2$s m",
+  "localfieldtime.hud.own.slow": "SLOW %1$s · %2$s m",
+  "localfieldtime.hud.other.fast": "FAST %1$s · %2$s m · another player's field",
+  "localfieldtime.hud.other.slow": "SLOW %1$s · %2$s m · another player's field",
+  "localfieldtime.hud.overridden.fast": "FAST %1$s · %2$s m · another field overrides your %3$s",
+  "localfieldtime.hud.overridden.slow": "SLOW %1$s · %2$s m · another field overrides your %3$s",
+
+  "localfieldtime.message.selected.fast": "Preset: FAST %s",
+  "localfieldtime.message.selected.slow": "Preset: SLOW %s",
+  "localfieldtime.message.no_rates": "No speed presets are usable on this server",
+  "localfieldtime.message.not_usable": "%s is not usable on this server; press the cycle key to choose another preset",
+  "localfieldtime.message.unavailable": "Local Field Time is not available on this server",
+
+  "localfieldtime.rejected.not_authorised": "You are not allowed to start a time field here",
+  "localfieldtime.rejected.rate_not_usable": "That speed is not usable on this server",
+  "localfieldtime.rejected.dimension_full": "Too many time fields are active in this dimension",
+  "localfieldtime.rejected.stale": "Request ignored: a newer one was already handled",
+  "localfieldtime.rejected.not_alive": "You cannot start a time field while dead",
+
+  "localfieldtime.overload.switched_off": "Local Field Time: fields in this dimension were switched off. Their extra steps took %1$s ms per tick on average (limit %2$s ms).",
+
+  "localfieldtime.configuration.title": "Local Field Time settings",
+  "localfieldtime.configuration.section.localfieldtime.server.toml": "World rules",
+  "localfieldtime.configuration.section.localfieldtime.server.toml.title": "Local Field Time: world rules",
+  "localfieldtime.configuration.section.localfieldtime.client.toml": "Display",
+  "localfieldtime.configuration.section.localfieldtime.client.toml.title": "Local Field Time: display",
+  "localfieldtime.configuration.radius": "Field radius (blocks)",
+  "localfieldtime.configuration.presets": "Speed presets",
+  "localfieldtime.configuration.maxRate": "Highest speed",
+  "localfieldtime.configuration.experimentalRates": "Allow speeds above 8x",
+  "localfieldtime.configuration.maxFieldsPerDimension": "Fields per dimension",
+  "localfieldtime.configuration.requireOperator": "Operators only",
+  "localfieldtime.configuration.overloadBudgetMs": "Overload limit (ms/tick)",
+  "localfieldtime.configuration.ironsSpellsFollowField": "Iron's Spells follow field",
+  "localfieldtime.configuration.showHud": "Show status above hotbar",
+  "localfieldtime.configuration.persistentOutline": "Keep radius ring visible",
+  "localfieldtime.configuration.selectedPreset": "Selected preset"
+}

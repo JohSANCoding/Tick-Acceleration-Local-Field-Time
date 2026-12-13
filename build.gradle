@@ -17,7 +17,8 @@ repositories {
 }
 
 base {
-    archivesName = mod_id
+    // The usual file name of a NeoForge mod: <mod id>-neoforge-<Minecraft version>-<mod version>.jar
+    archivesName = "${mod_id}-neoforge-${minecraft_version}"
 }
 
 // Mojang ships Java 21 to end users in 1.21.1, so mods should target Java 21.
@@ -145,6 +146,7 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
             mod_license            : mod_license,
             mod_version            : mod_version,
             mod_authors            : mod_authors,
+            mod_credits            : mod_credits,
             mod_description        : mod_description
     ]
     inputs.properties replaceProperties
@@ -156,6 +158,14 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
 sourceSets.main.resources.srcDir generateModMetadata
 // To avoid having to run "generateModMetadata" manually, make it run on every project reload
 neoForge.ideSyncTask generateModMetadata
+
+// The licence travels with the jar, named after the mod so it cannot collide with another mod's file.
+tasks.named('jar', Jar).configure {
+    def licenceName = "LICENSE_${mod_id}" // read now: the closure below runs when the project is no longer available
+    from('LICENSE') {
+        rename { licenceName }
+    }
+}
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8' // Use the UTF-8 charset for Java compilation

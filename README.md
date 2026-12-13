@@ -1,0 +1,83 @@
+# Tick Acceleration: Local Field Time
+
+A NeoForge mod for Minecraft Java 1.21.1. It speeds up or slows down everything that ticks inside a sphere around
+you, while the rest of the world keeps its normal pace.
+
+Inside the field, mobs, crops, furnaces, hoppers, redstone and you yourself all run at the field's speed. The game's
+tick rate, the day and the weather are not changed, and chunks outside the field cost nothing extra.
+
+## Using it
+
+| Key | Action |
+|---|---|
+| `G` | Switch your field on or off |
+| `V` | Choose the next speed: 1/4x, 1/2x, 2x, 4x, 8x |
+
+Both keys can be changed under Options, Controls, in the "Local Field Time" category. A line above the hotbar shows
+the field's speed and radius, and a ring marks its edge for a moment whenever it changes.
+
+The field is centred on your feet and moves with you. Everyone and everything inside it is affected, other players
+included. Where two fields overlap, the one whose centre is nearer applies.
+
+## Installing
+
+- Minecraft 1.21.1 with NeoForge 21.1.250 or newer.
+- Put the jar in the `mods` folder of the client and of the server. A client cannot join a server that lacks the
+  mod, or the other way round.
+- Do not install it next to another mod that runs extra ticks of its own (for example Tickrate API).
+
+## Settings
+
+World rules are in `localfieldtime-server.toml` (a world's `serverconfig` copy overrides it), display settings in
+`localfieldtime-client.toml`. Both can be edited in the game from the mod list.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `radius` | 8 | Field radius in blocks, 1 to 32 |
+| `presets` | 0.25, 0.5, 2, 4, 8 | The speeds the cycle key offers |
+| `maxRate` | 8 | Highest speed any field may use |
+| `experimentalRates` | false | Allows speeds above 8x, up to `maxRate`; these can overload a server |
+| `maxFieldsPerDimension` | 4 | Fields active at once in one dimension |
+| `requireOperator` | true | Only the single-player world owner or a server operator may start a field |
+| `overloadBudgetMs` | 30 | Fields in a dimension are switched off if their extra work exceeds this many milliseconds per tick; 0 turns the protection off |
+| `ironsSpellsFollowField` | true | With Iron's Spells 'n Spellbooks installed, a player's casting, cooldowns and mana follow the field |
+| `showHud` | true | Show the status line above the hotbar |
+| `persistentOutline` | false | Keep the radius ring visible while the field is on |
+
+## Compatibility
+
+- Tested with Lithium 0.15.4, I'm Fast, Smooth Movement and Cupboard loaded: all of the mod's automated tests pass.
+- Iron's Spells 'n Spellbooks 3.16.3 is supported through an optional bridge. Only start-up with the real mod was
+  checked automatically.
+- Block entities of other mods that keep a private clock or read the world clock directly are stepped more or less
+  often, but their own timers are not adapted.
+- Not tested: a dedicated server with several players at once.
+
+The full list of known differences from vanilla behaviour is in section 7 of [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Building
+
+Java 21 is required.
+
+```
+gradlew build
+```
+
+The jar is written to `build/libs/localfieldtime-neoforge-1.21.1-<version>.jar`. `gradlew runGameTestServer` runs
+the in-game tests. [ARCHITECTURE.md](ARCHITECTURE.md) describes how the mod works and what a port to another
+Minecraft version has to rewrite.
+
+## Credits
+
+This mod was made by one person directing three AI coding agents, which took turns on the same repository:
+
+- **TesterBender**: the idea, the design decisions, direction and play-testing.
+- **Claude Code** (Anthropic): planning and implementation.
+- **Antigravity** (Google Gemini): audit of the logic after each piece of work.
+- **Codex** (OpenAI): review for performance and optimisation proposals.
+
+Almost all of the code and this text were written by the agents.
+
+## Licence
+
+[MIT](LICENSE).
