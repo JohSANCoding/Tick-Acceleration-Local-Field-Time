@@ -19,9 +19,10 @@ package localtime.step;
  *
  * <p><b>Block and clock (review fixes B and D).</b> A tracked break remembers the block type it was tracked on; its
  * owner drops it ({@link #abandon}) as soon as another block type is at the position, and an abandoned break stays on
- * vanilla's formula until the next START. It also remembers the mining clock of its last counted sample: a clock call
- * it was not visited on (vanilla visits only a pending delayed break) is credited at its next sample ({@link #addStep}
- * or, at STOP, {@link #catchUp}), priced at that sample, which is how vanilla's {@code gameTicks} count prices it.
+ * vanilla's formula until the next START. It also remembers the mining clock of its last counted sample, so a clock
+ * call adds at most one sample to it ({@link #addStep}). Every clock call samples every tracked break at that call's
+ * speed: the owner samples an active break itself on the calls on which vanilla visits only a pending delayed break
+ * (review round 2), so nothing is credited later at another speed.
  *
  * <p>Not tracked (the initial state, and after {@link #reset}) means the break is on vanilla's formula; the owner then
  * uses vanilla's value unchanged. Pure: no Minecraft types. Server thread only.
@@ -40,7 +41,7 @@ public final class MiningProgress {
     private int runCount;
     /** The block type the break was tracked on (an identity token; review fix B). */
     private Object block;
-    /** The mining clock ({@code gameTicks}) at the last sample counted (review fix D). */
+    /** The mining clock ({@code gameTicks}) at the last sample counted: one sample per clock call. */
     private int lastTick;
 
     /** Forgets the break: not tracked, not abandoned, value 0. */
@@ -112,29 +113,18 @@ public final class MiningProgress {
     }
 
     /**
-     * Review fix D: credits the mining-clock calls this break missed up to {@code tick} (its clock calls while another,
-     * delayed break was visited instead), each priced at {@code sample}, as vanilla's {@code gameTicks}-based formula
-     * prices them; then {@code tick} is the last counted. Used at STOP, which is not a clock call.
+     * The sample of the mining-clock call that has just made the clock {@code tick}, priced at {@code sample}. A second
+     * sample for the same call is ignored (one sample per call per break).
      *
-     * @return the calls credited
+     * @return whether the sample was added
      */
-    public int catchUp(float sample, int tick) {
-        int missed = tick - lastTick;
-        if (missed > 0) {
-            addSamples(sample, missed);
+    public boolean addStep(float sample, int tick) {
+        if (tick == lastTick) {
+            return false;
         }
-        lastTick = tick;
-        return Math.max(0, missed);
-    }
-
-    /**
-     * The sample of the mining-clock call that has just made the clock {@code tick}: first the calls missed before it
-     * ({@link #catchUp}), then this one, all priced at {@code sample}.
-     */
-    public void addStep(float sample, int tick) {
-        catchUp(sample, tick - 1);
         add(sample);
         lastTick = tick;
+        return true;
     }
 
     /**

@@ -400,6 +400,74 @@ public final class ClientClockGameTests {
         });
     }
 
+    /**
+     * Review round 2, the reviewer's sequence at 1/4x: START and STOP on dirt A (refused: a delayed break), START on dirt
+     * B at once, on the ground for A's three clock calls (A completes on the third), then in the air for four calls,
+     * then STOP on B. B has earned START's sample plus 3 on the ground and 4 in the air, 4 x 0.2667 + 4 x 0.0533 =
+     * 1.28: it must be accepted at STOP. The subject is checked against these fractions, not against the control:
+     * vanilla prices the whole break at STOP's (air) speed, 8 x 0.0533 = 0.43, and refuses it, so the control is only
+     * checked to do exactly that. The subject gets one dirt and one point of shovel damage per block.
+     */
+    @GameTest(template = "empty", batch = "localtime_w3d_mining_overlap_speed", timeoutTicks = 900)
+    public static void breakStartedDuringADelayedBreakIsPricedPerStep(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerLevel level = helper.getLevel();
+        Pair pair = minerPair(helper, fx, level, "lt-ovs");
+        Script[] s = new Script[2];
+        float[] speeds = new float[2]; // per step on the ground, in the air
+        for (int i = 0; i < 2; i++) {
+            BlockPos a = pair.feet[i].east();
+            BlockPos b = pair.feet[i].west();
+            Script sc = new Script(pair.players[i]);
+            boolean subject = i == 0;
+            sc.at(0, p -> {
+                p.setOnGround(true);
+                if (subject) {
+                    speeds[0] = Blocks.DIRT.defaultBlockState().getDestroyProgress(p, level, b);
+                    p.setOnGround(false);
+                    speeds[1] = Blocks.DIRT.defaultBlockState().getDestroyProgress(p, level, b);
+                    p.setOnGround(true);
+                }
+                action(p, a, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
+                action(p, a, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
+                sc.flag("A refused at once", level.getBlockState(a).is(Blocks.DIRT));
+                action(p, b, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
+            });
+            sc.at(3, p -> {
+                sc.flag("A completes on its 3rd delayed call", level.getBlockState(a).isAir());
+                p.setOnGround(false); // B: 3 calls on the ground so far, now the air
+            });
+            sc.at(4, p -> {
+                action(p, b, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
+                sc.flag("B accepted at STOP", level.getBlockState(b).isAir());
+            });
+            sc.at(1, p -> {
+                sc.drops = count(level, p, Items.DIRT);
+                sc.damage = p.getMainHandItem().getDamageValue();
+            });
+            s[i] = sc;
+        }
+        runScripts(helper, fx, pair, s, (subject, control) -> {
+            helper.assertTrue(Math.abs(speeds[1] * 5.0F - speeds[0]) < 1e-6F && speeds[0] > 0.26F && speeds[0] < 0.27F,
+                    "speeds on the ground and in the air: " + speeds[0] + ", " + speeds[1]);
+            float earned = 4 * speeds[0] + 4 * speeds[1];
+            helper.assertTrue(earned >= MiningProgress.STOP_THRESHOLD && Math.abs(earned - 1.28F) < 1e-4F,
+                    "B earned " + earned);
+            helper.assertTrue(8 * speeds[1] < MiningProgress.STOP_THRESHOLD, "vanilla's price at STOP refuses");
+            helper.assertValueEqual(subject.flags.get("A refused at once"), Boolean.TRUE, "subject: A refused");
+            helper.assertValueEqual(subject.flags.get("A completes on its 3rd delayed call"), Boolean.TRUE,
+                    "subject: A completes on its 3rd call");
+            helper.assertValueEqual(subject.flags.get("B accepted at STOP"), Boolean.TRUE,
+                    "subject: B (1.28 earned per step) accepted at STOP");
+            helper.assertValueEqual(subject.drops, 2, "subject: dirt drops");
+            helper.assertValueEqual(subject.damage, 2, "subject: shovel damage");
+            helper.assertValueEqual(control.flags.get("A completes on its 3rd delayed call"), Boolean.TRUE,
+                    "control: A completes on its 3rd call");
+            helper.assertValueEqual(control.flags.get("B accepted at STOP"), Boolean.FALSE,
+                    "control: vanilla reprices B at the air speed and refuses it");
+        });
+    }
+
     /** A subject (whose own 1/4x field covers it) and a control outside every field, each with dirt east and west. */
     private record Pair(BlockPos[] feet, ServerPlayer[] players) {
     }

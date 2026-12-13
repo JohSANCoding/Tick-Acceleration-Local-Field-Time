@@ -158,42 +158,50 @@ class MiningProgressTest {
     }
 
     /**
-     * Review fix D: at 1/4x a break B is started while break A is delayed; vanilla's three clock calls visit only A, but
-     * B's {@code gameTicks} count runs on. B's STOP (or its next clock call) credits those calls at its sample: exactly
-     * vanilla's product, 1.067 at STOP, not the 0.267 of the seed alone.
+     * Review round 2 (the reviewer's sequence, 1/4x): break B is started on the ground while break A is delayed. On
+     * A's three clock calls B is sampled on each (on the ground), then four calls in the air: START's sample plus 3 on
+     * the ground and 4 in the air, 4 x 0.2667 + 4 x 0.0533 = 1.28, each step at its own speed. Crediting the three
+     * calls later at the air speed would give 1 x 0.2667 + 7 x 0.0533 = 0.64, under 0.7.
      */
     @Test
-    void callsSpentOnADelayedBreakAreCreditedAtTheNextSample() {
+    void everyClockCallIsSampledAtItsOwnSpeed() {
         Object dirt = new Object();
         MiningProgress b = new MiningProgress();
         b.seed(GROUND, 100, dirt); // START at gameTicks 100
-        assertEquals(3, b.catchUp(GROUND, 103), "three calls went to the delayed break");
+        for (int t = 101; t <= 103; t++) {
+            assertTrue(b.addStep(GROUND, t), "A's call " + t + ": B sampled on the ground");
+        }
         assertEquals(Float.floatToIntBits(GROUND * 4.0F), Float.floatToIntBits(b.value()), "vanilla's 4 samples");
-        assertTrue(b.value() >= MiningProgress.STOP_THRESHOLD);
-        assertEquals(0, b.catchUp(GROUND, 103), "nothing twice");
-        // Credited at its next clock call instead: two missed calls, then that call's own sample.
-        MiningProgress c = new MiningProgress();
-        c.seed(GROUND, 200, dirt);
-        c.addStep(GROUND, 203);
-        assertEquals(Float.floatToIntBits(GROUND * 4.0F), Float.floatToIntBits(c.value()));
-        c.addStep(GROUND, 204); // no gap: one sample
-        assertEquals(Float.floatToIntBits(GROUND * 5.0F), Float.floatToIntBits(c.value()));
-        // The missed calls take the price of the sample that credits them (vanilla prices the whole break at it).
-        MiningProgress d = new MiningProgress();
-        d.seed(GROUND, 300, dirt);
-        d.addStep(AIR, 303);
-        assertEquals(GROUND + 3 * AIR, d.value(), 1e-6F);
+        for (int t = 104; t <= 107; t++) {
+            assertTrue(b.addStep(AIR, t));
+        }
+        assertEquals(4 * GROUND + 4 * AIR, b.value(), 1e-6F);
+        assertEquals(1.28F, b.value(), 1e-5F);
+        assertTrue(b.value() >= MiningProgress.STOP_THRESHOLD, "accepted at STOP");
+        assertFalse(GROUND + 7 * AIR >= MiningProgress.STOP_THRESHOLD, "the repricing it replaces would refuse it");
     }
 
-    /** Fix D: the hand-over keeps the clock, so the delayed copy has no gap; each call adds exactly one sample. */
+    /** One sample per clock call: a second sample for the same call is ignored. */
+    @Test
+    void oneSamplePerClockCall() {
+        Object dirt = new Object();
+        MiningProgress p = new MiningProgress();
+        p.seed(GROUND, 7, dirt);
+        assertFalse(p.addStep(GROUND, 7), "START's call is already counted");
+        assertTrue(p.addStep(GROUND, 8));
+        assertFalse(p.addStep(GROUND, 8), "no second sample for call 8");
+        assertEquals(Float.floatToIntBits(GROUND * 2.0F), Float.floatToIntBits(p.value()));
+    }
+
+    /** The hand-over keeps the clock; each later call adds exactly one sample to the delayed copy. */
     @Test
     void handOverKeepsTheClock() {
         Object dirt = new Object();
         MiningProgress active = new MiningProgress();
         MiningProgress delayed = new MiningProgress();
-        active.seed(GROUND, 10, dirt);
-        active.catchUp(GROUND, 10); // STOP at once
+        active.seed(GROUND, 10, dirt); // START and STOP at once
         delayed.copyFrom(active);
+        assertFalse(delayed.addStep(GROUND, 10));
         delayed.addStep(GROUND, 11);
         delayed.addStep(GROUND, 12);
         assertEquals(Float.floatToIntBits(GROUND * 3.0F), Float.floatToIntBits(delayed.value()));
