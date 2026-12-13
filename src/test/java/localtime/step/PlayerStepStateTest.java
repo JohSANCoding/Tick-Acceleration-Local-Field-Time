@@ -312,17 +312,39 @@ class PlayerStepStateTest {
 
     /**
      * One server tick as the Minecraft side drives it: the level path (its own L1, then the mark), rounds 2 and up
-     * while due, then the connection path. Returns the living steps taken.
+     * while due (the players' group's living step, then the player's level-path item from its slot among the
+     * entities), then the connection path. Returns the living steps taken.
      */
     private static int tick(PlayerStepState s, int tick, Log items, boolean levelPath) {
+        return tick(s, tick, items, levelPath, false);
+    }
+
+    /**
+     * As {@link #tick(PlayerStepState, int, Log, boolean)}; with {@code entities}, an entity "A" ticked before the
+     * player and an entity "B" after it, in every round they log "Ar" and "Br" around the player's level-path item.
+     */
+    private static int tick(PlayerStepState s, int tick, Log items, boolean levelPath, boolean entities) {
         int steps = s.stepsAt(tick);
         if (levelPath) {
+            if (entities) {
+                items.log.add("A1");
+            }
             if (steps > 0) {
                 items.log.add("L1");
             }
             s.markLevelPath(tick);
-            for (int r = 2; s.roundDue(tick, r); r++) {
-                s.runRound(tick, r, items);
+            if (entities) {
+                items.log.add("B1");
+            }
+            for (int r = 2; s.livingDue(tick, r) || s.levelDue(tick, r); r++) {
+                s.runLiving(tick, r, items); // the players' group, first in the round
+                if (entities) {
+                    items.log.add("A" + r);
+                }
+                s.runLevel(tick, r, items); // the player's slot in the entities' group
+                if (entities) {
+                    items.log.add("B" + r);
+                }
             }
         }
         return steps <= 0 ? 0 : s.runConnection(tick, steps, levelPath, items);
@@ -355,6 +377,19 @@ class PlayerStepStateTest {
         }
     }
 
+    /**
+     * Review fix A: {@code L_r} runs at the player's place among the entities of round r, after {@code P_(r-1)} at the
+     * start of the round: an entity ticked before the player sees the player's item of the previous step, one after it
+     * sees this step's, as in vanilla's ticks.
+     */
+    @Test
+    void levelItemsKeepThePlayersPlaceAmongTheEntities() {
+        PlayerStepState s = decided(10, 16);
+        Log items = new Log();
+        assertEquals(4, tick(s, 10, items, true, true));
+        assertEquals("[A1, L1, B1, P1, A2, L2, B2, P2, A3, L3, B3, P3, A4, L4, B4, P4*]", items.log.toString());
+    }
+
     @Test
     void zeroStepTickRunsNothing() {
         PlayerStepState s = decided(0, 1); // 1/4x from phase 0: 0 steps
@@ -362,26 +397,49 @@ class PlayerStepStateTest {
         Log items = new Log();
         assertEquals(0, tick(s, 0, items, true));
         assertEquals("[]", items.log.toString());
-        assertFalse(s.roundDue(0, 2));
+        assertFalse(s.livingDue(0, 2));
+        assertFalse(s.levelDue(0, 2));
         assertEquals(0, s.levelItemsDone(0));
     }
 
     @Test
-    void roundsAreDueOnlyInOrderAndOnlyUpToTheSteps() {
+    void roundItemsAreDueOnlyInOrderAndOnlyUpToTheSteps() {
         PlayerStepState s = decided(3, 16);
-        assertFalse(s.roundDue(3, 2), "the level path has not run");
+        assertFalse(s.livingDue(3, 2), "the level path has not run");
         s.markLevelPath(3);
-        assertFalse(s.roundDue(3, 1));
-        assertFalse(s.roundDue(3, 3), "round 2 first");
-        assertTrue(s.roundDue(3, 2));
-        assertFalse(s.roundDue(4, 2), "another tick");
+        assertFalse(s.livingDue(3, 1));
+        assertFalse(s.livingDue(3, 3), "round 2 first");
+        assertTrue(s.livingDue(3, 2));
+        assertFalse(s.levelDue(3, 2), "P1 before L2");
+        assertFalse(s.livingDue(4, 2), "another tick");
         Log items = new Log();
-        assertTrue(s.runRound(3, 2, items));
-        assertFalse(s.runRound(3, 2, items), "a round runs once");
-        assertTrue(s.runRound(3, 3, items));
-        assertTrue(s.runRound(3, 4, items));
-        assertFalse(s.roundDue(3, 5), "4 steps: no round 5");
+        assertFalse(s.runLevel(3, 2, items), "L2 is not due before P1");
+        assertTrue(s.runLiving(3, 2, items));
+        assertFalse(s.runLiving(3, 2, items), "P1 runs once");
+        assertFalse(s.livingDue(3, 3), "L2 before P2");
+        assertTrue(s.levelDue(3, 2));
+        assertTrue(s.runLevel(3, 2, items));
+        assertFalse(s.runLevel(3, 2, items), "L2 runs once");
+        assertTrue(s.runLiving(3, 3, items));
+        assertTrue(s.runLevel(3, 3, items));
+        assertTrue(s.runLiving(3, 4, items));
+        assertTrue(s.runLevel(3, 4, items));
+        assertFalse(s.livingDue(3, 5), "4 steps: no round 5");
+        assertFalse(s.levelDue(3, 5));
         assertEquals("[P1, L2, P2, L3, P3, L4]", items.log.toString());
+    }
+
+    /** The player's slot among the entities did not run in a round: the connection path runs that L item first. */
+    @Test
+    void missedLevelItemRunsOnTheConnectionPath() {
+        PlayerStepState s = decided(5, 16);
+        Log items = new Log();
+        items.log.add("L1");
+        s.markLevelPath(5);
+        assertTrue(s.runLiving(5, 2, items));
+        assertFalse(s.livingDue(5, 3), "no round 3 without L2");
+        assertEquals(4, s.runConnection(5, 4, true, items));
+        assertEquals("[L1, P1, L2, P2*, pos, L3, P3, pos, L4, P4]", items.log.toString());
     }
 
     /** A stop during an early living step in a round: nothing more runs, not even vanilla's own call. */
@@ -393,7 +451,8 @@ class PlayerStepStateTest {
         assertEquals(2, tick(s, 20, items, true));
         assertEquals("[L1, P1, L2, P2]", items.log.toString());
         assertTrue(s.stoppedAt(20));
-        assertFalse(s.roundDue(20, 4));
+        assertFalse(s.levelDue(20, 3));
+        assertFalse(s.livingDue(20, 4));
         assertFalse(s.levelPathRepeats(19));
         assertTrue(s.levelPathRepeats(20), "a later level path in the same tick would be a second one");
     }
@@ -411,7 +470,7 @@ class PlayerStepStateTest {
         Log dead = new Log();
         dead.stopAfter = 0;
         t.markLevelPath(21);
-        assertFalse(t.runRound(21, 2, dead));
+        assertFalse(t.runLiving(21, 2, dead));
         assertTrue(t.stoppedAt(21));
         assertFalse(t.levelPathRepeats(21), "no living step ran in a round");
     }
@@ -460,8 +519,10 @@ class PlayerStepStateTest {
         Log items = new Log();
         items.log.add("L1");
         s.markLevelPath(50);
-        s.runRound(50, 2, items);
-        s.runRound(50, 3, items);
+        s.runLiving(50, 2, items);
+        s.runLevel(50, 2, items);
+        s.runLiving(50, 3, items);
+        s.runLevel(50, 3, items);
         assertEquals(8, s.runConnection(50, 8, true, items));
         assertEquals("[L1, P1, L2, P2, L3, P3*, pos, L4, P4, pos, L5, P5, pos, L6, P6, pos, L7, P7, pos, L8, P8]",
                 items.log.toString());

@@ -157,6 +157,78 @@ class MiningProgressTest {
         assertEquals(4, w.miningSlackUsed(51));
     }
 
+    /**
+     * Review fix D: at 1/4x a break B is started while break A is delayed; vanilla's three clock calls visit only A, but
+     * B's {@code gameTicks} count runs on. B's STOP (or its next clock call) credits those calls at its sample: exactly
+     * vanilla's product, 1.067 at STOP, not the 0.267 of the seed alone.
+     */
+    @Test
+    void callsSpentOnADelayedBreakAreCreditedAtTheNextSample() {
+        Object dirt = new Object();
+        MiningProgress b = new MiningProgress();
+        b.seed(GROUND, 100, dirt); // START at gameTicks 100
+        assertEquals(3, b.catchUp(GROUND, 103), "three calls went to the delayed break");
+        assertEquals(Float.floatToIntBits(GROUND * 4.0F), Float.floatToIntBits(b.value()), "vanilla's 4 samples");
+        assertTrue(b.value() >= MiningProgress.STOP_THRESHOLD);
+        assertEquals(0, b.catchUp(GROUND, 103), "nothing twice");
+        // Credited at its next clock call instead: two missed calls, then that call's own sample.
+        MiningProgress c = new MiningProgress();
+        c.seed(GROUND, 200, dirt);
+        c.addStep(GROUND, 203);
+        assertEquals(Float.floatToIntBits(GROUND * 4.0F), Float.floatToIntBits(c.value()));
+        c.addStep(GROUND, 204); // no gap: one sample
+        assertEquals(Float.floatToIntBits(GROUND * 5.0F), Float.floatToIntBits(c.value()));
+        // The missed calls take the price of the sample that credits them (vanilla prices the whole break at it).
+        MiningProgress d = new MiningProgress();
+        d.seed(GROUND, 300, dirt);
+        d.addStep(AIR, 303);
+        assertEquals(GROUND + 3 * AIR, d.value(), 1e-6F);
+    }
+
+    /** Fix D: the hand-over keeps the clock, so the delayed copy has no gap; each call adds exactly one sample. */
+    @Test
+    void handOverKeepsTheClock() {
+        Object dirt = new Object();
+        MiningProgress active = new MiningProgress();
+        MiningProgress delayed = new MiningProgress();
+        active.seed(GROUND, 10, dirt);
+        active.catchUp(GROUND, 10); // STOP at once
+        delayed.copyFrom(active);
+        delayed.addStep(GROUND, 11);
+        delayed.addStep(GROUND, 12);
+        assertEquals(Float.floatToIntBits(GROUND * 3.0F), Float.floatToIntBits(delayed.value()));
+        assertTrue(delayed.isOn(dirt));
+    }
+
+    /**
+     * Review fix B: a break belongs to the block type it was tracked on. Abandoned, it is untracked and cannot be
+     * started again (no re-seeding with credit from its old start) until a new START resets it.
+     */
+    @Test
+    void anAbandonedBreakStaysOnVanillaUntilTheNextStart() {
+        Object dirt = new Object();
+        Object planks = new Object();
+        MiningProgress p = new MiningProgress();
+        p.seed(GROUND, 0, dirt);
+        p.addStep(GROUND, 1);
+        p.addStep(GROUND, 2);
+        assertTrue(p.isOn(dirt));
+        assertFalse(p.isOn(planks));
+        p.abandon();
+        assertFalse(p.isTracked());
+        assertTrue(p.isAbandoned());
+        assertFalse(p.isOn(dirt));
+        assertFalse(p.startFrom(GROUND, 3, 2, planks), "not re-seeded");
+        assertFalse(p.isTracked());
+        MiningProgress copy = new MiningProgress();
+        copy.copyFrom(p);
+        assertTrue(copy.isAbandoned(), "the hand-over keeps it abandoned");
+        p.reset(); // a new START
+        assertFalse(p.isAbandoned());
+        assertTrue(p.startFrom(GROUND, 1, 5, planks));
+        assertTrue(p.isOn(planks));
+    }
+
     /** The old W3b signature still agrees with vanilla's product (it is now the accumulator's constant-speed case). */
     @Test
     void oldSignatureIsTheConstantSpeedCase() {

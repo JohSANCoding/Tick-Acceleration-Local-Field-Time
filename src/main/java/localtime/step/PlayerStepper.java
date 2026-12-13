@@ -75,16 +75,21 @@ import net.minecraft.world.level.Level;
  * L_2, [level tick], P_2, ...}. They follow the local clock: on a 0-step tick the level path undoes the
  * {@code tickCount} increment and skips the mining clock and both decrements.
  *
- * <p><b>Interleaving (unit W3d).</b> On an N-step tick (N >= 2) the level path does {@code L_1} (vanilla's own) and
- * gives the player a slot in the first phase group of its level's extra rounds ({@link PlayerRounds}): at the very
- * start of round r (2 to N), before every other group, it runs {@code P_(r-1)} then {@code L_r}. {@code P_N} is
- * vanilla's own {@code Player.tick()} call in {@code doTick}. So the entities of round r see a player that has taken
- * r - 1 living steps and r level-path items, as vanilla's entities do in the r-th tick. The living step run in a round
+ * <p><b>Interleaving (unit W3d).</b> On an N-step tick (N >= 2) the level path does {@code L_1} (vanilla's own, at the
+ * player's place in the entity loop) and gives the player two slots in its level's extra rounds
+ * ({@link LevelStepper#addPlayer}): one in the first phase group ({@link PlayerRounds}), which at the very start of
+ * round r (2 to N), before every other group, runs {@code P_(r-1)}; and one in the entities' group, added at that
+ * moment, so at the player's place in the entity order, which runs {@code L_r} there (review fix A: an entity ticked
+ * before the player in vanilla's loop sees the player's previous level-path item, one after it sees this one, as in
+ * vanilla's r-th tick). {@code P_N} is vanilla's own {@code Player.tick()} call in {@code doTick}. While a
+ * {@code P_(r-1)} runs, a tick it schedules is shifted for round r - 1 (rule S4, {@link LevelStepper#schedulingRound}),
+ * the step it belongs to; block-entity tickers it creates still first step in round r. The living step run in a round
  * is the {@code Player.tick()} body ({@link StepPlayer#localtime$livingStep}), wrapped as the connection tick wraps
  * {@code doTick}: {@code resetPosition()} (the connection's {@code firstGood} becomes the player's current position;
  * during the level tick it would still be the previous connection tick's), the old position set to the current one,
  * the step, then {@code absMoveTo(firstGood..., yRot, xRot)}. The bookkeeping of which items have run is in
- * {@link PlayerStepState} ({@code runRound}, {@code runConnection}): the connection path runs whatever is left, in
+ * {@link PlayerStepState} ({@code runLiving}, {@code runLevel}, {@code runConnection}): the connection path runs
+ * whatever is left, in
  * vanilla's order ({@code L_k} before {@code P_k}), with the same repositioning before each step after the first as
  * before. If the level path did not run this tick (the player is not in entity-ticking range, so vanilla skips
  * {@code ServerPlayer.tick} too, or another mod cancelled {@code EntityTickEvent.Pre}) the rounds do nothing for it and
@@ -138,13 +143,42 @@ import net.minecraft.world.level.Level;
  * current speed. Client-side mining progress is not changed, so the crack animation a client predicts may disagree
  * with the server.
  *
+ * <p><b>Known limits</b> (accepted, rare in ordinary play):
+ * <ul>
+ * <li>A teleport or level change of the player between two rounds (a command, a portal inside a living step) stops it:
+ * the remaining steps of that tick are lost.</li>
+ * <li>A STOP after an ABORT on the same block, and an instant-mine START while another break is active, use vanilla's
+ * progress.</li>
+ * <li>{@code /tick freeze} in the middle of the extra rounds does not stop a player's remaining items of that tick.</li>
+ * <li>Other mods' wraps of the {@code Player.tick()} call in {@code doTick} see only the last living step; the steps
+ * in rounds run the method body directly, so {@code PlayerTickEvent} fires during the level tick for them.</li>
+ * <li>{@code wardenSpawnTracker.tick()} stays once per server tick.</li>
+ * <li>A player whose own field earns N steps, standing among targets of a faster field (two players' fields), still
+ * takes {@code P_N} on the connection path, after that faster field's later rounds.</li>
+ * </ul>
+ *
  * <p>Server thread only.
  */
 public final class PlayerStepper {
     /** Levels whose last snapshot had a field; used only to drop phases once when a level's last field goes. */
     private static final Set<ServerLevel> ACTIVE = Collections.newSetFromMap(new WeakHashMap<>());
 
+    /** Test hook: told of every level-path item {@code L_k} (k >= 2) run outside vanilla's level path. */
+    @FunctionalInterface
+    public interface LevelItemObserver {
+        /** {@code L_k} of {@code player} is about to run. */
+        void levelItem(ServerPlayer player, int k);
+    }
+
+    /** Normally null; set only by tests. */
+    private static LevelItemObserver levelItemObserver;
+
     private PlayerStepper() {
+    }
+
+    /** Sets (or, with {@code null}, removes) the test observer of level-path items. Server thread only. */
+    public static void setLevelItemObserver(LevelItemObserver observer) {
+        levelItemObserver = observer;
     }
 
     /**
@@ -318,14 +352,15 @@ public final class PlayerStepper {
     }
 
     /**
-     * The players' group's recheck before round {@code round} in {@code level} (rule P6): the round is due for the
-     * player and it is alive, not dying, not removed and still in {@code level}. A player that is due but fails the
-     * second part is stopped for the rest of the tick.
+     * The recheck before {@code player}'s item of round {@code round} in {@code level} (rule P6): {@code P_(round-1)}
+     * in the players' group ({@code living}), {@code L_round} in the entities' group, is due and the player is alive,
+     * not dying, not removed and still in {@code level}. A player that is due but fails the second part is stopped for
+     * the rest of the tick.
      */
-    static boolean roundDue(ServerPlayer player, ServerLevel level, int round) {
+    static boolean itemDue(ServerPlayer player, ServerLevel level, int round, boolean living) {
         PlayerStepState s = ((StepPlayer) player).localtime$stepState();
         int tick = player.server.getTickCount();
-        if (s == null || !s.roundDue(tick, round)) {
+        if (s == null || !(living ? s.livingDue(tick, round) : s.levelDue(tick, round))) {
             return false;
         }
         if (!isLiving(player) || player.level() != level) {
@@ -335,21 +370,32 @@ public final class PlayerStepper {
         return true;
     }
 
-    /** The items of a round's slot; reused (server thread only, rounds are not re-entrant). */
+    /** The items of a round's slots; reused (server thread only, rounds are not re-entrant). */
     private static final RoundItems ROUND_ITEMS = new RoundItems();
 
-    /** Round {@code round} of {@code player} in {@code level} (rule P1): {@code P_(round-1)}, then {@code L_round}. */
-    static void runRound(ServerPlayer player, ServerLevel level, int round) {
+    /**
+     * {@code player}'s item of round {@code round} in {@code level} (rule P1): {@code P_(round-1)} from the players'
+     * group ({@code living}), or {@code L_round} from its slot in the entities' group.
+     */
+    static void runItem(ServerPlayer player, ServerLevel level, int round, boolean living) {
         PlayerStepState s = ((StepPlayer) player).localtime$stepState();
         if (s == null) {
             return;
         }
         RoundItems items = ROUND_ITEMS;
+        if (items.player != null) {
+            return; // never expected: an item of a round inside another one
+        }
         items.player = player;
         items.level = level;
         items.base = s.snapshotTickCount();
         try {
-            s.runRound(player.server.getTickCount(), round, items);
+            int tick = player.server.getTickCount();
+            if (living) {
+                s.runLiving(tick, round, items);
+            } else {
+                s.runLevel(tick, round, items);
+            }
         } finally {
             items.player = null;
             items.level = null;
@@ -375,6 +421,10 @@ public final class PlayerStepper {
      * {@code invulnerableTime--}, as {@code tickNonPassenger} and the head of {@code ServerPlayer.tick} do.
      */
     private static void levelItem(ServerPlayer player, int base, int k, boolean counter) {
+        LevelItemObserver o = levelItemObserver;
+        if (o != null) {
+            o.levelItem(player, k);
+        }
         if (counter) {
             player.tickCount = base + k;
         }

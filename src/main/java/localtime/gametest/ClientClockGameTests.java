@@ -289,6 +289,232 @@ public final class ClientClockGameTests {
                 .thenSucceed();
     }
 
+    /**
+     * Review fix B at 1/4x, a stone shovel, subject and control (outside every field) doing the same actions between
+     * server ticks, counted in their own mining-clock calls:
+     * <ol>
+     * <li>START on dirt, 2 calls (0.8 accumulated on dirt), then the dirt is replaced by oak planks and STOP is sent:
+     * vanilla prices the 3 samples at the planks' speed (0.05) and refuses, so the planks must not be removed at STOP
+     * nor during the 20 calls of the delayed break that follow.</li>
+     * <li>START and STOP on dirt (refused: a delayed break), 1 call (0.533 on dirt), then the dirt is replaced by oak
+     * planks: in 30 more calls vanilla's delayed break reaches only 33 planks samples (0.55), so the planks must stand;
+     * old credit plus the planks' samples would have reached 1.0 after 28.</li>
+     * </ol>
+     * No planks and no dirt drop, and the shovel takes no damage, for either player.
+     */
+    @GameTest(template = "empty", batch = "localtime_w3d_mining_block", timeoutTicks = 900)
+    public static void miningProgressBelongsToTheBlockItWasEarnedOn(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerLevel level = helper.getLevel();
+        Pair pair = minerPair(helper, fx, level, "lt-blk");
+        Script[] s = new Script[2];
+        for (int i = 0; i < 2; i++) {
+            BlockPos east = pair.feet[i].east();
+            BlockPos west = pair.feet[i].west();
+            Script sc = new Script(pair.players[i]);
+            sc.at(0, p -> {
+                p.setOnGround(true);
+                action(p, east, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
+            });
+            sc.at(2, p -> {
+                level.setBlock(east, Blocks.OAK_PLANKS.defaultBlockState(), Block.UPDATE_ALL);
+                action(p, east, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
+                sc.flag("planks stand after STOP", level.getBlockState(east).is(Blocks.OAK_PLANKS));
+            });
+            sc.at(20, p -> {
+                sc.flag("planks stand after 20 delayed calls", level.getBlockState(east).is(Blocks.OAK_PLANKS));
+                level.setBlock(east, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL); // ends the delayed break
+            });
+            sc.at(1, p -> {
+                action(p, west, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
+                action(p, west, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
+                sc.flag("dirt refused at once", level.getBlockState(west).is(Blocks.DIRT));
+            });
+            sc.at(1, p -> level.setBlock(west, Blocks.OAK_PLANKS.defaultBlockState(), Block.UPDATE_ALL));
+            sc.at(30, p -> {
+                sc.flag("planks stand after 30 more delayed calls", level.getBlockState(west).is(Blocks.OAK_PLANKS));
+                level.setBlock(west, Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            });
+            sc.at(1, p -> {
+                sc.drops = count(level, p, Items.OAK_PLANKS) + count(level, p, Items.DIRT);
+                sc.damage = p.getMainHandItem().getDamageValue();
+            });
+            s[i] = sc;
+        }
+        runScripts(helper, fx, pair, s, (subject, control) -> {
+            helper.assertValueEqual(subject.flags, control.flags, "subject vs control (vanilla)");
+            for (Script sc : s) {
+                for (Map.Entry<String, Boolean> e : sc.flags.entrySet()) {
+                    helper.assertTrue(e.getValue(), (sc == subject ? "subject: " : "control: ") + e.getKey());
+                }
+                helper.assertValueEqual(sc.drops, 0, "drops");
+                helper.assertValueEqual(sc.damage, 0, "shovel damage");
+            }
+        });
+    }
+
+    /**
+     * Review fix D at 1/4x: START and STOP on dirt A (refused: a delayed break), then START on dirt B at once. Vanilla's
+     * next clock calls visit only A, which completes after 3 calls (4 samples); B's {@code gameTicks} count runs on, so
+     * B's STOP right after is priced at 4 samples (1.067) and accepted, for the control as for the subject. One dirt
+     * and one point of shovel damage per block.
+     */
+    @GameTest(template = "empty", batch = "localtime_w3d_mining_overlap", timeoutTicks = 900)
+    public static void breakStartedDuringADelayedBreakKeepsItsSteps(GameTestHelper helper) {
+        TestFixture fx = new TestFixture(helper);
+        ServerLevel level = helper.getLevel();
+        Pair pair = minerPair(helper, fx, level, "lt-ovl");
+        Script[] s = new Script[2];
+        for (int i = 0; i < 2; i++) {
+            BlockPos a = pair.feet[i].east();
+            BlockPos b = pair.feet[i].west();
+            Script sc = new Script(pair.players[i]);
+            sc.at(0, p -> {
+                p.setOnGround(true);
+                action(p, a, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
+                action(p, a, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
+                sc.flag("A refused at once", level.getBlockState(a).is(Blocks.DIRT));
+                action(p, b, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK);
+            });
+            sc.at(2, p -> sc.flag("A stands after 2 calls", level.getBlockState(a).is(Blocks.DIRT)));
+            sc.at(1, p -> {
+                sc.flag("A completes on its 3rd delayed call", level.getBlockState(a).isAir());
+                action(p, b, ServerboundPlayerActionPacket.Action.STOP_DESTROY_BLOCK);
+                sc.flag("B accepted at STOP", level.getBlockState(b).isAir());
+            });
+            sc.at(1, p -> {
+                sc.drops = count(level, p, Items.DIRT);
+                sc.damage = p.getMainHandItem().getDamageValue();
+            });
+            s[i] = sc;
+        }
+        runScripts(helper, fx, pair, s, (subject, control) -> {
+            helper.assertValueEqual(subject.flags, control.flags, "subject vs control (vanilla)");
+            for (Script sc : s) {
+                for (Map.Entry<String, Boolean> e : sc.flags.entrySet()) {
+                    helper.assertTrue(e.getValue(), (sc == subject ? "subject: " : "control: ") + e.getKey());
+                }
+                helper.assertValueEqual(sc.drops, 2, "dirt drops");
+                helper.assertValueEqual(sc.damage, 2, "shovel damage");
+            }
+        });
+    }
+
+    /** A subject (whose own 1/4x field covers it) and a control outside every field, each with dirt east and west. */
+    private record Pair(BlockPos[] feet, ServerPlayer[] players) {
+    }
+
+    private static Pair minerPair(GameTestHelper helper, TestFixture fx, ServerLevel level, String name) {
+        BlockPos subjectFeet = helper.absolutePos(BlockPos.ZERO).above(40);
+        BlockPos controlFeet = subjectFeet.east(48);
+        Map<BlockPos, BlockState> saved = new LinkedHashMap<>();
+        fx.onCleanup(() -> {
+            List<Map.Entry<BlockPos, BlockState>> entries = new ArrayList<>(saved.entrySet());
+            for (int i = entries.size() - 1; i >= 0; i--) {
+                level.setBlock(entries.get(i).getKey(), entries.get(i).getValue(), Block.UPDATE_ALL);
+            }
+            for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class,
+                    new AABB(subjectFeet).inflate(60, 10, 60).move(24, 0, 0))) {
+                e.discard();
+            }
+        });
+        fx.forceChunksAround(Vec3.atCenterOf(subjectFeet).add(24, 0, 0), 48);
+        BlockPos[] feet = {subjectFeet, controlFeet};
+        ServerPlayer[] players = new ServerPlayer[2];
+        for (int i = 0; i < 2; i++) {
+            for (int x = -3; x <= 3; x++) {
+                for (int z = -3; z <= 3; z++) {
+                    set(level, saved, feet[i].offset(x, -1, z), Blocks.STONE.defaultBlockState());
+                }
+            }
+            set(level, saved, feet[i].east(), Blocks.DIRT.defaultBlockState());
+            set(level, saved, feet[i].west(), Blocks.DIRT.defaultBlockState());
+            players[i] = survivalPlayer(fx, i == 0 ? name : name + "-ctl", true, feet[i]);
+            players[i].setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STONE_SHOVEL));
+        }
+        return new Pair(feet, players);
+    }
+
+    /** Activates the subject's 1/4x field, runs both scripts between server ticks until done, then {@code check}. */
+    private static void runScripts(GameTestHelper helper, TestFixture fx, Pair pair, Script[] s,
+            java.util.function.BiConsumer<Script, Script> check) {
+        helper.startSequence()
+                .thenWaitUntil(() -> fx.assertEntityTicking(pair.players[0], pair.players[1]))
+                .thenExecute(fx.step(() -> helper.assertValueEqual(fx.manager.activate(pair.players[0], 1),
+                        ActivationResult.ACTIVATED, "activation")))
+                .thenIdle(3)
+                .thenExecute(fx.step(() -> ConnectionDriver.afterEachServerTick(() -> {
+                    boolean done = true;
+                    for (Script sc : s) {
+                        done &= sc.next();
+                    }
+                    return done;
+                })))
+                .thenWaitUntil(() -> helper.assertTrue(s[0].done() && s[1].done(),
+                        "waiting for both players (steps " + s[0].index + ", " + s[1].index + ")"))
+                .thenExecute(fx.step(() -> {
+                    Throwable error = ConnectionDriver.takeError();
+                    helper.assertTrue(error == null, "after-tick task failed: " + error);
+                    check.accept(s[0], s[1]);
+                }))
+                .thenExecute(fx::cleanup)
+                .thenSucceed();
+    }
+
+    /**
+     * One player's scripted actions, run between server ticks: each step runs once the player's mining clock has made
+     * the given number of calls since the previous step (0: at the same moment).
+     */
+    private static final class Script {
+        private record Step(int calls, java.util.function.Consumer<ServerPlayer> action) {
+        }
+
+        final ServerPlayer player;
+        private final List<Step> steps = new ArrayList<>();
+        final Map<String, Boolean> flags = new LinkedHashMap<>();
+        int index;
+        int mark = Integer.MIN_VALUE;
+        int drops = -1;
+        int damage = -1;
+
+        Script(ServerPlayer player) {
+            this.player = player;
+        }
+
+        void at(int calls, java.util.function.Consumer<ServerPlayer> action) {
+            steps.add(new Step(calls, action));
+        }
+
+        void flag(String what, boolean value) {
+            flags.put(what, value);
+        }
+
+        boolean done() {
+            return index >= steps.size();
+        }
+
+        boolean next() {
+            if (mark == Integer.MIN_VALUE) {
+                mark = gameTicks(player);
+            }
+            while (!done() && gameTicks(player) - mark >= steps.get(index).calls()) {
+                steps.get(index).action().accept(player);
+                mark = gameTicks(player);
+                index++;
+            }
+            return done();
+        }
+    }
+
+    private static int count(ServerLevel level, ServerPlayer player, net.minecraft.world.item.Item item) {
+        int n = player.getInventory().countItem(item);
+        for (ItemEntity e : level.getEntitiesOfClass(ItemEntity.class, new AABB(player.blockPosition()).inflate(8),
+                e -> e.getItem().is(item))) {
+            n += e.getItem().getCount();
+        }
+        return n;
+    }
+
     /** One player's run through the three breaks of {@link #miningAccumulatesPerStepAtQuarterRate}. */
     private static final class Miner {
         static final int DONE = 8;
