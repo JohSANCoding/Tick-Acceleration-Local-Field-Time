@@ -4,7 +4,7 @@ import java.util.ArrayDeque;
 import java.util.Objects;
 
 /**
- * Turns the input events of the two key mappings into ordered actions, one per gameplay press; a held key never
+ * Turns the input events of the key mappings into ordered actions, one per gameplay press; a held key never
  * repeats. Pure. In 1.21.1 vanilla clicks a mapping for PRESS and REPEAT alike, only with no screen open and no debug
  * chord, and NeoForge's input event follows with the GLFW action; so a PRESS that added a click is one action.
  * Sampling once per tick would lose a release and press between two ticks and the order of two keys. The cycle

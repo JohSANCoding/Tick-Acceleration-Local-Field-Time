@@ -2,6 +2,7 @@
   "key.categories.localfieldtime": "Local Field Time",
   "key.localfieldtime.toggle": "Toggle field",
   "key.localfieldtime.cycle": "Cycle preset (Shift: back)",
+  "key.localfieldtime.cycle_back": "Previous preset",
 
   "localfieldtime.hud.own.fast": "FAST %1$s · %2$s m",
   "localfieldtime.hud.own.slow": "SLOW %1$s · %2$s m",
