@@ -78,7 +78,7 @@ Minecraft version has to rewrite.
 
 This mod was made by one person directing three AI coding agents, which took turns on the same repository:
 
-- **JohSANCoding**: the idea, the design decisions, direction and play-testing.
+- **JohSanCoding**: the idea, the design decisions, direction and play-testing.
 - **Claude Code** (Anthropic): planning and implementation.
 - **Antigravity** (Google Gemini): audit of the logic after each piece of work.
 - **Codex** (OpenAI): review for performance and optimisation proposals.
