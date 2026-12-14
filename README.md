@@ -49,7 +49,7 @@ World rules are in `localfieldtime-server.toml` (a world's `serverconfig` copy o
 | `overloadBudgetMs` | 30 | If the fields' extra steps in a dimension take more than this many milliseconds per tick on average over 40 ticks, each fast field there drops one preset (8x to 4x, for example), or is switched off if no lower fast preset is left; this repeats every 40 ticks while the limit is still exceeded. Slow fields are left alone; 0 turns the protection off |
 | `ironsSpellsFollowField` | true | With Iron's Spells 'n Spellbooks installed, a player's casting, cooldowns and mana follow the field |
 | `showHud` | true | Show the status line above the hotbar |
-| `ringMode` | FAINT | The radius ring: FLASH shows it only for a moment when the field changes, FAINT also keeps it faintly visible while the field is on, FULL keeps it at full strength while the field is on |
+| `ringMode` | FAINT | The radius ring: FLASH shows it only for a moment when the field changes, FAINT also keeps it faintly visible while the field is on, FULL keeps it at full strength while the field is on. It replaces the older `persistentOutline` setting, which is not carried over: false was FLASH, true was FULL |
 
 ## Compatibility
 

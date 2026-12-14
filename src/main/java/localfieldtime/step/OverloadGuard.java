@@ -14,9 +14,8 @@ public final class OverloadGuard {
     /** The chat message sent to each owner whose field was switched off. Args: average ms, budget ms. */
     public static final String MESSAGE_KEY = "localfieldtime.overload.switched_off";
     /** English text of {@link #MESSAGE_KEY}, also used as the fallback for a client without the mod's language file. */
-    public static final String MESSAGE_FALLBACK = "Local Field Time: fields in this dimension were switched off. "
-            + "Their extra"
-            + " steps took %1$s ms per tick on average (limit %2$s ms).";
+    public static final String MESSAGE_FALLBACK = "Local Field Time: your field was switched off. The fields'"
+            + " extra steps took %1$s ms per tick on average (limit %2$s ms).";
     /** The chat message sent to each owner whose field was slowed by one preset. Args: average ms, budget ms, rate. */
     public static final String SLOWED_MESSAGE_KEY = "localfieldtime.overload.slowed";
     /** English text of {@link #SLOWED_MESSAGE_KEY}, also the fallback for a client without the language file. */
