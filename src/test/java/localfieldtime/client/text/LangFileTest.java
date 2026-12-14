@@ -41,6 +41,7 @@ class LangFileTest {
         Set<String> expected = new TreeSet<>(Set.of(
                 // ControlKeys
                 "key.category.localfieldtime.controls", "key.localfieldtime.toggle", "key.localfieldtime.cycle",
+                "key.localfieldtime.cycle_back",
                 // HudLine
                 "localfieldtime.hud.own.fast", "localfieldtime.hud.own.slow",
                 "localfieldtime.hud.other.fast", "localfieldtime.hud.other.slow",
