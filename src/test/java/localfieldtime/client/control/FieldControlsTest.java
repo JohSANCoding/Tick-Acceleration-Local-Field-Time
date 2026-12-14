@@ -330,6 +330,33 @@ class FieldControlsTest {
     }
 
     @Test
+    void cycleWhileOnCountsFromTheRateTheServerReports() {
+        controls.cycle(); // selected 32
+        controls.toggle();
+        accept(last()); // on at 8x
+        // The server slowed the field to 4x on its own (overload protection); the selection is still 8x.
+        state.onFieldStates(new FieldStates(OVERWORLD, List.of(new FieldStates.Entry(ME, 1, 16, 8))));
+        assertEquals(16, controls.believedRate());
+        controls.cycleBack(); // from 4x back to 2x, not from 8x
+        assertEquals(8, selected);
+        assertEquals(new Sent(true, 8, 2), last());
+        assertEquals("Preset: FAST 2×", lastShown());
+    }
+
+    @Test
+    void cycleWhileOnBackToTheSelectionRequestsItWithoutAConfigWrite() {
+        controls.cycle(); // selected 32
+        controls.toggle();
+        accept(last()); // on at 8x
+        state.onFieldStates(new FieldStates(OVERWORLD, List.of(new FieldStates.Entry(ME, 1, 16, 8))));
+        int savesBefore = saves;
+        controls.cycle(); // from 4x on to 8x, which is still the selection
+        assertEquals(32, selected);
+        assertEquals(savesBefore, saves);
+        assertEquals(new Sent(true, 32, 2), last());
+    }
+
+    @Test
     void cycleWhileOnAtAnotherRateThanTheSingleSelectedPresetStillRequestsIt() {
         // The field runs at 8x (accepted earlier); the server now offers only 4x, which is already selected.
         controls.cycle(); // selected 32

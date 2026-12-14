@@ -82,9 +82,9 @@ public final class FieldControls {
     }
 
     /**
-     * V: selects the next usable preset in the server's order, wrapping; a selection not in the list goes to the
-     * first entry. Remembers it (unless it is unchanged), shows it, and if the own field is (believed) on at another
-     * rate, asks for the new rate.
+     * V: selects the next usable preset in the server's order, wrapping, counted from the selection or, while the own
+     * field is (believed) on, from the rate it runs at; a rate not in the list goes to the first entry. Remembers it
+     * (unless it is unchanged), shows it, and if the own field is on at another rate, asks for the new rate.
      */
     public void cycle() {
         cycle(true);
@@ -109,9 +109,11 @@ public final class FieldControls {
             return;
         }
         int selected = store.selectedQuarters();
-        int next = forward ? next(usable, selected) : previous(usable, selected);
+        // While the own field is on, cycling moves on from the rate it runs at, which the server may have changed.
+        int from = believedActive() ? believedRate() : selected;
+        int next = forward ? next(usable, from) : previous(usable, from);
         if (next != selected) {
-            // Only a single usable preset that is already selected leaves the selection as it is: no config write.
+            // A result that is already the selection is not written to the config again.
             store.setSelectedQuarters(next);
         }
         feedback.show(Message.of(RateText.isFast(next) ? SELECTED_FAST : SELECTED_SLOW, RateText.multiplier(next)));

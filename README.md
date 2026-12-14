@@ -15,7 +15,7 @@ tick rate, the day and the weather are not changed, and everything outside the f
 | `Shift` + `V` | Choose the previous speed |
 | Previous preset | Choose the previous speed (unbound by default; set it in Controls) |
 
-Both keys can be changed under Options, Controls, in the "Local Field Time" category. A line above the hotbar shows
+The keys can be changed under Options, Controls, in the "Local Field Time" category. A line above the hotbar shows
 the field's speed and radius, and a ring marks its edge: faint while the field is on, bright for a moment whenever it
 changes.
 
@@ -79,7 +79,7 @@ Minecraft version has to rewrite.
 
 This mod was made by one person directing three AI coding agents, which took turns on the same repository:
 
-- **TesterBender**: the idea, the design decisions, direction and play-testing.
+- **JohSANCoding**: the idea, the design decisions, direction and play-testing.
 - **Claude Code** (Anthropic): planning and implementation.
 - **Antigravity** (Google Gemini): audit of the logic after each piece of work.
 - **Codex** (OpenAI): review for performance and optimisation proposals.
