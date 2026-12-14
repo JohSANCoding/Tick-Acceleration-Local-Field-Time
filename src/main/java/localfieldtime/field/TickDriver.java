@@ -33,4 +33,7 @@ public interface TickDriver {
 
     /** The chat message telling an owner its field was switched off by overload protection. */
     Component overloadMessage(String averageMs, String budgetMs);
+
+    /** The chat message telling an owner overload protection slowed its field to {@code rate} (plain text). */
+    Component overloadSlowedMessage(String averageMs, String budgetMs, String rate);
 }

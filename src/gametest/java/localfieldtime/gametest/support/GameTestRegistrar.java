@@ -43,7 +43,7 @@ import net.neoforged.neoforgespi.language.ModFileScanData;
 public final class GameTestRegistrar {
     /** Tests per namespace. */
     private static final Map<String, Integer> EXPECTED = Map.of(
-            "localfieldtime", 207, "localfieldtime_irons", 1, "localfieldtime_perf", 1);
+            "localfieldtime", 209, "localfieldtime_irons", 1, "localfieldtime_perf", 1);
 
     private record Entry(Identifier id, String namespace, GameTest spec, Method method) {
     }

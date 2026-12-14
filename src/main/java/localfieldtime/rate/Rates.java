@@ -1,5 +1,6 @@
 package localfieldtime.rate;
 
+import java.math.BigDecimal;
 import java.util.OptionalInt;
 
 /**
@@ -37,6 +38,12 @@ public final class Rates {
     /** Converts quarter-steps back to a decimal rate, for display. */
     public static double toRate(int quarters) {
         return quarters / (double) QUARTERS_PER_STEP;
+    }
+
+    /** A rate as plain text for server messages: the multiplier without trailing zeros and "x" ("4x", "2.5x"). */
+    public static String plainText(int quarters) {
+        return BigDecimal.valueOf(quarters).divide(BigDecimal.valueOf(QUARTERS_PER_STEP)).stripTrailingZeros()
+                .toPlainString() + "x";
     }
 
     /**

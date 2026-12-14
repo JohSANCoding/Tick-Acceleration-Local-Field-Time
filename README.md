@@ -44,7 +44,7 @@ World rules are in `localfieldtime-server.toml` (a world's `serverconfig` copy o
 | `experimentalRates` | false | Allows speeds above 8x, up to `maxRate`; these can overload a server |
 | `maxFieldsPerDimension` | 4 | Fields active at once in one dimension |
 | `requireOperator` | true | Only the single-player world owner or a server operator may start a field |
-| `overloadBudgetMs` | 30 | Fields in a dimension are switched off if their extra steps take more than this many milliseconds per tick on average over 40 ticks; 0 turns the protection off |
+| `overloadBudgetMs` | 30 | If the fields' extra steps in a dimension take more than this many milliseconds per tick on average over 40 ticks, each fast field there drops one preset (8x to 4x, for example), or is switched off if no lower fast preset is left; this repeats every 40 ticks while the limit is still exceeded. Slow fields are left alone; 0 turns the protection off |
 | `ironsSpellsFollowField` | true | With Iron's Spells 'n Spellbooks installed, a player's casting, cooldowns and mana follow the field |
 | `showHud` | true | Show the status line above the hotbar |
 | `persistentOutline` | false | Keep the radius ring visible while the field is on |
