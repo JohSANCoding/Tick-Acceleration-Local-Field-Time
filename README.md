@@ -13,9 +13,11 @@ tick rate, the day and the weather are not changed, and everything outside the f
 | `G` | Switch your field on or off |
 | `V` | Choose the next speed: 1/4x, 1/2x, 2x, 4x, 8x |
 | `Shift` + `V` | Choose the previous speed |
+| Previous preset | Choose the previous speed (unbound by default; set it in Controls) |
 
 Both keys can be changed under Options, Controls, in the "Local Field Time" category. A line above the hotbar shows
-the field's speed and radius, and a ring marks its edge for a moment whenever it changes.
+the field's speed and radius, and a ring marks its edge: faint while the field is on, bright for a moment whenever it
+changes.
 
 The field is centred on your feet and moves with you. Everyone and everything inside it is affected, other players
 included. Where two fields overlap, the one whose centre is nearer applies.
@@ -47,7 +49,7 @@ World rules are in `localfieldtime-server.toml` (a world's `serverconfig` copy o
 | `overloadBudgetMs` | 30 | If the fields' extra steps in a dimension take more than this many milliseconds per tick on average over 40 ticks, each fast field there drops one preset (8x to 4x, for example), or is switched off if no lower fast preset is left; this repeats every 40 ticks while the limit is still exceeded. Slow fields are left alone; 0 turns the protection off |
 | `ironsSpellsFollowField` | true | With Iron's Spells 'n Spellbooks installed, a player's casting, cooldowns and mana follow the field |
 | `showHud` | true | Show the status line above the hotbar |
-| `persistentOutline` | false | Keep the radius ring visible while the field is on |
+| `ringMode` | FAINT | The radius ring: FLASH shows it only for a moment when the field changes, FAINT also keeps it faintly visible while the field is on, FULL keeps it at full strength while the field is on |
 
 ## Compatibility
 

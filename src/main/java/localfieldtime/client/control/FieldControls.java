@@ -90,7 +90,10 @@ public final class FieldControls {
         cycle(true);
     }
 
-    /** Shift+V: as {@link #cycle()}, but the previous preset; a selection not in the list goes to the last entry. */
+    /**
+     * Shift+V or the previous-preset key: as {@link #cycle()}, but the previous preset; a selection not in the list
+     * goes to the last entry.
+     */
     public void cycleBack() {
         cycle(false);
     }

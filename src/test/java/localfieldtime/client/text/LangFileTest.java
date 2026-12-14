@@ -11,7 +11,7 @@ class LangFileTest {
     /** Every key of ServerConfig and ClientConfig, as written in the config files. */
     private static final Set<String> CONFIG_KEYS = Set.of(
             "radius", "presets", "maxRate", "experimentalRates", "maxFieldsPerDimension", "requireOperator",
-            "overloadBudgetMs", "ironsSpellsFollowField", "showHud", "persistentOutline", "selectedPreset");
+            "overloadBudgetMs", "ironsSpellsFollowField", "showHud", "ringMode", "selectedPreset");
 
     @Test
     void theConfigClassesDefineExactlyTheLabelledKeys() throws java.io.IOException {
@@ -41,6 +41,7 @@ class LangFileTest {
         Set<String> expected = new TreeSet<>(Set.of(
                 // ControlKeys
                 "key.category.localfieldtime.controls", "key.localfieldtime.toggle", "key.localfieldtime.cycle",
+                "key.localfieldtime.cycle_back",
                 // HudLine
                 "localfieldtime.hud.own.fast", "localfieldtime.hud.own.slow",
                 "localfieldtime.hud.other.fast", "localfieldtime.hud.other.slow",
