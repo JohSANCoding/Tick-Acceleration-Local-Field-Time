@@ -52,6 +52,16 @@ class RatesTest {
     }
 
     @Test
+    void plainTextIsTheMultiplierWithoutTrailingZeros() {
+        assertEquals("4x", Rates.plainText(16));
+        assertEquals("2x", Rates.plainText(8));
+        assertEquals("2.5x", Rates.plainText(10));
+        assertEquals("0.25x", Rates.plainText(1));
+        assertEquals("10x", Rates.plainText(40));
+        assertEquals("512x", Rates.plainText(2048));
+    }
+
+    @Test
     void normalSpeedIsNeverAllowed() {
         assertFalse(Rates.isAllowed(4, MAX_8X, false));
         assertFalse(Rates.isAllowed(4, MAX_512X, true));

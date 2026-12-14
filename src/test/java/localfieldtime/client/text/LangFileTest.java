@@ -54,7 +54,7 @@ class LangFileTest {
                 "localfieldtime.rejected.dimension_full", "localfieldtime.rejected.stale",
                 "localfieldtime.rejected.not_alive",
                 // Sent by the server (FieldManager, OverloadGuard.MESSAGE_KEY), translated by the client
-                "localfieldtime.overload.switched_off",
+                "localfieldtime.overload.switched_off", "localfieldtime.overload.slowed",
                 // ConfigScreens: the built-in config screen's title and the two file sections
                 "localfieldtime.configuration.title",
                 "localfieldtime.configuration.section.localfieldtime.server.toml",

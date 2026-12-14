@@ -38,4 +38,19 @@ public final class UsableRates {
         }
         return false;
     }
+
+    /**
+     * The largest rate in {@code usable} below {@code currentQuarters} that is still fast (above normal speed), or
+     * empty: the preset overload protection slows a field to. {@code currentQuarters} need not be in the list.
+     */
+    public static OptionalInt nextLowerFast(List<Integer> usable, int currentQuarters) {
+        int best = 0;
+        for (int i = 0, n = usable.size(); i < n; i++) {
+            int q = usable.get(i);
+            if (q > Rates.NORMAL && q < currentQuarters && q > best) {
+                best = q;
+            }
+        }
+        return best == 0 ? OptionalInt.empty() : OptionalInt.of(best);
+    }
 }

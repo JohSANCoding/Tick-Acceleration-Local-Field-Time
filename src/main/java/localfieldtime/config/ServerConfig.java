@@ -67,8 +67,10 @@ public final class ServerConfig {
 
     public static final ModConfigSpec.ConfigValue<Number> OVERLOAD_BUDGET_MS = BUILDER
             .comment("Overload protection. If the extra steps of the fields in one dimension take more than this",
-                    "many milliseconds per server tick on average over 40 ticks (2 seconds), every field in that",
-                    "dimension is switched off and their owners are told. 0 turns the protection off.",
+                    "many milliseconds per server tick on average over 40 ticks (2 seconds), every fast field in",
+                    "that dimension drops to the next lower fast preset (8x to 4x, for example), or is switched off",
+                    "if there is none, and its owner is told. Slow fields are left alone. If that is not enough,",
+                    "the next 40 ticks can slow them again. 0 turns the protection off.",
                     "Whole number from 0 to 1000. Default: 30.")
             .define("overloadBudgetMs", (Number) DEFAULT_OVERLOAD_BUDGET_MS, ServerConfig::isOverloadBudgetValue);
 

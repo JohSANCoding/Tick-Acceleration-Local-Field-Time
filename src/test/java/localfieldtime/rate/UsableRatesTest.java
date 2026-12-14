@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.OptionalInt;
 import org.junit.jupiter.api.Test;
 
 class UsableRatesTest {
@@ -78,5 +79,43 @@ class UsableRatesTest {
         assertTrue(UsableRates.contains(usable, 32));
         assertFalse(UsableRates.contains(usable, 4));   // normal speed
         assertFalse(UsableRates.contains(usable, 12));  // 3x is allowed by the limits but is not a preset
+    }
+
+    @Test
+    void nextLowerFastIsTheLargestFastRateBelowTheCurrentOne() {
+        List<Integer> usable = List.of(1, 2, 8, 16, 32);
+        assertEquals(OptionalInt.of(16), UsableRates.nextLowerFast(usable, 32));
+        assertEquals(OptionalInt.of(8), UsableRates.nextLowerFast(usable, 16));
+    }
+
+    @Test
+    void nextLowerFastNeverGivesASlowRate() {
+        List<Integer> usable = List.of(1, 2, 8, 16, 32);
+        assertEquals(OptionalInt.empty(), UsableRates.nextLowerFast(usable, 8));
+        assertEquals(OptionalInt.empty(), UsableRates.nextLowerFast(List.of(1, 2, 32), 32));
+        assertEquals(OptionalInt.empty(), UsableRates.nextLowerFast(usable, 2));
+    }
+
+    @Test
+    void nextLowerFastWorksForARateNoLongerInTheList() {
+        // The config changed while the field was on: 6x is not a preset, 64x is above every preset.
+        List<Integer> usable = List.of(1, 2, 8, 16, 32);
+        assertEquals(OptionalInt.of(16), UsableRates.nextLowerFast(usable, 24));
+        assertEquals(OptionalInt.of(32), UsableRates.nextLowerFast(usable, 256));
+        assertEquals(OptionalInt.empty(), UsableRates.nextLowerFast(usable, 6));
+    }
+
+    @Test
+    void nextLowerFastOfAnEmptyListIsEmpty() {
+        assertEquals(OptionalInt.empty(), UsableRates.nextLowerFast(List.of(), 32));
+    }
+
+    @Test
+    void nextLowerFastDoesNotDependOnTheConfiguredOrder() {
+        List<Integer> usable = UsableRates.compute(List.of(8.0, 0.25, 2.0, 4.0, 0.5), MAX_8X, false);
+        assertEquals(List.of(32, 1, 8, 16, 2), usable);
+        assertEquals(OptionalInt.of(16), UsableRates.nextLowerFast(usable, 32));
+        assertEquals(OptionalInt.of(8), UsableRates.nextLowerFast(usable, 16));
+        assertEquals(OptionalInt.empty(), UsableRates.nextLowerFast(usable, 8));
     }
 }
