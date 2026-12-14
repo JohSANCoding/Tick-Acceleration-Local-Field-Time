@@ -134,8 +134,8 @@ class OverloadGuardTest {
         String english = EnUs.entries().get(OverloadGuard.MESSAGE_KEY);
         assertEquals(OverloadGuard.MESSAGE_FALLBACK, english);
         String text = EnUs.render(new Message(OverloadGuard.MESSAGE_KEY, List.of("41.3", "30")));
-        assertEquals("Local Field Time: fields in this dimension were switched off. "
-                + "Their extra steps took 41.3 ms per tick"
+        assertEquals("Local Field Time: your field was switched off. "
+                + "The fields' extra steps took 41.3 ms per tick"
                 + " on average (limit 30 ms).", text);
         assertTrue(text.contains("41.3"));
     }
