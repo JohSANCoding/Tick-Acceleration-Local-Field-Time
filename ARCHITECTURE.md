@@ -139,8 +139,11 @@ one step, that step is round one as usual.
 ### Overload protection
 
 The wall-clock time of each level's extra rounds is averaged over 40 ticks. If the average exceeds the server's
-budget (30 ms by default), every field in that level is switched off at the start of the next tick and the owners are
-told. A tick that has started its rounds always finishes them.
+budget (30 ms by default), at the start of the next tick every fast field in that level drops to the next lower fast
+preset, by the same registry call as a player's own rate change, or is switched off if there is none or its owner
+is not in that level; slow fields, which run no extra rounds, are left alone. The owners of changed fields are told.
+The window then starts empty, so a further step down needs another 40 ticks; nothing steps back up on its own. A
+tick that has started its rounds always finishes them.
 
 ### The client
 
@@ -162,8 +165,12 @@ time and ambient block animation are kept at 20 per second. Other entities get r
 - **Keys.** Presses of the mod's keys are taken at NeoForge's input event, right after vanilla counts the mapping's
   clicks (in 1.21.1 for PRESS and REPEAT alike, only with no screen open and no debug chord), and are acted on once
   per rendered frame, so they do not wait for a slow client tick. The cycle key goes to the previous preset when the
-  press carries the Shift modifier, read from the input event itself; the queued action carries the direction. Jump
-  and sneak taps that fall between two slow client ticks are latched until the next one.
+  press carries the Shift modifier, read from the input event itself; the queued action carries the direction. A
+  third mapping, unbound by default, always goes to the previous preset. Jump and sneak taps that fall between two
+  slow client ticks are latched until the next one.
+- **Ring.** The radius ring flashes at full strength when the own field changes and, in the default `ringMode`
+  (`FAINT`), stays at a faint level while the own field is on; `FLASH` shows the flash only, `FULL` keeps full
+  strength. The flash is timed in unpaused real time.
 
 ## 3. Time bases
 
@@ -178,7 +185,7 @@ time and ambient block animation are kept at 20 per second. Other entities get r
 | A player's local step counter | `Entity.tickCount` of a stepped player; the location advancement poll uses the server's tick count instead | Simulation inside the player's step counts local steps; a once-per-server-tick poll stays on the server's count. | `PlayerStepper`, `PlayerStepState` |
 | Remaining delay of a scheduled tick | Block and fluid ticks at positions in a field | `trigger − now` equals the remaining delay in local steps; triggers stay absolute game times. | `ScheduledTickRule`, `ScheduledTickStepper` |
 | The client's clock | Client tick length, interpolation lengths, relative entity clocks | The client is the local player's clock; world time and ambient effects stay at server pace. | `ClientRate`, `LocalPlayerClock`, `RelativeClock` |
-| Unpaused real time, in milliseconds | The radius ring's life and fade | Feedback the player must be able to read at any rate is timed in real time, never in client ticks. Time while the game is paused (single player) is not counted; a menu open on a running server does not stop it. | `client.ring.RingTimer` |
+| Unpaused real time, in milliseconds | The radius ring's flash and its fade (to nothing, or to the faint level) | Feedback the player must be able to read at any rate is timed in real time, never in client ticks. Time while the game is paused (single player) is not counted; a menu open on a running server does not stop it. | `client.ring.RingTimer` |
 | A player's magic clocks (Iron's Spells), for every server player of a level that has a field | Iron's mana pulse (its `getTickCount()` read) and recast windows (its `getGameTime()` read) inside a step the bridge drives | Another mod's per-player timer that is driven once per living step counts that player's steps. At the first mark or after a gap, each clock starts one below its server value; each living step adds one. A player who leaves the sphere while marks continue returns to one step per tick and keeps the lead or lag it has accumulated. | `compat.irons.IronsBridge` |
 
 Choosing a time base for a new read: if the value is compared only within one step of one thing, use the step
@@ -270,7 +277,7 @@ depends on which round is running.
 | `localfieldtime.step.world` | Scheduled ticks, block events, random ticks, redstone torch burnout. |
 | `localfieldtime.time` | What an adapted game-time read returns: own-time offsets (entities, trial spawners, vaults), round keys (hoppers, piston pushes), the client rate and relative clocks. |
 | `localfieldtime.compat.irons` | The Iron's Spells bridge. |
-| `localfieldtime.client` and sub-packages | Client only: input, HUD, ring, entity presentation, the local player's clock, config screens. |
+| `localfieldtime.client` and sub-packages | Client only: input, HUD, ring, entity presentation, the local player's clock, config screens. The pure enum `client.ring.RingMode` is also used by `config.ClientConfig`, which a dedicated server loads too. |
 | `localfieldtime.mixin.level` | Hooks in the level tick loops: `ServerLevel`, `Level`, `LevelChunk` and its ticker wrappers, `LevelTicks`. |
 | `localfieldtime.mixin.entity` | `Entity`, `LivingEntity`, `Behavior`, `DoNothing`, `MeleeAttackGoal`, `TradeWithVillager`. |
 | `localfieldtime.mixin.player` | `ServerPlayer`, `ServerPlayerGameMode`, `ServerGamePacketListenerImpl`. |
