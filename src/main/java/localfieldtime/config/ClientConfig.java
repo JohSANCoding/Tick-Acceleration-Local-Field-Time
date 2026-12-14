@@ -1,5 +1,6 @@
 package localfieldtime.config;
 
+import localfieldtime.client.ring.RingMode;
 import localfieldtime.rate.Rates;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
@@ -11,10 +12,11 @@ public final class ClientConfig {
             .comment("Show the field status (for example \"FAST 4x - 8 m\") above the hotbar. Default: true.")
             .define("showHud", true);
 
-    public static final ModConfigSpec.BooleanValue PERSISTENT_OUTLINE = BUILDER
-            .comment("Keep the wireframe ring marking the field radius visible while the field is active,",
-                    "instead of showing it briefly on change. Default: false.")
-            .define("persistentOutline", false);
+    public static final ModConfigSpec.EnumValue<RingMode> RING_MODE = BUILDER
+            .comment("The wireframe ring marking the field radius. It flashes whenever the field changes.",
+                    "FLASH: only that flash. FAINT: also stays faintly visible while the field is on.",
+                    "FULL: stays at full strength while the field is on. Default: FAINT.")
+            .defineEnum("ringMode", RingMode.FAINT);
 
     public static final ModConfigSpec.ConfigValue<Number> SELECTED_PRESET = BUILDER
             .comment("The preset selected with the cycle key, remembered between sessions.",

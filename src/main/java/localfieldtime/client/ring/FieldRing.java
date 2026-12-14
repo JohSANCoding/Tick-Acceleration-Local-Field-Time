@@ -60,15 +60,15 @@ public final class FieldRing {
         if (mc.player == null || mc.level == null) {
             return;
         }
-        boolean persistent = persistentOutline();
-        if (!TIMER.visible(persistent)) {
+        RingMode mode = ringMode();
+        if (!TIMER.visible(mode)) {
             return;
         }
-        float alpha = TIMER.alpha(persistent);
+        float alpha = TIMER.alpha(mode);
         if (alpha <= 0.0F) {
             return;
         }
-        int rate = TIMER.shownRate(persistent);
+        int rate = TIMER.shownRate(mode);
         float red;
         float green;
         float blue;
@@ -105,11 +105,11 @@ public final class FieldRing {
         }
     }
 
-    private static boolean persistentOutline() {
+    private static RingMode ringMode() {
         try {
-            return ClientConfig.PERSISTENT_OUTLINE.get();
+            return ClientConfig.RING_MODE.get();
         } catch (IllegalStateException e) {
-            return false;
+            return RingMode.FAINT;
         }
     }
 }
