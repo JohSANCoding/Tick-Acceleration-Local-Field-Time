@@ -39,6 +39,6 @@
   "localfieldtime.configuration.overloadBudgetMs": "Overload limit (ms/tick)",
   "localfieldtime.configuration.ironsSpellsFollowField": "Iron's Spells follow field",
   "localfieldtime.configuration.showHud": "Show status above hotbar",
-  "localfieldtime.configuration.persistentOutline": "Keep radius ring visible",
+  "localfieldtime.configuration.ringMode": "Radius ring",
   "localfieldtime.configuration.selectedPreset": "Selected preset"
 }
