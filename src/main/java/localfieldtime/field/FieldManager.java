@@ -7,9 +7,12 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.OptionalInt;
 import java.util.UUID;
 import localfieldtime.LocalFieldTime;
 import localfieldtime.config.ServerConfig;
+import localfieldtime.rate.Rates;
+import localfieldtime.rate.UsableRates;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -45,7 +48,7 @@ public final class FieldManager {
     private final List<ChangeListener> changeListeners = new ArrayList<>();
     /** Per level, the server tick count at which its index was last built (see {@link #effectiveTick}). */
     private final Reference2IntOpenHashMap<ServerLevel> snapshotTicks = new Reference2IntOpenHashMap<>();
-    /** Per level, how often overload protection switched its fields off. */
+    /** Per level, how often overload protection tripped there. */
     private final Reference2IntOpenHashMap<ServerLevel> overloadTrips = new Reference2IntOpenHashMap<>();
     /** Test hook: the overload budget in milliseconds to use instead of the config value; negative = none. */
     private static volatile int budgetOverrideMs = -1;
@@ -241,9 +244,10 @@ public final class FieldManager {
     // ---- Overload protection ----
 
     /**
-     * Feeds the level's overload window with its previous tick's extra-round time and, if that trips it, switches off
-     * every field there by the same path as a player's own "off", tells each owner and logs a warning. Runs before
-     * the index is built, so the tripping tick has finished its rounds and this tick's index is simply empty.
+     * Feeds the level's overload window with its previous tick's extra-round time and, if that trips it, slows each
+     * fast field there to the next lower fast preset by the same path as a player's own rate change, or switches it
+     * off where there is none; slow fields are left alone. Tells each affected owner and logs a warning. Runs before
+     * the index is built, so the tripping tick has finished its rounds and this tick's index has the new rates.
      */
     private void checkOverload(ServerLevel level) {
         int override = budgetOverrideMs;
@@ -253,23 +257,38 @@ public final class FieldManager {
             return;
         }
         ResourceKey<Level> dimension = level.dimension();
-        List<FieldRegistry.ActiveField<ResourceKey<Level>>> fields = registry.activeIn(dimension);
         String averageMs = driver.millisOneDecimal(average);
         String budget = Integer.toString(budgetMs);
         overloadTrips.addTo(level, 1);
-        LocalFieldTime.LOGGER.warn("Local Field Time: overload in {}: the fields' extra steps took {} ms per tick on average over the"
-                        + " last {} ticks (limit {} ms); switching off {} field(s)",
-                dimension.location(), averageMs, driver.overloadWindow(), budget, fields.size());
-        for (FieldRegistry.ActiveField<ResourceKey<Level>> field : fields) {
-            deactivate(field.owner());
+        List<Integer> usable = ServerConfig.usableRates();
+        int slowed = 0;
+        int switchedOff = 0;
+        for (FieldRegistry.ActiveField<ResourceKey<Level>> field : registry.activeIn(dimension)) {
+            if (field.rateQuarters() <= Rates.NORMAL) {
+                continue; // a slow field runs no extra rounds
+            }
             ServerPlayer owner = server.getPlayerList().getPlayer(field.owner());
+            OptionalInt lower = UsableRates.nextLowerFast(usable, field.rateQuarters());
+            // Only an owner in this level: activate() in another dimension would move the field, not change its rate.
+            if (owner != null && owner.serverLevel() == level && lower.isPresent()
+                    && activate(owner, lower.getAsInt()) == ActivationResult.RATE_CHANGED) {
+                slowed++;
+                owner.sendSystemMessage(driver.overloadSlowedMessage(averageMs, budget,
+                        Rates.plainText(lower.getAsInt())));
+                continue;
+            }
+            deactivate(field.owner());
+            switchedOff++;
             if (owner != null) {
                 owner.sendSystemMessage(driver.overloadMessage(averageMs, budget));
             }
         }
+        LocalFieldTime.LOGGER.warn("Local Field Time: overload in {}: the fields' extra steps took {} ms per tick"
+                        + " on average over the last {} ticks (limit {} ms); fields slowed: {}, switched off: {}",
+                dimension.location(), averageMs, driver.overloadWindow(), budget, slowed, switchedOff);
     }
 
-    /** How often overload protection has switched off the fields of {@code level} on this server. */
+    /** How often overload protection has tripped in {@code level} on this server. */
     public int overloadTrips(ServerLevel level) {
         return overloadTrips.getInt(level);
     }

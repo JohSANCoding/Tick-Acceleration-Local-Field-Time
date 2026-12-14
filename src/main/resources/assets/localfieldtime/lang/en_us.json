@@ -23,6 +23,7 @@
   "localfieldtime.rejected.not_alive": "You cannot start a time field while dead",
 
   "localfieldtime.overload.switched_off": "Local Field Time: fields in this dimension were switched off. Their extra steps took %1$s ms per tick on average (limit %2$s ms).",
+  "localfieldtime.overload.slowed": "Local Field Time: your field was slowed to %3$s. The fields' extra steps took %1$s ms per tick on average (limit %2$s ms).",
 
   "localfieldtime.configuration.title": "Local Field Time settings",
   "localfieldtime.configuration.section.localfieldtime.server.toml": "World rules",

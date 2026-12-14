@@ -47,4 +47,10 @@ final class StepTickDriver implements TickDriver {
         return Component.translatableWithFallback(OverloadGuard.MESSAGE_KEY, OverloadGuard.MESSAGE_FALLBACK, averageMs,
                 budgetMs);
     }
+
+    @Override
+    public Component overloadSlowedMessage(String averageMs, String budgetMs, String rate) {
+        return Component.translatableWithFallback(OverloadGuard.SLOWED_MESSAGE_KEY,
+                OverloadGuard.SLOWED_MESSAGE_FALLBACK, averageMs, budgetMs, rate);
+    }
 }
