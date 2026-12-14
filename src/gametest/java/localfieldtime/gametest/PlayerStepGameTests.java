@@ -28,16 +28,20 @@ import net.minecraft.advancements.criterion.ContextAwarePredicate;
 import net.minecraft.advancements.criterion.PlayerTrigger;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.gametest.framework.GameTestHelper;
+import net.minecraft.gametest.framework.GameTestSequence;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.CommonListenerCookie;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.clock.WorldClock;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -56,6 +60,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
@@ -337,6 +342,141 @@ public final class PlayerStepGameTests {
                 }))
                 .thenExecute(rig.fx::cleanup)
                 .thenSucceed();
+    }
+
+    // ------------------------------------------------------------------------------------------------------------
+    // 4a. Play statistics and time since rest
+
+    @GameTest(template = "empty", batch = "localfieldtime_player_stats_fast", timeoutTicks = 600)
+    public static void playStatsRunOnLocalTimeAtFourTimes(GameTestHelper helper) {
+        playStats(helper, FAST);
+    }
+
+    @GameTest(template = "empty", batch = "localfieldtime_player_stats_quarter", timeoutTicks = 900)
+    public static void playStatsRunOnLocalTimeAtQuarterRate(GameTestHelper helper) {
+        playStats(helper, QUARTER);
+    }
+
+    private static final Identifier[] PLAY_STATS = {
+            Stats.PLAY_TIME, Stats.TOTAL_WORLD_TIME, Stats.TIME_SINCE_DEATH, Stats.TIME_SINCE_REST, Stats.CROUCH_TIME};
+    /** Traced steps during which both players crouch: {@code [CROUCH_FROM, CROUCH_TO)}. */
+    private static final int CROUCH_FROM = 30;
+    private static final int CROUCH_TO = 60;
+
+    /**
+     * The statistics {@code doTick} awards after each living step and NeoForge's time-since-rest remainder, compared
+     * over 100 equal local steps, both players crouching for 30 of them. At 1/4x also: no award on a 0-step tick.
+     */
+    private static void playStats(GameTestHelper helper, int rate) {
+        Rig rig = new Rig(helper);
+        ServerPlayer owner = rig.player("lt-owner", true, rig.ownerFeet(), Layout.FLOOR);
+        ServerPlayer subject = rig.player("lt-subject", false, rig.subjectFeet(), Layout.FLOOR);
+        ServerPlayer control = rig.player("lt-control", false, rig.controlFeet(), Layout.FLOOR);
+        int steps = 100;
+        Map<ServerPlayer, int[]> base = new IdentityHashMap<>();
+        List<int[]> controlDeltas = new ArrayList<>();
+        Function<ServerPlayer, String> sampler = x -> {
+            int[] now = statValues(x);
+            int[] d = new int[now.length];
+            for (int i = 0; i < now.length; i++) {
+                d[i] = now[i] - base.get(x)[i];
+            }
+            if (x == control) {
+                controlDeltas.add(d);
+            }
+            return "play=" + d[0] + " world=" + d[1] + " death=" + d[2] + " rest=" + d[3] + " crouch=" + d[4]
+                    + " restRemainder=" + ((StepPlayer) x).localfieldtime$restRemainder();
+        };
+        PlayerProbe.BeforeStep crouch = (x, i) -> x.setShiftKeyDown(i >= CROUCH_FROM && i < CROUCH_TO);
+        PlayerProbe.Trace[] traces = new PlayerProbe.Trace[2];
+        List<int[]> zeroStepWatch = new ArrayList<>();
+        GameTestSequence sequence = helper.startSequence()
+                .thenWaitUntil(() -> rig.assertReady(owner, subject, control))
+                .thenIdle(SETTLE_WAIT)
+                .thenExecute(rig.fx.step(() -> rig.fx.activate(owner, rate)))
+                .thenIdle(10)
+                .thenExecute(rig.fx.step(() -> {
+                    helper.assertTrue(rig.fx.index().resolve(subject.getX(), subject.getY(), subject.getZ()) != null,
+                            "the subject must be inside the field");
+                    helper.assertTrue(rig.fx.index().resolve(control.getX(), control.getY(), control.getZ()) == null,
+                            "the control must be outside the field");
+                    for (ServerPlayer x : new ServerPlayer[] {subject, control}) {
+                        base.put(x, statValues(x));
+                        helper.assertTrue(!x.isShiftKeyDown(), "a player crouches before the trace");
+                    }
+                    traces[0] = PlayerProbe.trace(subject, steps, sampler, crouch);
+                    traces[1] = PlayerProbe.trace(control, steps, sampler, crouch);
+                }))
+                .thenWaitUntil(() -> rig.assertTracesDone(traces))
+                .thenExecute(rig.fx.step(() -> {
+                    rig.assertNoErrors();
+                    assertSameSamples(helper, traces[0], traces[1], "play statistics at " + rate + " quarters");
+                    checkPlayStatsControl(helper, control, controlDeltas);
+                }));
+        if (rate == QUARTER) {
+            // The subject's local steps (PlayerProbe) and statistics at the same point of 8 consecutive server ticks.
+            for (int t = 0; t < 8; t++) {
+                sequence = sequence.thenExecute(rig.fx.step(() -> {
+                    int[] s = statValues(subject);
+                    zeroStepWatch.add(new int[] {PlayerProbe.steps(subject), s[0], s[3]});
+                })).thenIdle(1);
+            }
+            sequence = sequence.thenExecute(rig.fx.step(() -> {
+                int zeroStepTicks = 0;
+                for (int i = 1; i < zeroStepWatch.size(); i++) {
+                    int[] a = zeroStepWatch.get(i - 1);
+                    int[] b = zeroStepWatch.get(i);
+                    int ran = b[0] - a[0];
+                    helper.assertValueEqual(b[1] - a[1], ran, "subject: PLAY_TIME awards in a server tick with "
+                            + ran + " local steps");
+                    if (ran == 0) {
+                        zeroStepTicks++;
+                        helper.assertValueEqual(b[2], a[2], "subject: TIME_SINCE_REST in a 0-step server tick");
+                    }
+                }
+                helper.assertTrue(zeroStepTicks > 0, "subject: no 0-step server tick among 7 at 1/4x");
+            }));
+        }
+        sequence.thenExecute(rig.fx::cleanup).thenSucceed();
+    }
+
+    /**
+     * The control's per-step amounts, so the comparison cannot pass on two unchanging lists. A sample is taken at the
+     * end of {@code Player.tick()}, before the step's awards, so sample {@code i} holds the awards of steps 0 to i-1.
+     */
+    private static void checkPlayStatsControl(GameTestHelper helper, ServerPlayer control, List<int[]> deltas) {
+        ServerLevel level = control.level();
+        Optional<Holder<WorldClock>> clock = level.dimensionType().defaultClock();
+        helper.assertTrue(clock.isPresent(), "control: the level has no default clock");
+        helper.assertTrue(level.getGameRules().get(GameRules.ADVANCE_TIME), "control: ADVANCE_TIME is off");
+        helper.assertValueEqual(level.clockManager().getRate(clock.get()), 1.0F, "control: day clock rate");
+        // NeoForge's doTick at day-clock rate 1: fullTicks = (int) 1 = 1, the remainder 0 + 1 reaches 1, so it is
+        // reset to 0 and fullTicks becomes 2. A waking step awards TIME_SINCE_REST twice; the remainder stays 0.
+        int restPerStep = 2;
+        helper.assertValueEqual(deltas.size(), 100, "control: samples");
+        for (int i = 1; i < deltas.size(); i++) {
+            int[] a = deltas.get(i - 1);
+            int[] b = deltas.get(i);
+            int step = i - 1;
+            String at = " (awards of traced step " + step + ")";
+            helper.assertValueEqual(b[0] - a[0], 1, "control: PLAY_TIME per step" + at);
+            helper.assertValueEqual(b[1] - a[1], 1, "control: TOTAL_WORLD_TIME per step" + at);
+            helper.assertValueEqual(b[2] - a[2], 1, "control: TIME_SINCE_DEATH per step" + at);
+            helper.assertValueEqual(b[3] - a[3], restPerStep, "control: TIME_SINCE_REST per step" + at);
+            int crouched = step >= CROUCH_FROM && step < CROUCH_TO ? 1 : 0;
+            helper.assertValueEqual(b[4] - a[4], crouched, "control: CROUCH_TIME per step" + at);
+        }
+        helper.assertValueEqual(((StepPlayer) control).localfieldtime$restRemainder(), 0.0F,
+                "control: time-since-rest remainder");
+    }
+
+    /** The values of {@link #PLAY_STATS} for {@code p}. */
+    private static int[] statValues(ServerPlayer p) {
+        int[] v = new int[PLAY_STATS.length];
+        for (int i = 0; i < v.length; i++) {
+            v[i] = p.getStats().getValue(Stats.CUSTOM.get(PLAY_STATS[i]));
+        }
+        return v;
     }
 
     // ------------------------------------------------------------------------------------------------------------
