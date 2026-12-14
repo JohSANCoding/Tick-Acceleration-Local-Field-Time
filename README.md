@@ -15,7 +15,7 @@ tick rate, the day and the weather are not changed, and everything outside the f
 | `Shift` + `V` | Choose the previous speed |
 | Previous preset | Choose the previous speed (unbound by default; set it in Controls) |
 
-Both keys can be changed under Options, Controls, in the "Local Field Time" category. A line above the hotbar shows
+The keys can be changed under Options, Controls, in the "Local Field Time" category. A line above the hotbar shows
 the field's speed and radius, and a ring marks its edge for a moment whenever it changes.
 
 The field is centred on your feet and moves with you. Everyone and everything inside it is affected, other players
